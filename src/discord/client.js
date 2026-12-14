@@ -52,7 +52,8 @@ async function ensureUser() {
       const raw = await c.rest.get(Routes.user('@me'));
       c.user = new ClientUser(c, raw);
       c.users.cache.set(c.user.id, c.user);
-      c.application = new ClientApplication(c, { id: process.env.CLIENT_ID || raw.id });
+      // El ID de la aplicación es siempre el del propio bot del DISCORD_TOKEN (así los comandos se registran en el bot correcto)
+      c.application = new ClientApplication(c, { id: raw.id });
       return c.user;
     })().catch((err) => {
       userPromise = null;

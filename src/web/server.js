@@ -103,7 +103,7 @@ function createApp() {
   const { handleRequest } = require('../discord/interactions');
   const secure = publicBaseUrl().startsWith('https://') || !!process.env.VERCEL;
   // El ID de la aplicación coincide con el del bot: si falta CLIENT_ID se usa el del bot
-  const clientId = () => process.env.CLIENT_ID || discord.getRestClient().application?.id;
+  const clientId = () => (process.env.CLIENT_ID || '').trim() || discord.getRestClient().application?.id;
 
   if (process.env.TRUST_PROXY !== 'false') app.set('trust proxy', 1);
   app.disable('x-powered-by');
@@ -168,9 +168,16 @@ function createApp() {
     }
   });
 
-  app.get('/api/health', rateLimit({ windowMs: 60_000, limit: 60 }), (req, res) => {
+  app.get('/api/health', rateLimit({ windowMs: 60_000, limit: 60 }), async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.json({ ok: true, setup: setupStatus() });
+    const setup = setupStatus();
+    if (setup.token) {
+      // ¿El token funciona y es del mismo bot que CLIENT_ID? (solo sí/no)
+      const bot = await Promise.race([discord.ensureUser(), new Promise((r) => setTimeout(() => r(null), 4000))]).catch(() => null);
+      setup.tokenValid = !!bot;
+      if (bot) setup.sameApp = !process.env.CLIENT_ID || process.env.CLIENT_ID.trim() === bot.id;
+    }
+    res.json({ ok: true, setup });
   });
 
   app.use(session({
@@ -249,14 +256,17 @@ function createApp() {
   }));
 
   app.get('/invite', async (req, res) => {
-    if (!process.env.CLIENT_ID) await discord.ensureUser().catch(() => {});
-    if (!clientId()) return res.status(500).send('Falta CLIENT_ID en la configuración.');
-    const params = new URLSearchParams({ client_id: clientId(), scope: 'bot applications.commands', permissions: BOT_PERMISSIONS });
+    // Se invita SIEMPRE al bot del DISCORD_TOKEN (aunque CLIENT_ID fuera de otra aplicación)
+    const bot = await discord.ensureUser().catch(() => null);
+    const inviteId = bot?.id || clientId();
+    if (!inviteId) return res.status(500).send('Falta DISCORD_TOKEN o CLIENT_ID en la configuración.');
+    const sameApp = !!bot && (!process.env.CLIENT_ID || process.env.CLIENT_ID.trim() === bot.id);
+    const params = new URLSearchParams({ client_id: inviteId, scope: 'bot applications.commands', permissions: BOT_PERMISSIONS });
     if (typeof req.query.guild === 'string' && /^\d{16,21}$/.test(req.query.guild)) {
       params.set('guild_id', req.query.guild);
       params.set('disable_guild_select', 'true');
     }
-    if (!clientSecret) return res.redirect(`https://discord.com/oauth2/authorize?${params}`);
+    if (!clientSecret || !sameApp) return res.redirect(`https://discord.com/oauth2/authorize?${params}`);
     // Al terminar de invitar, Discord nos devuelve al panel de ese servidor (y de paso inicia sesión)
     const state = crypto.randomBytes(16).toString('hex');
     req.session.oauthState = state;
@@ -335,7 +345,13 @@ function createApp() {
         } else if (manage) list.push({ id: g.id, name: g.name, icon: g.icon, botIn: false });
       }
       list.sort((a, b) => Number(b.botIn) - Number(a.botIn) || a.name.localeCompare(b.name));
-      res.json({ user: req.session.user, guilds: list, bot: { id: botUser.id, name: botUser.username, avatar: botUser.displayAvatarURL({ size: 128 }) } });
+      res.json({ user: req.session.user, guilds: list, bot: {
+        id: botUser.id,
+        name: botUser.globalName || botUser.username,
+        avatar: botUser.displayAvatarURL({ size: 128 }),
+        // true si DISCORD_TOKEN es de otra aplicación distinta a CLIENT_ID (error típico al copiar claves)
+        mismatch: !!process.env.CLIENT_ID && process.env.CLIENT_ID.trim() !== botUser.id,
+      } });
     } catch (err) {
       console.error('[panel] /me', err.message);
       res.status(502).json({ error: 'No se pudo contactar con Discord. Comprueba el DISCORD_TOKEN en la configuración.' });

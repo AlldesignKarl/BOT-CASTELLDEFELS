@@ -154,7 +154,17 @@
       if (!state.guild || state.guild.guild.id !== parts[1]) {
         $app.replaceChildren(topbar(), h('div.loader', h('div.spinner'), 'Cargando servidor…'));
         try {
-          state.guild = await api('GET', `/guilds/${parts[1]}`);
+          // Justo después de invitar el bot, Discord puede tardar un par de segundos en darle acceso: se reintenta
+          for (let i = 0; ; i++) {
+            try {
+              state.guild = await api('GET', `/guilds/${parts[1]}`);
+              break;
+            } catch (e) {
+              if (e.status !== 404 || i >= 3) throw e;
+              await new Promise((r) => setTimeout(r, 1500));
+            }
+          }
+          state.me = await api('GET', '/me?fresh=1').catch(() => state.me);
         } catch (e) {
           toast(e.message, 'error');
           state.guild = null;
@@ -246,6 +256,8 @@
       ['clientSecret', 'CLIENT_SECRET', 'Portal de Discord → OAuth2 → Client Secret.'],
       ['publicKey', 'PUBLIC_KEY', 'Portal de Discord → General Information → Public Key.'],
     ];
+    if (st.token) items.push(['tokenValid', 'El DISCORD_TOKEN funciona', 'Discord no acepta el token: vuelve a Bot → Reset Token, cópialo entero y cámbialo en Vercel.']);
+    if (st.tokenValid) items.push(['sameApp', 'El token y el CLIENT_ID son de la misma aplicación', 'El token es de otro bot. Copia el Token desde Bot de la MISMA aplicación cuyo Application ID pusiste en CLIENT_ID.']);
     if (items.every(([k]) => st[k])) return;
     const copy = (text) => h('button.btn.small', {
       onclick: async (ev) => {
@@ -300,6 +312,12 @@
         h('h1.page-title', { style: 'flex:1' }, 'Tus servidores'),
         h('button.btn.small', { onclick: refresh, title: 'Volver a comprobar los servidores' }, '🔄 Actualizar')),
       h('p.page-sub', 'Servidores donde puedes administrar el bot. Si no ves el vuestro, añade el bot o pide un rol con acceso al panel.'),
+      state.me.bot?.mismatch ? h('div.alert', { style: 'margin-bottom:18px' }, h('div',
+        h('b', '⚠️ Las claves de Discord no son de la misma aplicación. '),
+        `El DISCORD_TOKEN que hay en Vercel es del bot «${state.me.bot.name}», pero el CLIENT_ID es de otra aplicación. `,
+        'Los botones de invitar ya meten al bot correcto, pero para que todo funcione bien: en el portal de Discord abre la aplicación de este bot, ',
+        'copia su Application ID (CLIENT_ID), su Public Key y su Client Secret (OAuth2 → Reset Secret), cámbialos en Vercel → Environment Variables y pulsa Redeploy.')) : null,
+      state.me.bot ? h('p.muted', { style: 'margin:-6px 0 18px' }, `🤖 Bot conectado: ${state.me.bot.name}`) : null,
       guilds.length
         ? h('div.guilds', cards)
         : h('div.card.empty-state', h('div.big', '🏝️'), h('p', 'No tienes servidores que puedas gestionar todavía.'), h('a.btn.primary', { href: '/invite' }, 'Añadir el bot a un servidor'))));
