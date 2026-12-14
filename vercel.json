@@ -3,9 +3,19 @@
   "functions": {
     "api/index.js": {
       "maxDuration": 60,
-      "includeFiles": "{assets/**,src/web/public/**}"
+      "includeFiles": "{assets/**,src/web/public/**,node_modules/@electric-sql/pglite/dist/*.wasm,node_modules/@electric-sql/pglite/dist/*.data}"
     }
   },
-  "rewrites": [{ "source": "/(.*)", "destination": "/api" }],
-  "crons": [{ "path": "/api/cron", "schedule": "17 4 * * *" }]
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/api"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/cron",
+      "schedule": "17 4 * * *"
+    }
+  ]
 }

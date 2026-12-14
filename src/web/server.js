@@ -52,7 +52,12 @@ function sessionSecret() {
   if (process.env.DISCORD_TOKEN && process.env.CLIENT_SECRET) {
     return crypto.createHmac('sha256', `${process.env.DISCORD_TOKEN}:${process.env.CLIENT_SECRET}`).update('castell-panel-session-v1').digest('hex');
   }
-  if (process.env.VERCEL) throw new Error('Falta SESSION_SECRET (o DISCORD_TOKEN + CLIENT_SECRET) en Vercel.');
+  if (process.env.VERCEL) {
+    // Aún sin claves: secreto aleatorio por instancia para que la web abra y muestre qué falta.
+    // (Sin DISCORD_TOKEN/CLIENT_SECRET no se puede iniciar sesión, así que no se pierde nada.)
+    console.warn('[web] Falta SESSION_SECRET (o DISCORD_TOKEN + CLIENT_SECRET): usando un secreto temporal.');
+    return crypto.randomBytes(48).toString('hex');
+  }
   const file = path.join(db.dataDir, '.session-secret');
   if (fs.existsSync(file)) return fs.readFileSync(file, 'utf8').trim();
   fs.mkdirSync(db.dataDir, { recursive: true });
