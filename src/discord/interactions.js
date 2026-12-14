@@ -17,8 +17,23 @@ const { getRestClient, ensureUser, hydrateGuild } = require('./client');
 const MAX_SKEW_S = 5 * 60; // firmas con más de 5 minutos se rechazan (evita reenvíos)
 let keyCache = null;
 
+const HEX64 = /^[0-9a-f]{64}$/i;
+
+/** Clave pública de Discord: PUBLIC_KEY, DISCORD_PUBLIC_KEY o cualquier variable con «PUBLIC» en el nombre (p. ej. PUBLICKEYY). */
+function publicKeyHex(env = process.env) {
+  for (const k of ['PUBLIC_KEY', 'DISCORD_PUBLIC_KEY']) {
+    const v = (env[k] || '').trim();
+    if (HEX64.test(v)) return v;
+  }
+  for (const k of Object.keys(env).sort()) {
+    const v = (env[k] || '').trim();
+    if (/PUBLIC/i.test(k) && HEX64.test(v)) return v;
+  }
+  return '';
+}
+
 function publicKey() {
-  const hex = (process.env.PUBLIC_KEY || process.env.DISCORD_PUBLIC_KEY || '').trim();
+  const hex = publicKeyHex();
   if (!/^[0-9a-f]{64}$/i.test(hex)) return null;
   if (keyCache?.hex !== hex) {
     keyCache = {
@@ -258,4 +273,4 @@ async function handleRequest({ rawBody, headers, respond, keepAlive, run, onGuil
   keepAlive(work);
 }
 
-module.exports = { handleRequest, verifySignature };
+module.exports = { handleRequest, verifySignature, publicKeyHex };

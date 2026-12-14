@@ -86,7 +86,7 @@ function setupStatus() {
     token: !!process.env.DISCORD_TOKEN,
     clientId: !!process.env.CLIENT_ID,
     clientSecret: !!process.env.CLIENT_SECRET,
-    publicKey: /^[0-9a-f]{64}$/i.test(process.env.PUBLIC_KEY || process.env.DISCORD_PUBLIC_KEY || ''),
+    publicKey: !!require('../discord/interactions').publicKeyHex(),
     database: db.kind === 'postgres' || !process.env.VERCEL,
     vercel: !!process.env.VERCEL,
   };
