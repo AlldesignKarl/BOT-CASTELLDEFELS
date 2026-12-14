@@ -3,6 +3,7 @@ const { ButtonStyle } = require('discord.js');
 const db = require('../../database');
 const { getConfig, getState, setState } = require('../../config');
 const { makeEmbed, fill, userVars, reply, truncate } = require('../utils/embeds');
+const { fetchGuild, fetchAllMembers } = require('../utils/guilds');
 const { getTextChannel, dm, sendLog, button, row, buildModal, getModalValue, debounce } = require('../utils/helpers');
 const { canUse, isStaff, botCanManageRole, hasAnyRole } = require('../utils/permissions');
 const { ts, isoToEs, todayIn } = require('../utils/time');
@@ -10,15 +11,15 @@ const { ts, isoToEs, todayIn } = require('../utils/time');
 const stars = (n) => '⭐'.repeat(n) + '☆'.repeat(5 - n);
 
 // ───────────────────────── VALORACIONES ─────────────────────────
-function ratingStats(guildId, staffId) {
-  const row1 = db.prepare('SELECT COUNT(*) AS count, AVG(stars) AS avg FROM staff_ratings WHERE guild_id = ? AND staff_id = ?').get(guildId, staffId);
-  const dist = db.prepare('SELECT stars, COUNT(*) AS n FROM staff_ratings WHERE guild_id = ? AND staff_id = ? GROUP BY stars').all(guildId, staffId);
-  const last = db.prepare('SELECT * FROM staff_ratings WHERE guild_id = ? AND staff_id = ? ORDER BY id DESC LIMIT 5').all(guildId, staffId);
+async function ratingStats(guildId, staffId) {
+  const row1 = (await db.get('SELECT COUNT(*) AS count, AVG(stars) AS avg FROM staff_ratings WHERE guild_id = ? AND staff_id = ?', guildId, staffId));
+  const dist = (await db.all('SELECT stars, COUNT(*) AS n FROM staff_ratings WHERE guild_id = ? AND staff_id = ? GROUP BY stars', guildId, staffId));
+  const last = (await db.all('SELECT * FROM staff_ratings WHERE guild_id = ? AND staff_id = ? ORDER BY id DESC LIMIT 5', guildId, staffId));
   return { count: row1.count, avg: row1.avg || 0, dist, last };
 }
 
-function ratingRanking(guildId, limit = 10) {
-  return db.prepare('SELECT staff_id, COUNT(*) AS count, AVG(stars) AS avg FROM staff_ratings WHERE guild_id = ? GROUP BY staff_id HAVING count >= 1 ORDER BY avg DESC, count DESC LIMIT ?').all(guildId, limit);
+async function ratingRanking(guildId, limit = 10) {
+  return (await db.all('SELECT staff_id, COUNT(*) AS count, AVG(stars) AS avg FROM staff_ratings WHERE guild_id = ? GROUP BY staff_id HAVING COUNT(*) >= 1 ORDER BY avg DESC, count DESC LIMIT ?', guildId, limit));
 }
 
 async function rateStaff({ guild, user, staffMember, starsCount, comment }) {
@@ -29,13 +30,12 @@ async function rateStaff({ guild, user, staffMember, starsCount, comment }) {
   if (staffMember.user.bot) throw new Error('No puedes valorar a un bot.');
   if (c.requireStaffTarget && !isStaff(staffMember, cfg)) throw new Error('Solo puedes valorar a miembros del staff.');
   if (c.cooldownHours > 0) {
-    const last = db.prepare('SELECT created_at FROM staff_ratings WHERE guild_id = ? AND staff_id = ? AND user_id = ? ORDER BY id DESC LIMIT 1').get(guild.id, staffMember.id, user.id);
+    const last = (await db.get('SELECT created_at FROM staff_ratings WHERE guild_id = ? AND staff_id = ? AND user_id = ? ORDER BY id DESC LIMIT 1', guild.id, staffMember.id, user.id));
     const next = last ? last.created_at + c.cooldownHours * 3_600_000 : 0;
     if (next > Date.now()) throw new Error(`Ya valoraste a este miembro del staff. Podrás volver a hacerlo ${ts(next, 'R')}.`);
   }
-  db.prepare('INSERT INTO staff_ratings (guild_id, staff_id, user_id, stars, comment, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(guild.id, staffMember.id, user.id, starsCount, comment || null, Date.now());
-  const stats = ratingStats(guild.id, staffMember.id);
+  (await db.run('INSERT INTO staff_ratings (guild_id, staff_id, user_id, stars, comment, created_at) VALUES (?, ?, ?, ?, ?, ?)', guild.id, staffMember.id, user.id, starsCount, comment || null, Date.now()));
+  const stats = await ratingStats(guild.id, staffMember.id);
   const embed = makeEmbed(cfg, {
     author: { name: `Valoración para ${staffMember.displayName}`, iconURL: staffMember.displayAvatarURL() },
     title: `${stars(starsCount)}  (${starsCount}/5)`,
@@ -114,9 +114,9 @@ function staffTeamsPayload(guild) {
 
 async function publishStaffTeams(guild, channelId) {
   const cfg = getConfig(guild.id);
-  await guild.members.fetch().catch(() => {});
+  await fetchAllMembers(guild).catch((e) => console.warn("[miembros]", e.message));
   const targetId = channelId || cfg.staffTeams.channel;
-  const saved = getState(guild.id, 'staffTeamsMessage');
+  const saved = await getState(guild.id, 'staffTeamsMessage');
   // Si ya existe un mensaje en ese canal, se edita
   if (saved && saved.channelId === targetId) {
     const ch = await getTextChannel(guild, saved.channelId);
@@ -129,14 +129,14 @@ async function publishStaffTeams(guild, channelId) {
   const channel = await getTextChannel(guild, targetId);
   if (!channel) throw new Error('No hay canal de equipos de staff configurado.');
   const msg = await channel.send(staffTeamsPayload(guild));
-  setState(guild.id, 'staffTeamsMessage', { channelId: channel.id, messageId: msg.id });
+  await setState(guild.id, 'staffTeamsMessage', { channelId: channel.id, messageId: msg.id });
   return channel;
 }
 
 async function refreshStaffTeams(guild) {
   const cfg = getConfig(guild.id);
   if (!cfg.staffTeams.autoUpdate) return;
-  const saved = getState(guild.id, 'staffTeamsMessage');
+  const saved = await getState(guild.id, 'staffTeamsMessage');
   if (!saved) return;
   const ch = await getTextChannel(guild, saved.channelId);
   const msg = ch ? await ch.messages.fetch(saved.messageId).catch(() => null) : null;
@@ -172,8 +172,7 @@ async function promote({ guild, moderator, member, type, newRole, oldRole, reaso
       else warnings.push(`No puedo dar el rol ${newRole}.`);
     }
   }
-  db.prepare('INSERT INTO promotions (guild_id, user_id, moderator_id, type, from_role, to_role, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(guild.id, member.id, moderator.id, type, oldRole?.id || null, newRole?.id || null, reason, Date.now());
+  (await db.run('INSERT INTO promotions (guild_id, user_id, moderator_id, type, from_role, to_role, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', guild.id, member.id, moderator.id, type, oldRole?.id || null, newRole?.id || null, reason, Date.now()));
 
   const vars = {
     ...userVars(member, guild, cfg),
@@ -225,8 +224,8 @@ function inactivityEmbed(cfg, r) {
   });
 }
 
-function getInactivity(id) {
-  return db.prepare('SELECT * FROM inactivity WHERE id = ?').get(id) || null;
+async function getInactivity(id) {
+  return (await db.get('SELECT * FROM inactivity WHERE id = ?', id)) || null;
 }
 
 async function updateInactivityMessage(guild, r) {
@@ -251,14 +250,13 @@ async function requestInactivity({ guild, member, start, end, reason }) {
   const cfg = getConfig(guild.id);
   const c = cfg.inactivity;
   if (c.onlyStaff && !isStaff(member, cfg)) throw new Error('Solo el staff puede solicitar inactividad.');
-  const existing = db.prepare("SELECT id FROM inactivity WHERE guild_id = ? AND user_id = ? AND status IN ('pendiente','aprobada')").get(guild.id, member.id);
+  const existing = (await db.get("SELECT id FROM inactivity WHERE guild_id = ? AND user_id = ? AND status IN ('pendiente','aprobada')", guild.id, member.id));
   if (existing) throw new Error(`Ya tienes una inactividad pendiente o activa (#${existing.id}). Usa \`/inactividad finalizar\` si quieres terminarla.`);
   const channel = await getTextChannel(guild, c.channel);
   if (!channel && !c.autoApprove) throw new Error('No hay canal de inactividad configurado. Avisa a la administración.');
 
-  const info = db.prepare('INSERT INTO inactivity (guild_id, user_id, start_date, end_date, reason, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(guild.id, member.id, start, end, reason, c.autoApprove ? 'aprobada' : 'pendiente', Date.now());
-  let r = getInactivity(info.lastInsertRowid);
+  const info = (await db.run('INSERT INTO inactivity (guild_id, user_id, start_date, end_date, reason, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id', guild.id, member.id, start, end, reason, c.autoApprove ? 'aprobada' : 'pendiente', Date.now()));
+  let r = await getInactivity(info.lastId);
   if (channel) {
     const msg = await channel.send({
       embeds: [inactivityEmbed(cfg, r)],
@@ -267,29 +265,29 @@ async function requestInactivity({ guild, member, start, end, reason }) {
         button(`inact:deny:${r.id}`, 'Denegar', ButtonStyle.Danger, '✖️'),
       )] : [],
     });
-    db.prepare('UPDATE inactivity SET channel_id = ?, message_id = ? WHERE id = ?').run(channel.id, msg.id, r.id);
+    (await db.run('UPDATE inactivity SET channel_id = ?, message_id = ? WHERE id = ?', channel.id, msg.id, r.id));
   }
-  r = getInactivity(r.id);
+  r = await getInactivity(r.id);
   if (r.status === 'aprobada' && r.start_date <= todayIn(cfg.general.timezone)) {
     await applyInactiveRole(guild, r, true);
-    db.prepare('UPDATE inactivity SET role_applied = 1 WHERE id = ?').run(r.id);
+    (await db.run('UPDATE inactivity SET role_applied = 1 WHERE id = ?', r.id));
   }
   return r;
 }
 
 async function finishInactivity(guild, r, note) {
-  db.prepare("UPDATE inactivity SET status = 'finalizada', review_note = COALESCE(?, review_note) WHERE id = ?").run(note || null, r.id);
+  (await db.run("UPDATE inactivity SET status = 'finalizada', review_note = COALESCE(?, review_note) WHERE id = ?", note || null, r.id));
   await applyInactiveRole(guild, r, false);
-  const updated = getInactivity(r.id);
+  const updated = await getInactivity(r.id);
   await updateInactivityMessage(guild, updated);
   return updated;
 }
 
 /** Tareas periódicas: aplicar/quitar el rol de inactivo según las fechas. */
 async function processInactivity(client) {
-  const rows = db.prepare("SELECT * FROM inactivity WHERE status = 'aprobada'").all();
+  const rows = (await db.all("SELECT * FROM inactivity WHERE status = 'aprobada'"));
   for (const r of rows) {
-    const guild = client.guilds.cache.get(r.guild_id);
+    const guild = await fetchGuild(client, r.guild_id).catch(() => null);
     if (!guild) continue;
     const cfg = getConfig(guild.id);
     const today = todayIn(cfg.general.timezone);
@@ -299,7 +297,7 @@ async function processInactivity(client) {
       if (user) await dm(user, { embeds: [makeEmbed(cfg, { title: '💤 Tu inactividad ha terminado', description: `Tu periodo de inactividad en **${guild.name}** ha finalizado. ¡Bienvenido/a de vuelta! 👋`, color: '#22C55E' })] });
     } else if (!r.role_applied && r.start_date <= today) {
       await applyInactiveRole(guild, r, true);
-      db.prepare('UPDATE inactivity SET role_applied = 1 WHERE id = ?').run(r.id);
+      (await db.run('UPDATE inactivity SET role_applied = 1 WHERE id = ?', r.id));
     }
   }
 }
@@ -311,18 +309,18 @@ function canReviewInactivity(member, cfg) {
 async function handleInactivity(interaction, action, args) {
   const cfg = getConfig(interaction.guildId);
   const id = Number(args[0]);
-  const r = getInactivity(id);
+  const r = await getInactivity(id);
   if (!r || r.guild_id !== interaction.guildId) return reply.error(interaction, 'No se encontró la solicitud.');
   if (!canReviewInactivity(interaction.member, cfg)) return reply.error(interaction, 'No tienes permiso para revisar inactividades.');
   if (r.status !== 'pendiente') return reply.info(interaction, 'Esta solicitud ya fue revisada.');
 
   if (action === 'approve') {
-    db.prepare("UPDATE inactivity SET status = 'aprobada', reviewed_by = ? WHERE id = ?").run(interaction.user.id, id);
-    let updated = getInactivity(id);
+    (await db.run("UPDATE inactivity SET status = 'aprobada', reviewed_by = ? WHERE id = ?", interaction.user.id, id));
+    let updated = await getInactivity(id);
     if (updated.start_date <= todayIn(cfg.general.timezone)) {
       await applyInactiveRole(interaction.guild, updated, true);
-      db.prepare('UPDATE inactivity SET role_applied = 1 WHERE id = ?').run(id);
-      updated = getInactivity(id);
+      (await db.run('UPDATE inactivity SET role_applied = 1 WHERE id = ?', id));
+      updated = await getInactivity(id);
     }
     await interaction.update({ embeds: [inactivityEmbed(cfg, updated)], components: [] });
     const user = await interaction.client.users.fetch(r.user_id).catch(() => null);
@@ -336,8 +334,8 @@ async function handleInactivity(interaction, action, args) {
   }
   if (action === 'denymodal') {
     const note = getModalValue(interaction, 'reason') || null;
-    db.prepare("UPDATE inactivity SET status = 'denegada', reviewed_by = ?, review_note = ? WHERE id = ?").run(interaction.user.id, note, id);
-    const updated = getInactivity(id);
+    (await db.run("UPDATE inactivity SET status = 'denegada', reviewed_by = ?, review_note = ? WHERE id = ?", interaction.user.id, note, id));
+    const updated = await getInactivity(id);
     await updateInactivityMessage(interaction.guild, updated);
     const user = await interaction.client.users.fetch(r.user_id).catch(() => null);
     if (user) await dm(user, { embeds: [makeEmbed(cfg, { title: '❌ Inactividad denegada', description: `Tu solicitud de inactividad #${id} ha sido denegada.${note ? `\n**Motivo:** ${note}` : ''}`, color: '#EF4444' })] });

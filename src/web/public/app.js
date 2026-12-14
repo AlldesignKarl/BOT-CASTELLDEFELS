@@ -211,7 +211,8 @@
           h('div.cta',
             h('a.btn.discord.big', { href: '/login' }, 'Iniciar sesión con Discord'),
             h('a.btn.big', { href: '/invite' }, '➕ Añadir a Discord')),
-          h('div.trust', h('span', 'Gratis'), h('span', 'Inicio de sesión seguro con Discord'), h('span', 'Vista previa en directo'))),
+          h('div.trust', h('span', 'Gratis'), h('span', 'Inicio de sesión seguro con Discord'), h('span', 'Vista previa en directo')),
+          h('div#setup')),
         h('div.mock', h('div.mock-inner', h('div.mock-bar', h('i'), h('i'), h('i')), demoEmbed))),
       h('section.section',
         h('h2', 'Todo lo que necesita vuestro servidor'),
@@ -225,6 +226,41 @@
           h('div.step', h('b', 'Inicia sesión'), h('span', 'Entra con tu cuenta de Discord. Solo verás los servidores que puedes administrar.')),
           h('div.step', h('b', 'Configura y publica'), h('span', 'Elige canales y roles, mira la vista previa y publica los paneles con un botón.')))),
       h('footer.l-foot', 'Castelldefels RP · Panel de configuración del bot')));
+    showSetup();
+  }
+
+  /** Si falta algo de la instalación (Vercel), lo muestra en la portada con los pasos. */
+  async function showSetup() {
+    let st;
+    try {
+      st = (await (await fetch('/api/health', { cache: 'no-store' })).json()).setup;
+    } catch {
+      return;
+    }
+    const box = document.getElementById('setup');
+    if (!st || !box) return;
+    const items = [
+      ['database', 'Base de datos conectada', 'En Vercel: pestaña Storage → Create Database → Neon → Connect.'],
+      ['token', 'DISCORD_TOKEN', 'Portal de Discord → tu aplicación → Bot → Reset Token.'],
+      ['clientId', 'CLIENT_ID', 'Portal de Discord → General Information → Application ID.'],
+      ['clientSecret', 'CLIENT_SECRET', 'Portal de Discord → OAuth2 → Client Secret.'],
+      ['publicKey', 'PUBLIC_KEY', 'Portal de Discord → General Information → Public Key.'],
+    ];
+    if (items.every(([k]) => st[k])) return;
+    const copy = (text) => h('button.btn.small', {
+      onclick: async (ev) => {
+        await navigator.clipboard?.writeText(text).catch(() => {});
+        ev.target.textContent = '✔ Copiado';
+      },
+    }, 'Copiar');
+    box.replaceChildren(h('div.setup-card',
+      h('b', '🛠️ Falta terminar la instalación'),
+      h('ul', items.map(([k, label, help]) => h(`li${st[k] ? '.ok' : ''}`, h('span.dot', st[k] ? '✔' : '✖'), h('div', h('b', label), st[k] ? null : h('small', help))))),
+      st.vercel ? h('div.setup-urls',
+        h('small', 'Pega estas direcciones en el portal de Discord:'),
+        h('div.url-row', h('span', 'Interactions Endpoint URL'), h('code', `${location.origin}/interactions`), copy(`${location.origin}/interactions`)),
+        h('div.url-row', h('span', 'OAuth2 → Redirects'), h('code', `${location.origin}/callback`), copy(`${location.origin}/callback`))) : null,
+      h('small.muted', 'Las claves se ponen en Vercel → tu proyecto → Settings → Environment Variables, y después Redeploy.')));
   }
 
   function renderError(msg) {

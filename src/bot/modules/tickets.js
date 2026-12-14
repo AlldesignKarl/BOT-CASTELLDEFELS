@@ -16,7 +16,6 @@ const STAFF_PERMS = [
   PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AddReactions,
 ];
 const prio = (key) => PRIORITIES.find((p) => p.value === key) || PRIORITIES[1];
-const closing = new Set();
 
 function getCategory(cfg, key) {
   return cfg.tickets.categories.find((c) => c.key === key) || null;
@@ -53,12 +52,12 @@ function canClaim(member, cfg, cat) {
   return hasAdminPerm(member);
 }
 
-function getTicketByChannel(channelId) {
-  return db.prepare("SELECT * FROM tickets WHERE channel_id = ? AND status = 'open'").get(channelId) || null;
+async function getTicketByChannel(channelId) {
+  return (await db.get("SELECT * FROM tickets WHERE channel_id = ? AND status = 'open'", channelId)) || null;
 }
 
-function getTicket(id) {
-  return db.prepare('SELECT * FROM tickets WHERE id = ?').get(id) || null;
+async function getTicket(id) {
+  return (await db.get('SELECT * FROM tickets WHERE id = ?', id)) || null;
 }
 
 function channelName(cfg, cat, number, priority) {
@@ -153,7 +152,7 @@ async function startOpen(interaction, key) {
   if (!cfg.tickets.enabled) return reply.error(interaction, 'Los tickets están desactivados.');
   const cat = getCategory(cfg, key);
   if (!cat) return reply.error(interaction, 'Esa categoría ya no existe. Avisa al staff para que actualice el panel.');
-  const open = db.prepare("SELECT channel_id FROM tickets WHERE guild_id = ? AND user_id = ? AND status = 'open'").all(interaction.guildId, interaction.user.id)
+  const open = (await db.all("SELECT channel_id FROM tickets WHERE guild_id = ? AND user_id = ? AND status = 'open'", interaction.guildId, interaction.user.id))
     .filter((t) => interaction.guild.channels.cache.has(t.channel_id));
   if (open.length >= cfg.tickets.maxOpenPerUser) {
     return reply.error(interaction, `Ya tienes **${open.length}** ticket(s) abierto(s): ${open.map((t) => `<#${t.channel_id}>`).join(', ')}.\nCierra alguno antes de abrir otro.`);
@@ -173,7 +172,7 @@ async function createTicket(interaction, cat, reason) {
   const me = guild.members.me;
   if (!me.permissions.has(PermissionFlagsBits.ManageChannels)) return reply.error(interaction, 'No tengo permiso de **Gestionar canales** para crear tickets.');
 
-  const number = nextCounter(guild.id, 'ticketCounter');
+  const number = await nextCounter(guild.id, 'ticketCounter');
   const viewRoles = viewRolesFor(cfg, cat, guild);
   const overwrites = [
     { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
@@ -199,16 +198,16 @@ async function createTicket(interaction, cat, reason) {
     return reply.error(interaction, `No pude crear el canal del ticket: \`${err.message}\``);
   }
 
-  const info = db.prepare(`INSERT INTO tickets (guild_id, channel_id, user_id, category, number, priority, reason, status, created_at)
-    VALUES (?, ?, ?, ?, ?, 'media', ?, 'open', ?)`).run(guild.id, channel.id, user.id, cat.key, number, reason, Date.now());
-  const ticket = getTicket(info.lastInsertRowid);
+  const info = (await db.run(`INSERT INTO tickets (guild_id, channel_id, user_id, category, number, priority, reason, status, created_at)
+    VALUES (?, ?, ?, ?, ?, 'media', ?, 'open', ?) RETURNING id`, guild.id, channel.id, user.id, cat.key, number, reason, Date.now()));
+  const ticket = await getTicket(info.lastId);
 
   const pingRoles = cat.mentionRoles ? (cat.access === 'staff' && !cat.viewRoles.length
     ? [...cfg.general.staffRoles, ...cfg.general.adminRoles].filter((r) => guild.roles.cache.has(r))
     : viewRoles) : [];
   const content = `<@${user.id}>${pingRoles.length ? ` · ${pingRoles.map((r) => `<@&${r}>`).join(' ')}` : ''}`;
   const msg = await channel.send({ content, ...controlPayload(cfg, ticket, guild), allowedMentions: { users: [user.id], roles: pingRoles } });
-  db.prepare('UPDATE tickets SET control_message_id = ? WHERE id = ?').run(msg.id, ticket.id);
+  (await db.run('UPDATE tickets SET control_message_id = ? WHERE id = ?', msg.id, ticket.id));
   await msg.pin().catch(() => {});
 
   await sendLog(guild, cfg.tickets.logChannel, {
@@ -230,8 +229,8 @@ async function createTicket(interaction, cat, reason) {
 async function setClaim(channel, ticket, member, claim) {
   const cfg = getConfig(channel.guild.id);
   const cat = getCategory(cfg, ticket.category);
-  db.prepare('UPDATE tickets SET claimed_by = ? WHERE id = ?').run(claim ? member.id : null, ticket.id);
-  const updated = getTicket(ticket.id);
+  (await db.run('UPDATE tickets SET claimed_by = ? WHERE id = ?', claim ? member.id : null, ticket.id));
+  const updated = await getTicket(ticket.id);
   if (cfg.tickets.claimLocksOthers && cat) {
     const roles = viewRolesFor(cfg, cat, channel.guild);
     for (const r of roles) await channel.permissionOverwrites.edit(r, { SendMessages: claim ? false : true }).catch(() => {});
@@ -245,8 +244,8 @@ async function setClaim(channel, ticket, member, claim) {
 async function setPriority(channel, ticket, priority) {
   const cfg = getConfig(channel.guild.id);
   const cat = getCategory(cfg, ticket.category);
-  db.prepare('UPDATE tickets SET priority = ? WHERE id = ?').run(priority, ticket.id);
-  const updated = getTicket(ticket.id);
+  (await db.run('UPDATE tickets SET priority = ? WHERE id = ?', priority, ticket.id));
+  const updated = await getTicket(ticket.id);
   await refreshControl(channel, updated);
   if (cfg.tickets.priorityInName && cat) {
     // Discord limita los renombrados (2 cada 10 min): no se espera para no bloquear
@@ -257,13 +256,12 @@ async function setPriority(channel, ticket, priority) {
 
 // ───────────────────────── CERRAR ─────────────────────────
 async function closeTicket(channel, ticket, closer, reason) {
-  if (closing.has(ticket.id)) return;
-  closing.add(ticket.id);
-  try {
+  // Bloqueo en la base de datos: evita cerrar dos veces si dos personas pulsan a la vez
+  if (!(await db.lock(`ticketclose:${ticket.id}`, 60_000))) return;
+  {
     const cfg = getConfig(channel.guild.id);
     const cat = getCategory(cfg, ticket.category);
-    db.prepare("UPDATE tickets SET status = 'closed', closed_at = ?, closed_by = ?, close_reason = ? WHERE id = ?")
-      .run(Date.now(), closer.id, reason || null, ticket.id);
+    (await db.run("UPDATE tickets SET status = 'closed', closed_at = ?, closed_by = ?, close_reason = ? WHERE id = ?", Date.now(), closer.id, reason || null, ticket.id));
     const p = prio(ticket.priority);
     const summary = makeEmbed(cfg, {
       title: `🔒 Ticket cerrado · #${String(ticket.number).padStart(4, '0')}`,
@@ -311,9 +309,8 @@ async function closeTicket(channel, ticket, closer, reason) {
         });
       }
     }
-    setTimeout(() => channel.delete(`Ticket cerrado por ${closer.tag || closer.username}`).catch(() => {}), 5000);
-  } finally {
-    setTimeout(() => closing.delete(ticket.id), 30_000);
+    await new Promise((r) => { setTimeout(r, 5000); });
+    await channel.delete(`Ticket cerrado por ${closer.tag || closer.username}`).catch(() => {});
   }
 }
 
@@ -335,7 +332,7 @@ async function handle(interaction, action, args) {
     return createTicket(interaction, cat, getModalValue(interaction, 'reason'));
   }
 
-  const ticket = getTicketByChannel(interaction.channelId);
+  const ticket = await getTicketByChannel(interaction.channelId);
   if (!ticket) return reply.error(interaction, 'Este canal no es un ticket abierto.');
   const cat = getCategory(cfg, ticket.category) || { claimable: true, access: 'staff', viewRoles: [], claimRoles: [] };
   const member = interaction.member;
@@ -400,9 +397,8 @@ async function handle(interaction, action, args) {
   return null;
 }
 
-function onChannelDelete(channel) {
-  db.prepare("UPDATE tickets SET status = 'closed', closed_at = COALESCE(closed_at, ?), close_reason = COALESCE(close_reason, 'Canal borrado') WHERE channel_id = ? AND status = 'open'")
-    .run(Date.now(), channel.id);
+async function onChannelDelete(channel) {
+  (await db.run("UPDATE tickets SET status = 'closed', closed_at = COALESCE(closed_at, ?), close_reason = COALESCE(close_reason, 'Canal borrado') WHERE channel_id = ? AND status = 'open'", Date.now(), channel.id));
 }
 
 module.exports = {

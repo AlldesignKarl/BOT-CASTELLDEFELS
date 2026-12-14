@@ -40,8 +40,8 @@ module.exports = [
       if (!enabled(interaction, cfg)) return null;
       const member = interaction.options.getMember('usuario') || interaction.member;
       if (member.user.bot) return reply.error(interaction, 'Los bots no tienen dinero. 🤖');
-      const acc = eco.getAccount(interaction.guildId, member.id);
-      return interaction.reply({ embeds: [balanceEmbed(cfg, member, acc, eco.rankOf(interaction.guildId, member.id))] });
+      const acc = await eco.getAccount(interaction.guildId, member.id);
+      return interaction.reply({ embeds: [balanceEmbed(cfg, member, acc, await eco.rankOf(interaction.guildId, member.id))] });
     },
   },
   {
@@ -50,15 +50,17 @@ module.exports = [
     async execute(interaction, { cfg }) {
       if (!enabled(interaction, cfg)) return null;
       const c = cfg.economy;
-      const acc = eco.getAccount(interaction.guildId, interaction.user.id);
+      const acc = await eco.getAccount(interaction.guildId, interaction.user.id);
       const next = acc.last_work + c.workCooldownMinutes * 60_000;
       if (next > Date.now()) return reply.error(interaction, `Estás cansado/a. Podrás volver a trabajar ${ts(next, 'R')}.`);
       const min = Math.min(c.workMin, c.workMax);
       const max = Math.max(c.workMin, c.workMax);
       const amount = crypto.randomInt(min, max + 1);
       const job = c.workJobs.length ? c.workJobs[crypto.randomInt(c.workJobs.length)] : 'trabajador/a';
-      eco.addMoney(interaction.guildId, interaction.user.id, { cash: amount });
-      eco.setAccount(interaction.guildId, interaction.user.id, { last_work: Date.now() });
+      if (!(await eco.claimCooldown(interaction.guildId, interaction.user.id, 'last_work', c.workCooldownMinutes * 60_000))) {
+        return reply.error(interaction, 'Ya has trabajado hace nada. Espera un poco.');
+      }
+      await eco.addMoney(interaction.guildId, interaction.user.id, { cash: amount });
       return interaction.reply({ embeds: [makeEmbed(cfg, { title: '💼 ¡Buen trabajo!', description: `Has trabajado como **${job}** y has ganado **${money(cfg, amount)}**.\nPodrás volver a trabajar ${ts(Date.now() + c.workCooldownMinutes * 60_000, 'R')}.`, color: '#16A34A' })] });
     },
   },
@@ -67,11 +69,13 @@ module.exports = [
     data: new SlashCommandBuilder().setName('diario').setDescription('Recoge tu recompensa diaria'),
     async execute(interaction, { cfg }) {
       if (!enabled(interaction, cfg)) return null;
-      const acc = eco.getAccount(interaction.guildId, interaction.user.id);
+      const acc = await eco.getAccount(interaction.guildId, interaction.user.id);
       const next = acc.last_daily + 86_400_000;
       if (next > Date.now()) return reply.error(interaction, `Ya has recogido tu recompensa diaria. Vuelve ${ts(next, 'R')}.`);
-      eco.addMoney(interaction.guildId, interaction.user.id, { bank: cfg.economy.dailyAmount });
-      eco.setAccount(interaction.guildId, interaction.user.id, { last_daily: Date.now() });
+      if (!(await eco.claimCooldown(interaction.guildId, interaction.user.id, 'last_daily', 86_400_000))) {
+        return reply.error(interaction, 'Ya has recogido tu recompensa diaria.');
+      }
+      await eco.addMoney(interaction.guildId, interaction.user.id, { bank: cfg.economy.dailyAmount });
       return interaction.reply({ embeds: [makeEmbed(cfg, { title: '🎁 Recompensa diaria', description: `Has recibido **${money(cfg, cfg.economy.dailyAmount)}** en tu cuenta bancaria. ¡Vuelve mañana!`, color: '#16A34A' })] });
     },
   },
@@ -82,7 +86,7 @@ module.exports = [
       if (!enabled(interaction, cfg)) return null;
       const salaries = cfg.economy.salaries.filter((s) => s.roleId && interaction.member.roles.cache.has(s.roleId));
       if (!salaries.length) return reply.error(interaction, 'No tienes ningún rol con sueldo.');
-      const acc = eco.getAccount(interaction.guildId, interaction.user.id);
+      const acc = await eco.getAccount(interaction.guildId, interaction.user.id);
       const claims = { ...acc.salary_claims };
       const now = Date.now();
       let total = 0;
@@ -98,8 +102,10 @@ module.exports = [
         lines.push(`✅ **${s.name}** — +${money(cfg, s.amount)}`);
       }
       if (total > 0) {
-        eco.addMoney(interaction.guildId, interaction.user.id, { bank: total });
-        eco.setAccount(interaction.guildId, interaction.user.id, { salary_claims: claims });
+        if (!(await eco.swapSalaryClaims(interaction.guildId, interaction.user.id, acc.salary_claims, claims))) {
+          return reply.error(interaction, 'Ya se está cobrando tu sueldo. Inténtalo de nuevo en unos segundos.');
+        }
+        await eco.addMoney(interaction.guildId, interaction.user.id, { bank: total });
       }
       return interaction.reply({ embeds: [makeEmbed(cfg, { title: total ? '💶 Sueldo cobrado' : '⏳ Sin sueldos disponibles', description: `${lines.join('\n')}${total ? `\n\n**Total ingresado en el banco:** ${money(cfg, total)}` : ''}`, color: total ? '#16A34A' : '#F59E0B' })], flags: total ? undefined : MessageFlags.Ephemeral });
     },
@@ -110,11 +116,11 @@ module.exports = [
       .addStringOption((o) => amountOption(o, 'Cantidad (o "todo")')),
     async execute(interaction, { cfg }) {
       if (!enabled(interaction, cfg)) return null;
-      const acc = eco.getAccount(interaction.guildId, interaction.user.id);
+      const acc = await eco.getAccount(interaction.guildId, interaction.user.id);
       const amount = parseAmount(interaction.options.getString('cantidad'), acc.cash);
       if (!Number.isFinite(amount) || amount <= 0) return reply.error(interaction, 'Cantidad no válida.');
       if (amount > acc.cash) return reply.error(interaction, `Solo tienes ${money(cfg, acc.cash)} en efectivo.`);
-      const updated = eco.addMoney(interaction.guildId, interaction.user.id, { cash: -amount, bank: amount });
+      const updated = await eco.addMoney(interaction.guildId, interaction.user.id, { cash: -amount, bank: amount });
       return reply.success(interaction, `Has ingresado **${money(cfg, amount)}** en el banco.\n🏦 Banco: ${money(cfg, updated.bank)} · 💵 Efectivo: ${money(cfg, updated.cash)}`);
     },
   },
@@ -124,11 +130,11 @@ module.exports = [
       .addStringOption((o) => amountOption(o, 'Cantidad (o "todo")')),
     async execute(interaction, { cfg }) {
       if (!enabled(interaction, cfg)) return null;
-      const acc = eco.getAccount(interaction.guildId, interaction.user.id);
+      const acc = await eco.getAccount(interaction.guildId, interaction.user.id);
       const amount = parseAmount(interaction.options.getString('cantidad'), acc.bank);
       if (!Number.isFinite(amount) || amount <= 0) return reply.error(interaction, 'Cantidad no válida.');
       if (amount > acc.bank) return reply.error(interaction, `Solo tienes ${money(cfg, acc.bank)} en el banco.`);
-      const updated = eco.addMoney(interaction.guildId, interaction.user.id, { cash: amount, bank: -amount });
+      const updated = await eco.addMoney(interaction.guildId, interaction.user.id, { cash: amount, bank: -amount });
       return reply.success(interaction, `Has retirado **${money(cfg, amount)}** del banco.\n🏦 Banco: ${money(cfg, updated.bank)} · 💵 Efectivo: ${money(cfg, updated.cash)}`);
     },
   },
@@ -142,11 +148,11 @@ module.exports = [
       if (!enabled(interaction, cfg)) return null;
       const target = interaction.options.getUser('usuario');
       if (target.bot || target.id === interaction.user.id) return reply.error(interaction, 'No puedes pagarte a ti mismo/a ni a un bot.');
-      const acc = eco.getAccount(interaction.guildId, interaction.user.id);
+      const acc = await eco.getAccount(interaction.guildId, interaction.user.id);
       const amount = parseAmount(interaction.options.getString('cantidad'), acc.cash);
       if (!Number.isFinite(amount) || amount <= 0) return reply.error(interaction, 'Cantidad no válida.');
       try {
-        eco.transfer(interaction.guildId, interaction.user.id, target.id, amount, { from: 'cash', to: 'cash' });
+        await eco.transfer(interaction.guildId, interaction.user.id, target.id, amount, { from: 'cash', to: 'cash' });
       } catch (err) {
         return reply.error(interaction, `${err.message} Tienes ${money(cfg, acc.cash)} en efectivo.`);
       }
@@ -164,12 +170,12 @@ module.exports = [
       if (!enabled(interaction, cfg)) return null;
       const target = interaction.options.getUser('usuario');
       if (target.bot || target.id === interaction.user.id) return reply.error(interaction, 'No puedes transferirte a ti mismo/a ni a un bot.');
-      const acc = eco.getAccount(interaction.guildId, interaction.user.id);
+      const acc = await eco.getAccount(interaction.guildId, interaction.user.id);
       const amount = parseAmount(interaction.options.getString('cantidad'), acc.bank);
       if (!Number.isFinite(amount) || amount <= 0) return reply.error(interaction, 'Cantidad no válida.');
       const fee = Math.floor((amount * cfg.economy.transferTax) / 100);
       try {
-        eco.transfer(interaction.guildId, interaction.user.id, target.id, amount, { from: 'bank', to: 'bank', fee });
+        await eco.transfer(interaction.guildId, interaction.user.id, target.id, amount, { from: 'bank', to: 'bank', fee });
       } catch (err) {
         return reply.error(interaction, `${err.message} Tienes ${money(cfg, acc.bank)} en el banco.`);
       }
@@ -214,12 +220,12 @@ module.exports = [
       }
       const total = item.price * qty;
       try {
-        eco.pay(interaction.guildId, interaction.user.id, total);
+        await eco.pay(interaction.guildId, interaction.user.id, total);
       } catch (err) {
         return reply.error(interaction, `${err.message} Cuesta ${money(cfg, total)}.`);
       }
       if (item.roleId) await interaction.member.roles.add(item.roleId, `Compra en la tienda: ${item.name}`);
-      else eco.addItem(interaction.guildId, interaction.user.id, item, qty);
+      else await eco.addItem(interaction.guildId, interaction.user.id, item, qty);
       return interaction.reply({ embeds: [makeEmbed(cfg, { title: '🛍️ Compra realizada', description: `Has comprado **${qty}× ${item.emoji || ''} ${item.name}** por **${money(cfg, total)}**.${item.roleId ? `\n🎭 Has recibido el rol <@&${item.roleId}>.` : '\nLo tienes en tu `/inventario`.'}`, color: '#0EA5E9' })] });
     },
   },
@@ -230,7 +236,7 @@ module.exports = [
     async execute(interaction, { cfg }) {
       if (!enabled(interaction, cfg)) return null;
       const user = interaction.options.getUser('usuario') || interaction.user;
-      const inv = eco.getInventory(interaction.guildId, user.id);
+      const inv = await eco.getInventory(interaction.guildId, user.id);
       return interaction.reply({ embeds: [makeEmbed(cfg, { title: `🎒 Inventario de ${user.displayName || user.username}`, color: '#0EA5E9', description: inv.length ? inv.map((i) => `**${i.quantity}×** ${i.item_name}`).join('\n') : 'El inventario está vacío.' })] });
     },
   },
@@ -239,9 +245,9 @@ module.exports = [
     data: new SlashCommandBuilder().setName('ranking').setDescription('Las personas más ricas del servidor'),
     async execute(interaction, { cfg }) {
       if (!enabled(interaction, cfg)) return null;
-      const top = eco.leaderboard(interaction.guildId, 10);
+      const top = await eco.leaderboard(interaction.guildId, 10);
       const medals = ['🥇', '🥈', '🥉'];
-      const mine = eco.rankOf(interaction.guildId, interaction.user.id);
+      const mine = await eco.rankOf(interaction.guildId, interaction.user.id);
       return interaction.reply({ embeds: [makeEmbed(cfg, { title: '🏆 Ranking de riqueza', color: '#EAB308', description: `${top.length ? top.map((r, i) => `${medals[i] || `**${i + 1}.**`} <@${r.user_id}> — ${money(cfg, r.total)}`).join('\n') : 'Nadie tiene dinero todavía.'}\n\nTu posición: **#${mine}**` })] });
     },
   },
@@ -272,7 +278,7 @@ module.exports = [
       if (sub === 'dar' || sub === 'quitar') {
         const where = interaction.options.getString('donde') || 'bank';
         const amount = Math.min(MAX, interaction.options.getInteger('cantidad'));
-        eco.addMoney(gid, user.id, { [where]: sub === 'dar' ? amount : -amount }, { allowNegative: true });
+        await eco.addMoney(gid, user.id, { [where]: sub === 'dar' ? amount : -amount }, { allowNegative: true });
         text = `${sub === 'dar' ? '➕ Añadidos' : '➖ Quitados'} **${money(cfg, amount)}** ${where === 'cash' ? 'en efectivo' : 'en el banco'} ${sub === 'dar' ? 'a' : 'de'} <@${user.id}>.`;
       } else if (sub === 'establecer') {
         const fields = {};
@@ -281,13 +287,13 @@ module.exports = [
         if (c !== null) fields.cash = Math.min(MAX, c);
         if (b !== null) fields.bank = Math.min(MAX, b);
         if (!Object.keys(fields).length) return reply.error(interaction, 'Indica efectivo y/o banco.');
-        eco.setAccount(gid, user.id, fields);
+        await eco.setAccount(gid, user.id, fields);
         text = `💼 Dinero de <@${user.id}> establecido.`;
       } else {
-        eco.setAccount(gid, user.id, { cash: cfg.economy.startCash, bank: cfg.economy.startBank, last_daily: 0, last_work: 0, salary_claims: {} });
+        await eco.setAccount(gid, user.id, { cash: cfg.economy.startCash, bank: cfg.economy.startBank, last_daily: 0, last_work: 0, salary_claims: {} });
         text = `♻️ Economía de <@${user.id}> reiniciada a los valores iniciales.`;
       }
-      const acc = eco.getAccount(gid, user.id);
+      const acc = await eco.getAccount(gid, user.id);
       await sendLog(interaction.guild, cfg.economy.logChannel, { embeds: [makeEmbed(cfg, { title: '💼 Administración de economía', description: `${text}\nPor <@${interaction.user.id}>\n💵 ${money(cfg, acc.cash)} · 🏦 ${money(cfg, acc.bank)}`, color: '#16A34A' })] });
       return reply.success(interaction, `${text}\n💵 Efectivo: ${money(cfg, acc.cash)} · 🏦 Banco: ${money(cfg, acc.bank)}`);
     },

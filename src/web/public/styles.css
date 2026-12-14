@@ -436,3 +436,19 @@ tbody tr:hover td { background: rgba(255, 255, 255, .02); }
 }
 .list-item.open .body.fields { display: grid; }
 .field > label.toggle-field { display: flex; margin: 0; font-size: inherit; color: inherit; }
+
+/* Tarjeta de instalación pendiente (portada) */
+.setup-card { margin-top: 22px; padding: 18px 20px; border-radius: 16px; background: rgba(255, 164, 27, .07); border: 1px solid rgba(255, 164, 27, .35); display: grid; gap: 12px; max-width: 560px; }
+.setup-card > b { font-size: 15px; }
+.setup-card ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.setup-card li { display: flex; gap: 10px; align-items: flex-start; }
+.setup-card li .dot { width: 22px; height: 22px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 12px; background: rgba(239, 68, 68, .18); color: #f87171; }
+.setup-card li.ok .dot { background: rgba(34, 197, 94, .18); color: #4ade80; }
+.setup-card li.ok b { color: var(--muted, #9a9aa5); font-weight: 600; }
+.setup-card li small { display: block; color: var(--muted, #9a9aa5); margin-top: 2px; }
+.setup-urls { display: grid; gap: 8px; }
+.url-row { display: grid; grid-template-columns: 1fr; gap: 6px; padding: 10px 12px; border-radius: 12px; background: rgba(0, 0, 0, .35); border: 1px solid rgba(255, 255, 255, .08); }
+.url-row span { font-size: 12px; color: var(--muted, #9a9aa5); }
+.url-row code { font-size: 13px; word-break: break-all; color: #fff; }
+.url-row .btn { justify-self: start; }
+.setup-card .muted { color: var(--muted, #9a9aa5); }

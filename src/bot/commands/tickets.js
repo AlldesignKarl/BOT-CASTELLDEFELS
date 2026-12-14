@@ -44,7 +44,7 @@ module.exports = [
         }
       }
 
-      const ticket = tickets.getTicketByChannel(channel.id);
+      const ticket = await tickets.getTicketByChannel(channel.id);
       if (!ticket) return reply.error(interaction, 'Este comando solo funciona dentro de un ticket abierto.');
       const cat = tickets.getCategory(cfg, ticket.category) || { claimable: true, access: 'staff', viewRoles: [], claimRoles: [] };
       const isStaff = tickets.isTicketStaff(member, cfg, cat);
@@ -76,7 +76,7 @@ module.exports = [
         if (!target || !tickets.canClaim(target, cfg, cat)) return reply.error(interaction, 'Ese usuario no puede hacerse cargo de este ticket.');
         if (ticket.claimed_by && ticket.claimed_by !== member.id && !isAdmin(member, cfg)) return reply.error(interaction, 'Solo quien lo reclamó (o Administración) puede transferirlo.');
         if (ticket.claimed_by) await tickets.setClaim(channel, ticket, member, false);
-        await tickets.setClaim(channel, tickets.getTicketByChannel(channel.id), target, true);
+        await tickets.setClaim(channel, await tickets.getTicketByChannel(channel.id), target, true);
         return interaction.reply({ content: `<@${target.id}>`, embeds: [makeEmbed(cfg, { description: `🔁 <@${member.id}> ha **transferido** el ticket a <@${target.id}>.`, color: '#3B82F6', footer: false })] });
       }
       if (sub === 'prioridad') {

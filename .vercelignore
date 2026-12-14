@@ -1,0 +1,5 @@
+data
+capturas
+*.zip
+.env
+node_modules

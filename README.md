@@ -1,94 +1,100 @@
 # 🏰 Bot de Castelldefels RP
 
-Bot de Discord **gratuito y de código abierto** para el servidor de rol **Castelldefels RP**, con un **panel web** para configurarlo todo sin tocar código.
+Bot de Discord para **Castelldefels RP** con panel web para configurarlo todo desde el móvil o la tablet: bienvenidas y despedidas, verificación con captcha, normativa en PDF, sanciones normales y administrativas, ban y blacklist, staff (valoraciones, equipos, ascensos, inactividad), tickets con categorías/prioridad/reclamo (Fundación privada), DNI, carnet de conducir y licencia de armas, economía completa, sorteos, encuestas, anuncios, eventos, apertura del servidor con votación, roles, donaciones, accesorios, texturas y horarios.
 
-Incluye: bienvenidas y despedidas, canales de comandos, normativa (con PDF), verificación con captcha, sanciones normales y administrativas, baneos, blacklist, información de sanciones, valoraciones de staff, equipos de staff, ascensos, descensos, inactividades, tickets con categorías/prioridad/reclamos (los de Fundación solo los ve y reclama Fundación), DNI, carnet de conducir y licencia de armas con el diseño de la PDA, economía completa, sorteos, encuestas, anuncios y eventos, votación de apertura del servidor, servidor abierto/cerrado/reinicio/mantenimiento, solicitar y quitar roles, donaciones y donadores, solicitar accesorios y texturas, y horarios de apertura.
+Funciona de **dos formas** (podéis usar una o las dos):
+
+| | Qué hace | Dónde |
+|---|---|---|
+| **Vercel** (recomendado) | Panel web + todos los comandos `/`, botones y formularios | Gratis en Vercel, sin ordenador encendido |
+| **Pieza 24/7** (opcional) | Bienvenidas/despedidas, autoroles, blacklist al entrar, sorteos y sanciones a su hora exacta | Cualquier sitio que esté encendido siempre |
+
+> Sin la pieza 24/7 todo funciona menos los mensajes de bienvenida/despedida y los autoroles al entrar. Los sorteos, encuestas y sanciones temporales se cierran igualmente cuando alguien usa el bot o el panel (y como mínimo una vez al día).
 
 ---
 
-## 📋 Qué necesitas
+## 🚀 Instalación en Vercel (paso a paso, se puede hacer desde la tablet)
 
-- **Node.js 20 o superior** → descárgalo en <https://nodejs.org> (versión LTS).
-- Una cuenta de Discord con permiso de **Administrador** en vuestro servidor.
-- Un sitio donde dejar el bot encendido (tu PC o un hosting gratuito, mira más abajo).
+### 1. Crear la aplicación del bot en Discord
+1. Entra en https://discord.com/developers/applications → **New Application** → ponle nombre (p. ej. *Castelldefels RP*).
+2. En **General Information** apunta el **Application ID** (→ `CLIENT_ID`) y la **Public Key** (→ `PUBLIC_KEY`).
+3. En **Bot**: pulsa **Reset Token** y copia el token (→ `DISCORD_TOKEN`). ⚠️ No lo compartas con nadie.
+4. En **Bot → Privileged Gateway Intents** activa **SERVER MEMBERS INTENT**.
+5. En **OAuth2** copia el **Client Secret** (→ `CLIENT_SECRET`).
+
+### 2. Crear el proyecto en Vercel
+1. En https://vercel.com → **Add New → Project** → importa el repositorio del bot de GitHub.
+2. Framework: **Other**. No hace falta tocar nada más → **Deploy**.
+   (Es un proyecto **nuevo** y solo para el bot: no usa ni toca ningún otro proyecto vuestro.)
+
+### 3. Conectar la base de datos (gratis)
+En el proyecto de Vercel → **Storage → Create Database → Neon (Postgres) → Continue → Connect**.
+Vercel añade solo la variable `DATABASE_URL`. Ahí se guarda la configuración, sanciones, DNI, economía, tickets…
+
+### 4. Poner las claves
+Proyecto → **Settings → Environment Variables** y añade (marca *Production*):
+
+| Variable | Valor |
+|---|---|
+| `DISCORD_TOKEN` | El token del bot (paso 1.3) |
+| `CLIENT_ID` | Application ID |
+| `CLIENT_SECRET` | Client Secret |
+| `PUBLIC_KEY` | Public Key |
+| `CRON_SECRET` | *(opcional)* un texto largo inventado; protege las tareas automáticas |
+
+Después: **Deployments → ⋯ (el último) → Redeploy**.
+
+### 5. Decirle a Discord dónde está el bot
+Abre `https://TU-PROYECTO.vercel.app`: la portada te muestra qué falta y las dos direcciones listas para copiar.
+1. Portal de Discord → **General Information → Interactions Endpoint URL** → `https://TU-PROYECTO.vercel.app/interactions` → **Save** (Discord la comprueba al momento; si da error revisa `PUBLIC_KEY`).
+2. **OAuth2 → Redirects → Add Redirect** → `https://TU-PROYECTO.vercel.app/callback` → **Save**.
+
+### 6. Meter el bot en el servidor
+En la portada del panel pulsa **➕ Añadir a Discord**, elige el servidor y autoriza (los permisos ya vienen marcados).
+Después **Iniciar sesión con Discord** → abre el servidor: al entrar se registran solos los comandos `/`.
+
+### 7. ⚠️ Subir el rol del bot
+En Discord → Ajustes del servidor → **Roles**, arrastra el rol del bot **por encima** de los roles que tenga que dar o quitar (verificado, sanciones, autoroles, donadores…).
+
+### 8. Configurar desde el panel
+Cada módulo tiene vista previa en directo y botones para publicar los paneles (verificación, normativa, tickets…). En **Resumen** tienes una lista de *Puesta en marcha* con lo que falta.
 
 ---
 
-## 🚀 Conectar el bot a vuestro servidor de Discord (paso a paso)
+## 🤝 Pieza 24/7 (bienvenidas, despedidas y autoroles) — opcional
 
-### 1. Crear la aplicación del bot
-1. Entra en <https://discord.com/developers/applications> e inicia sesión.
-2. Pulsa **New Application**, ponle de nombre `Castelldefels RP` (o el que queráis) y acepta.
-3. En **General Information** puedes subir el logo del servidor como icono del bot.
+Es el mismo código arrancado en modo compañero, conectado a la **misma base de datos**. Sirve cualquier equipo que esté siempre encendido (un PC, una Raspberry, un VPS o un hosting de bots de Discord que ejecute Node.js 20 o superior).
 
-### 2. Obtener el token y activar los permisos especiales
-1. Ve a la pestaña **Bot**.
-2. Pulsa **Reset Token** → **Copy**. Ese es tu `DISCORD_TOKEN`. **No se lo pases a nadie**: quien lo tenga controla el bot.
-3. Más abajo, en **Privileged Gateway Intents**, activa:
-   - ✅ **SERVER MEMBERS INTENT**
-   - ✅ **MESSAGE CONTENT INTENT**
-4. Guarda los cambios (**Save Changes**).
+1. Descarga el código y entra en la carpeta.
+2. Crea un archivo `.env` con:
+   ```
+   DISCORD_TOKEN=el mismo token
+   DATABASE_URL=la misma de Vercel (Storage → tu base de datos → .env.local → copia DATABASE_URL)
+   DASHBOARD_URL=https://TU-PROYECTO.vercel.app
+   ```
+3. Ejecuta:
+   ```bash
+   npm install
+   ```
+   ```bash
+   npm run companion
+   ```
 
-### 3. Configurar el inicio de sesión del panel web
-1. Ve a la pestaña **OAuth2**.
-2. Copia el **Client Secret** (pulsa *Reset Secret* si no aparece). Ese es tu `CLIENT_SECRET`.
-3. En **Redirects** añade: `http://localhost:3000/callback`
-   (si lo subes a un hosting, añade también `https://tu-dominio/callback`).
-4. Guarda.
+Con `DASHBOARD_URL` además mantiene el panel "despierto" para que los comandos respondan más rápido. Los comandos los sigue atendiendo Vercel.
 
-### 4. Descargar e instalar el bot
-Descarga el código (en GitHub: **Code → Download ZIP** y descomprímelo) o con git:
-```bash
-git clone https://github.com/AlldesignKarl/BOT-CASTELLDEFELS.git
-```
-```bash
-cd BOT-CASTELLDEFELS
-```
-Y dentro de la carpeta del bot instala las dependencias:
-```bash
-npm install
-```
+### Todo en uno sin Vercel
+Si preferís no usar Vercel: rellena `.env` (mira `.env.example`), deja **vacío** el *Interactions Endpoint URL* del portal de Discord y ejecuta `npm start`. Arranca el bot conectado 24/7 y el panel en `http://localhost:3000` (sin `DATABASE_URL` guarda los datos en la carpeta `data/`).
 
-### 5. Rellenar el archivo `.env`
-Copia `.env.example` como `.env` (en Windows: copiar y pegar el archivo y cambiarle el nombre) y rellena:
+---
 
-```env
-DISCORD_TOKEN=el_token_del_paso_2
-CLIENT_SECRET=el_secreto_del_paso_3
-DASHBOARD_URL=http://localhost:3000
-```
+## 🔒 Seguridad
 
-### 6. Encender el bot
-```bash
-npm start
-```
-En la consola verás algo así:
-
-```
-✅ Conectado como Castelldefels RP#1234 en 0 servidor(es)
-🔗 Enlace para meter el bot en vuestro servidor:
-   https://discord.com/oauth2/authorize?client_id=...
-🌐 Panel web en http://localhost:3000
-```
-
-### 7. Meter el bot en vuestro servidor
-- Abre el **enlace que sale en la consola** (o entra en <http://localhost:3000> y pulsa **«Añadir el bot a Discord»**).
-- Elige vuestro servidor y pulsa **Autorizar**. El bot ya trae marcados los permisos que necesita.
-- Los comandos `/` se registran solos en unos segundos.
-
-### 8. ⚠️ Importante: subir el rol del bot
-En Discord → **Ajustes del servidor → Roles**, arrastra el rol del bot **por encima** de todos los roles que tenga que dar o quitar (Verificado, roles de sanción, rangos de staff, donadores…). Discord no deja a un bot gestionar roles que estén por encima del suyo.
-
-### 9. Configurarlo desde el panel web
-Entra en <http://localhost:3000>, pulsa **Iniciar sesión con Discord**, elige vuestro servidor y ve módulo por módulo. Pueden entrar los que tengan *Administrar servidor* o los roles que pongáis en **General → Roles con acceso al panel**.
-
-Orden recomendado:
-1. **General** → roles de Fundación, administración y staff + canal de registros.
-2. **Verificación** y **Normativa** → configura y pulsa *Publicar*.
-3. **Tickets** → crea en Discord las categorías (por ejemplo *TICKETS FUNDACIÓN*), asígnalas y *Publicar panel*.
-4. **Sanciones**, **Economía**, **Documentación**, **Apertura del servidor**, etc.
-
-En cada módulo tienes una **vista previa** de cómo quedará el mensaje en Discord. Los cambios se guardan con la barra que aparece abajo.
+- Cada petición de Discord se comprueba con su **firma Ed25519** (`PUBLIC_KEY`) y se rechazan las antiguas (más de 5 min).
+- Panel: inicio de sesión con Discord, cookie de sesión `HttpOnly` + `Secure` + `SameSite`, protección CSRF, límites de peticiones y permisos comprobados en directo (dueño, Administrador, Gestionar servidor o roles con acceso al panel).
+- El token de Discord del usuario se descarta tras iniciar sesión; solo se guarda su id, nombre y servidores.
+- Cabeceras de seguridad (CSP estricta, HSTS, sin iframes) y validación de todo lo que se guarda.
+- Las claves solo viven en las variables de entorno de Vercel; nunca se muestran en el panel.
+- `/api/cron` exige `CRON_SECRET` si lo configuras.
 
 ---
 
@@ -96,37 +102,11 @@ En cada módulo tienes una **vista previa** de cómo quedará el mensaje en Disc
 
 El DNI y el carnet de conducir llevan el logo del servidor **semitransparente de fondo** (marca de agua). Hay dos formas de ponerlo:
 
-- **Opción A (recomendada):** guarda el logo como `logo.png` dentro de la carpeta `assets/` del bot (queda `assets/logo.png`) y reinicia el bot. También se usará como icono del panel web.
+- **Opción A (recomendada):** guarda el logo como `logo.png` dentro de la carpeta `assets/` del bot (queda `assets/logo.png`) y vuelve a desplegar (en Vercel se hace solo al subirlo a GitHub; si no, **Deployments → ⋯ → Redeploy**). También se usará como icono del panel web.
   - Desde GitHub: entra en la carpeta `assets` → **Add file → Upload files** → sube la imagen llamada exactamente `logo.png`.
 - **Opción B:** en el panel web → **Documentación** → *Logo para la marca de agua del DNI y el carnet*, pega el enlace directo de la imagen (por ejemplo, clic derecho sobre la imagen en Discord → *Copiar enlace*).
 
 Mejor si es un PNG cuadrado (512×512 o más) con el fondo transparente.
-
----
-
-## 💸 Dónde tenerlo encendido gratis
-
-| Opción | Gratis | Notas |
-|---|---|---|
-| **Tu PC** | ✅ | Solo funciona mientras el PC está encendido. Perfecto para probar. |
-| **Oracle Cloud – Always Free** | ✅ | Un servidor Linux gratis para siempre (pide tarjeta para verificar, no cobra). El mejor para 24/7. |
-| **Hostings de bots gratuitos** (tipo *bot-hosting.net* o paneles Pterodactyl) | ✅ | Subes los archivos, pones el `.env` y el comando `npm start`. Comprueba que permitan Node 20+. |
-| Render / Railway (plan gratis) | ⚠️ | Se apagan o borran el disco: perderíais la base de datos. No recomendado. |
-
-En un servidor Linux puedes dejarlo siempre encendido con **pm2**:
-```bash
-npm install -g pm2
-```
-```bash
-pm2 start src/index.js --name castelldefels-bot
-```
-```bash
-pm2 save
-```
-
-Para el panel en un hosting: pon en `.env` `DASHBOARD_URL=https://tu-dominio` y añade `https://tu-dominio/callback` en *OAuth2 → Redirects*.
-
-> 💾 Todos los datos (configuración, sanciones, DNI, economía…) se guardan en `data/bot.sqlite`. Haz copia de esa carpeta de vez en cuando.
 
 ---
 
@@ -150,19 +130,22 @@ Escribe `/ayuda` en Discord para ver la lista con explicaciones.
 
 ## 🛠️ Problemas frecuentes
 
-- **«Used disallowed intents»** → no activaste los *Privileged Gateway Intents* (paso 2).
-- **«An invalid token was provided»** → el `DISCORD_TOKEN` está mal copiado o lo reseteaste. Vuelve a copiarlo.
-- **No salen los comandos `/`** → espera unos segundos, recarga Discord con `Ctrl+R` o reinicia el bot. Comprueba que el enlace de invitación incluía `applications.commands`.
-- **«No puedo dar ese rol»** → el rol del bot está por debajo de ese rol (paso 8).
-- **No puedo iniciar sesión en el panel** → revisa `CLIENT_SECRET` y que la URL de *Redirects* sea exactamente `DASHBOARD_URL` + `/callback`.
-- **El bot no ve un canal** → dale permiso de *Ver canal* y *Enviar mensajes* en ese canal.
+- **Discord no deja guardar la Interactions Endpoint URL** → la `PUBLIC_KEY` no coincide o no hiciste *Redeploy* tras ponerla.
+- **«La aplicación no ha respondido»** → revisa en Vercel → *Logs*. Suele ser `DISCORD_TOKEN` mal copiado o la base de datos sin conectar.
+- **No salen los comandos `/`** → entra al servidor desde el panel (los registra) y recarga Discord.
+- **«No puedo dar ese rol»** → el rol del bot está por debajo (paso 7).
+- **No puedo iniciar sesión en el panel** → revisa `CLIENT_SECRET` y que el Redirect sea exactamente `https://TU-PROYECTO.vercel.app/callback`.
+- **No llegan las bienvenidas** → necesitan la pieza 24/7 y el intent *SERVER MEMBERS*.
 
 ---
 
 ## 🧩 Para desarrolladores
 
-- `npm run check` valida todos los comandos y la configuración.
-- Estructura: `src/bot` (comandos y módulos), `src/web` (panel), `src/config/schema.js` (todas las opciones del panel; añadir una opción ahí la hace aparecer en el panel automáticamente), `src/database` (SQLite).
-- Variables extra: `DATA_DIR` (carpeta de datos), `TRUST_PROXY=false`, `FORCE_REGISTER=true` (fuerza volver a registrar los comandos).
+- `npm run check` valida comandos y configuración.
+- `api/index.js` (Vercel) → `src/web/server.js` (panel, `/interactions`, `/api/cron`).
+- `src/discord/` modo sin conexión: cliente REST de discord.js y endpoint de interacciones firmado.
+- `src/bot/core.js` comandos y tareas; `src/bot/index.js` modo 24/7 (gateway).
+- `src/config/schema.js` todas las opciones del panel; `src/database` Postgres (`pg` con `DATABASE_URL`, PGlite en local).
+- Variables extra: `DATA_DIR`, `DASHBOARD_URL`, `SESSION_SECRET` (si no, se deriva de forma segura de `DISCORD_TOKEN` + `CLIENT_SECRET`), `TRUST_PROXY=false`, `FORCE_REGISTER=true`.
 
 Fuentes incluidas con licencia libre (SIL Open Font License / Apache 2.0) en `assets/fonts`.

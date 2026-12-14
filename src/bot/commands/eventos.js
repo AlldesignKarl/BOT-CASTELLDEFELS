@@ -57,7 +57,7 @@ module.exports = [
           await community.cancelGiveaway(guild, interaction.options.getInteger('id'));
           return reply.success(interaction, 'Sorteo cancelado.');
         }
-        const list = db.prepare('SELECT * FROM giveaways WHERE guild_id = ? AND ended = 0 ORDER BY ends_at').all(guild.id);
+        const list = (await db.all('SELECT * FROM giveaways WHERE guild_id = ? AND ended = 0 ORDER BY ends_at', guild.id));
         return interaction.reply({ embeds: [makeEmbed(cfg, { title: '🎉 Sorteos activos', color: cfg.giveaways.color, description: list.length ? list.map((g) => `**#${g.id}** · ${g.prize} · <#${g.channel_id}> · termina ${ts(g.ends_at, 'R')}`).join('\n') : 'No hay sorteos activos.' })], flags: MessageFlags.Ephemeral });
       } catch (err) {
         return reply.error(interaction, err.message);
@@ -120,7 +120,7 @@ module.exports = [
       if (color && !/^#?[0-9a-f]{6}$/i.test(color)) return reply.error(interaction, 'Color no válido. Usa el formato `#RRGGBB`.');
       const img = interaction.options.getAttachment('imagen');
       if (img && !img.contentType?.startsWith('image/')) return reply.error(interaction, 'El archivo tiene que ser una imagen.');
-      const token = community.prepareAnnouncement({
+      const token = await community.prepareAnnouncement({
         channelId, roleId: interaction.options.getRole('mencionar')?.id, everyone: !!interaction.options.getBoolean('everyone'),
         image: img?.url, color: color ? (color.startsWith('#') ? color : `#${color}`) : null,
       });
@@ -185,7 +185,7 @@ module.exports = [
           return reply.success(interaction, `Votación publicada en <#${ch.id}>.`);
         }
         if (sub === 'terminar-votacion') {
-          const v = db.prepare('SELECT id FROM server_votes WHERE guild_id = ? AND ended = 0').get(interaction.guildId);
+          const v = (await db.get('SELECT id FROM server_votes WHERE guild_id = ? AND ended = 0', interaction.guildId));
           if (!v) return reply.error(interaction, 'No hay ninguna votación en curso.');
           await community.finishVote(interaction.guild, v.id, 'cancelled');
           return reply.success(interaction, 'Votación terminada.');

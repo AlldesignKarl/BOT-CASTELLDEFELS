@@ -1,21 +1,24 @@
+/**
+ * Base de datos del bot (PostgreSQL).
+ *
+ * - En Vercel / producción: usa DATABASE_URL o POSTGRES_URL (por ejemplo Neon, gratis desde la pestaña Storage de Vercel).
+ * - En local sin DATABASE_URL: usa PGlite (Postgres embebido) guardado en la carpeta data/.
+ *
+ * API asíncrona:
+ *   await db.get(sql, ...params)   → primera fila o undefined
+ *   await db.all(sql, ...params)   → array de filas
+ *   await db.run(sql, ...params)   → { changes, lastId }   (añade "RETURNING id" al INSERT para tener lastId)
+ *   await db.tx(async (t) => {...})  → transacción (t tiene get/all/run)
+ * Los parámetros se escriben con "?"; se convierten a $1, $2...
+ */
 const path = require('path');
 const fs = require('fs');
-const Database = require('better-sqlite3');
 
-const dataDir = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', '..', 'data'));
-fs.mkdirSync(dataDir, { recursive: true });
-
-const db = new Database(path.join(dataDir, 'bot.sqlite'));
-db.pragma('journal_mode = WAL');
-db.pragma('synchronous = NORMAL');
-db.pragma('foreign_keys = ON');
-db.pragma('busy_timeout = 5000');
-
-db.exec(`
+const SCHEMA = `
 CREATE TABLE IF NOT EXISTS guild_config (
   guild_id TEXT PRIMARY KEY,
   data TEXT NOT NULL DEFAULT '{}',
-  updated_at INTEGER NOT NULL DEFAULT 0
+  updated_at BIGINT NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS guild_state (
@@ -28,11 +31,17 @@ CREATE TABLE IF NOT EXISTS guild_state (
 CREATE TABLE IF NOT EXISTS sessions (
   sid TEXT PRIMARY KEY,
   data TEXT NOT NULL,
-  expires INTEGER NOT NULL
+  expires BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS kv (
+  k TEXT PRIMARY KEY,
+  v TEXT,
+  expires BIGINT
 );
 
 CREATE TABLE IF NOT EXISTS sanctions (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   guild_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
   moderator_id TEXT NOT NULL,
@@ -43,13 +52,13 @@ CREATE TABLE IF NOT EXISTS sanctions (
   role_id TEXT,
   reason TEXT NOT NULL,
   evidence TEXT,
-  duration_ms INTEGER,
-  expires_at INTEGER,
-  active INTEGER NOT NULL DEFAULT 1,
-  created_at INTEGER NOT NULL,
+  duration_ms BIGINT,
+  expires_at BIGINT,
+  active BIGINT NOT NULL DEFAULT 1,
+  created_at BIGINT NOT NULL,
   removed_by TEXT,
   removed_reason TEXT,
-  removed_at INTEGER
+  removed_at BIGINT
 );
 CREATE INDEX IF NOT EXISTS idx_sanctions_user ON sanctions (guild_id, user_id);
 CREATE INDEX IF NOT EXISTS idx_sanctions_expiry ON sanctions (active, expires_at);
@@ -60,24 +69,24 @@ CREATE TABLE IF NOT EXISTS blacklist (
   username TEXT,
   reason TEXT NOT NULL,
   added_by TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
+  created_at BIGINT NOT NULL,
   PRIMARY KEY (guild_id, user_id)
 );
 
 CREATE TABLE IF NOT EXISTS tickets (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   guild_id TEXT NOT NULL,
   channel_id TEXT,
   user_id TEXT NOT NULL,
   category TEXT NOT NULL,
-  number INTEGER NOT NULL,
+  number BIGINT NOT NULL,
   priority TEXT NOT NULL DEFAULT 'media',
   reason TEXT,
   claimed_by TEXT,
   status TEXT NOT NULL DEFAULT 'open',
   control_message_id TEXT,
-  created_at INTEGER NOT NULL,
-  closed_at INTEGER,
+  created_at BIGINT NOT NULL,
+  closed_at BIGINT,
   closed_by TEXT,
   close_reason TEXT
 );
@@ -85,18 +94,18 @@ CREATE INDEX IF NOT EXISTS idx_tickets_channel ON tickets (channel_id);
 CREATE INDEX IF NOT EXISTS idx_tickets_user ON tickets (guild_id, user_id, status);
 
 CREATE TABLE IF NOT EXISTS staff_ratings (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   guild_id TEXT NOT NULL,
   staff_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
-  stars INTEGER NOT NULL,
+  stars BIGINT NOT NULL,
   comment TEXT,
-  created_at INTEGER NOT NULL
+  created_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_ratings_staff ON staff_ratings (guild_id, staff_id);
 
 CREATE TABLE IF NOT EXISTS promotions (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   guild_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
   moderator_id TEXT NOT NULL,
@@ -104,23 +113,23 @@ CREATE TABLE IF NOT EXISTS promotions (
   from_role TEXT,
   to_role TEXT,
   reason TEXT,
-  created_at INTEGER NOT NULL
+  created_at BIGINT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS inactivity (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   guild_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
   start_date TEXT NOT NULL,
   end_date TEXT NOT NULL,
   reason TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pendiente',
-  role_applied INTEGER NOT NULL DEFAULT 0,
+  role_applied BIGINT NOT NULL DEFAULT 0,
   reviewed_by TEXT,
   review_note TEXT,
   channel_id TEXT,
   message_id TEXT,
-  created_at INTEGER NOT NULL
+  created_at BIGINT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS documents (
@@ -131,18 +140,18 @@ CREATE TABLE IF NOT EXISTS documents (
   data TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'valido',
   issued_by TEXT,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL,
+  created_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL,
   PRIMARY KEY (guild_id, user_id, type)
 );
 
 CREATE TABLE IF NOT EXISTS economy (
   guild_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
-  cash INTEGER NOT NULL DEFAULT 0,
-  bank INTEGER NOT NULL DEFAULT 0,
-  last_daily INTEGER NOT NULL DEFAULT 0,
-  last_work INTEGER NOT NULL DEFAULT 0,
+  cash BIGINT NOT NULL DEFAULT 0,
+  bank BIGINT NOT NULL DEFAULT 0,
+  last_daily BIGINT NOT NULL DEFAULT 0,
+  last_work BIGINT NOT NULL DEFAULT 0,
   salary_claims TEXT NOT NULL DEFAULT '{}',
   PRIMARY KEY (guild_id, user_id)
 );
@@ -152,93 +161,93 @@ CREATE TABLE IF NOT EXISTS inventory (
   user_id TEXT NOT NULL,
   item_id TEXT NOT NULL,
   item_name TEXT NOT NULL,
-  quantity INTEGER NOT NULL DEFAULT 0,
+  quantity BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (guild_id, user_id, item_id)
 );
 
 CREATE TABLE IF NOT EXISTS giveaways (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   guild_id TEXT NOT NULL,
   channel_id TEXT NOT NULL,
   message_id TEXT,
   prize TEXT NOT NULL,
   description TEXT,
-  winners_count INTEGER NOT NULL,
+  winners_count BIGINT NOT NULL,
   host_id TEXT NOT NULL,
   required_role TEXT,
-  ends_at INTEGER NOT NULL,
-  ended INTEGER NOT NULL DEFAULT 0,
-  cancelled INTEGER NOT NULL DEFAULT 0,
+  ends_at BIGINT NOT NULL,
+  ended BIGINT NOT NULL DEFAULT 0,
+  cancelled BIGINT NOT NULL DEFAULT 0,
   winners TEXT NOT NULL DEFAULT '[]',
-  created_at INTEGER NOT NULL
+  created_at BIGINT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS giveaway_entries (
-  giveaway_id INTEGER NOT NULL REFERENCES giveaways(id) ON DELETE CASCADE,
+  giveaway_id BIGINT NOT NULL REFERENCES giveaways(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL,
   PRIMARY KEY (giveaway_id, user_id)
 );
 
 CREATE TABLE IF NOT EXISTS polls (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   guild_id TEXT NOT NULL,
   channel_id TEXT NOT NULL,
   message_id TEXT,
   question TEXT NOT NULL,
   options TEXT NOT NULL,
-  multiple INTEGER NOT NULL DEFAULT 0,
-  hidden INTEGER NOT NULL DEFAULT 0,
-  ends_at INTEGER,
-  ended INTEGER NOT NULL DEFAULT 0,
+  multiple BIGINT NOT NULL DEFAULT 0,
+  hidden BIGINT NOT NULL DEFAULT 0,
+  ends_at BIGINT,
+  ended BIGINT NOT NULL DEFAULT 0,
   creator_id TEXT NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at BIGINT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS poll_votes (
-  poll_id INTEGER NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
+  poll_id BIGINT NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL,
-  option_index INTEGER NOT NULL,
+  option_index BIGINT NOT NULL,
   PRIMARY KEY (poll_id, user_id, option_index)
 );
 
 CREATE TABLE IF NOT EXISTS events (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   guild_id TEXT NOT NULL,
   channel_id TEXT NOT NULL,
   message_id TEXT,
   title TEXT NOT NULL,
   description TEXT,
   location TEXT,
-  starts_at INTEGER NOT NULL,
+  starts_at BIGINT NOT NULL,
   image TEXT,
   creator_id TEXT NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at BIGINT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS event_rsvps (
-  event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  event_id BIGINT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL,
   status TEXT NOT NULL,
   PRIMARY KEY (event_id, user_id)
 );
 
 CREATE TABLE IF NOT EXISTS server_votes (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   guild_id TEXT NOT NULL,
   channel_id TEXT NOT NULL,
   message_id TEXT,
-  required INTEGER NOT NULL,
-  ends_at INTEGER NOT NULL,
-  ended INTEGER NOT NULL DEFAULT 0,
+  required BIGINT NOT NULL,
+  ends_at BIGINT NOT NULL,
+  ended BIGINT NOT NULL DEFAULT 0,
   result TEXT,
   created_by TEXT NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at BIGINT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS server_vote_entries (
-  vote_id INTEGER NOT NULL REFERENCES server_votes(id) ON DELETE CASCADE,
+  vote_id BIGINT NOT NULL REFERENCES server_votes(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL,
   PRIMARY KEY (vote_id, user_id)
 );
 
 CREATE TABLE IF NOT EXISTS role_requests (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   guild_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
   role_id TEXT NOT NULL,
@@ -249,11 +258,11 @@ CREATE TABLE IF NOT EXISTS role_requests (
   review_note TEXT,
   channel_id TEXT,
   message_id TEXT,
-  created_at INTEGER NOT NULL
+  created_at BIGINT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS donors (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   guild_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
   tier_key TEXT NOT NULL,
@@ -261,12 +270,12 @@ CREATE TABLE IF NOT EXISTS donors (
   amount TEXT,
   note TEXT,
   added_by TEXT NOT NULL,
-  active INTEGER NOT NULL DEFAULT 1,
-  created_at INTEGER NOT NULL
+  active BIGINT NOT NULL DEFAULT 1,
+  created_at BIGINT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS requests (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   guild_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
   type TEXT NOT NULL,
@@ -276,13 +285,192 @@ CREATE TABLE IF NOT EXISTS requests (
   review_note TEXT,
   channel_id TEXT,
   message_id TEXT,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  created_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL
 );
-`);
+`;
 
-/** Ejecuta una función dentro de una transacción. */
-db.tx = (fn) => db.transaction(fn)();
+const url = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL || '';
+const dataDir = path.resolve(process.env.DATA_DIR && process.env.DATA_DIR !== ':memory:' ? process.env.DATA_DIR : path.join(__dirname, '..', '..', 'data'));
+const kind = url ? 'postgres' : 'pglite';
+
+/** Convierte los "?" en $1, $2... ignorando los que van dentro de comillas. */
+function convert(sql) {
+  let out = '';
+  let n = 0;
+  let quote = null;
+  for (const ch of sql) {
+    if (quote) {
+      if (ch === quote) quote = null;
+      out += ch;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+      out += ch;
+    } else if (ch === '?') {
+      out += `$${++n}`;
+    } else out += ch;
+  }
+  return out;
+}
+const sqlCache = new Map();
+function prep(sql) {
+  let s = sqlCache.get(sql);
+  if (!s) {
+    s = convert(sql);
+    if (sqlCache.size < 2000) sqlCache.set(sql, s);
+  }
+  return s;
+}
+function params(list) {
+  const flat = list.length === 1 && Array.isArray(list[0]) ? list[0] : list;
+  return flat.map((v) => {
+    if (v === undefined) return null;
+    if (typeof v === 'boolean') return v ? 1 : 0;
+    return v;
+  });
+}
+
+let backend = null; // { query(text, values) → {rows, count}, transaction(fn), close() }
+let ready = null;
+
+async function createBackend() {
+  if (kind === 'postgres') {
+    const pg = require('pg');
+    pg.types.setTypeParser(20, (v) => Number(v));
+    pg.types.setTypeParser(1700, (v) => Number(v));
+    const local = /localhost|127\.0\.0\.1/.test(url);
+    const pool = new pg.Pool({
+      connectionString: url,
+      max: Number(process.env.DB_POOL_MAX) || (process.env.VERCEL ? 3 : 5),
+      idleTimeoutMillis: 10_000,
+      connectionTimeoutMillis: 10_000,
+      ssl: local || /sslmode=disable/.test(url) ? undefined : { rejectUnauthorized: false },
+    });
+    pool.on('error', (err) => console.error('[db]', err.message));
+    if (process.env.VERCEL) {
+      try {
+        require('@vercel/functions').attachDatabasePool?.(pool);
+      } catch { /* opcional */ }
+    }
+    const wrap = (q) => async (text, values) => {
+      const r = await q.query(text, values);
+      return { rows: r.rows, count: r.rowCount ?? 0 };
+    };
+    return {
+      query: wrap(pool),
+      async transaction(fn) {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          const res = await fn(wrap(client));
+          await client.query('COMMIT');
+          return res;
+        } catch (err) {
+          await client.query('ROLLBACK').catch(() => {});
+          throw err;
+        } finally {
+          client.release();
+        }
+      },
+      close: () => pool.end(),
+    };
+  }
+  const { PGlite } = require('@electric-sql/pglite');
+  const memory = process.env.DATA_DIR === ':memory:' || !!process.env.VERCEL;
+  if (!memory) fs.mkdirSync(dataDir, { recursive: true });
+  const parsers = { 20: (v) => Number(v), 1700: (v) => Number(v) };
+  const lite = memory ? new PGlite({ parsers }) : new PGlite(path.join(dataDir, 'pglite'), { parsers });
+  const wrap = (q) => async (text, values) => {
+    const r = await q.query(text, values);
+    return { rows: r.rows, count: r.affectedRows ?? r.rows.length };
+  };
+  return {
+    query: wrap(lite),
+    transaction: (fn) => lite.transaction((tx) => fn(wrap(tx))),
+    close: () => lite.close(),
+  };
+}
+
+function init() {
+  if (!ready) {
+    ready = (async () => {
+      const b = await createBackend();
+      for (const stmt of SCHEMA.split(';').map((s) => s.trim()).filter(Boolean)) await b.query(stmt);
+      backend = b;
+      if (kind === 'pglite' && process.env.VERCEL) console.warn('[db] ⚠️ No hay DATABASE_URL: los datos NO se guardarán. Conecta Neon en Vercel → Storage.');
+    })().catch((err) => {
+      ready = null;
+      throw err;
+    });
+  }
+  return ready;
+}
+
+function api(queryFn) {
+  return {
+    async get(sql, ...p) {
+      return (await queryFn(prep(sql), params(p))).rows[0];
+    },
+    async all(sql, ...p) {
+      return (await queryFn(prep(sql), params(p))).rows;
+    },
+    async run(sql, ...p) {
+      const r = await queryFn(prep(sql), params(p));
+      return { changes: r.count, lastId: r.rows?.[0]?.id ?? null };
+    },
+  };
+}
+
+const db = {
+  kind,
+  dataDir,
+  ...api(async (text, values) => {
+    await init();
+    return backend.query(text, values);
+  }),
+  /** Ejecuta `fn(t)` dentro de una transacción (t tiene get/all/run). */
+  async tx(fn) {
+    await init();
+    return backend.transaction((q) => fn(api(q)));
+  },
+  init,
+  async close() {
+    const b = backend;
+    backend = null;
+    ready = null;
+    if (b) await b.close();
+  },
+  /** Pares clave-valor temporales (captchas, bloqueos...). */
+  async kvGet(k) {
+    const row = await db.get('SELECT v, expires FROM kv WHERE k = ?', k);
+    if (!row || (row.expires && row.expires < Date.now())) return null;
+    try {
+      return JSON.parse(row.v);
+    } catch {
+      return null;
+    }
+  },
+  async kvSet(k, v, ttlMs) {
+    await db.run('INSERT INTO kv (k, v, expires) VALUES (?, ?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v, expires = excluded.expires',
+      k, JSON.stringify(v), ttlMs ? Date.now() + ttlMs : null);
+  },
+  async kvDel(k) {
+    await db.run('DELETE FROM kv WHERE k = ?', k);
+  },
+  /** Bloqueo simple entre instancias: true si se ha conseguido (nadie lo tenía o había caducado). */
+  async lock(k, ttlMs) {
+    const now = Date.now();
+    const r = await db.run(`INSERT INTO kv (k, v, expires) VALUES (?, '1', ?)
+      ON CONFLICT (k) DO UPDATE SET v = '1', expires = excluded.expires WHERE kv.expires IS NOT NULL AND kv.expires < ?`, k, now + ttlMs, now);
+    return r.changes > 0;
+  },
+  /** Borra datos temporales caducados. */
+  async cleanup() {
+    const now = Date.now();
+    await db.run('DELETE FROM kv WHERE expires IS NOT NULL AND expires < ?', now);
+    await db.run('DELETE FROM sessions WHERE expires < ?', now);
+  },
+};
 
 module.exports = db;
-module.exports.dataDir = dataDir;
+module.exports.convert = convert;

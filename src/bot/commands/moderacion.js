@@ -48,7 +48,7 @@ module.exports = [
       const { guild, member } = interaction;
 
       if (sub === 'mias') {
-        const list = mod.listSanctions(guild.id, interaction.user.id, { limit: 15 });
+        const list = await mod.listSanctions(guild.id, interaction.user.id, { limit: 15 });
         const embed = makeEmbed(cfg, {
           title: '📋 Tus sanciones',
           color: cfg.sanctions.infoColor,
@@ -101,7 +101,7 @@ module.exports = [
       }
 
       if (sub === 'quitar') {
-        const s = mod.getSanction(guild.id, interaction.options.getInteger('id'));
+        const s = await mod.getSanction(guild.id, interaction.options.getInteger('id'));
         if (!s) return reply.error(interaction, 'No existe ninguna sanción con ese ID.');
         if (s.type === 'ban') return reply.error(interaction, 'Para retirar un baneo usa `/desbanear`.');
         if (s.category === 'administrativa' && !mod.canSanction(member, cfg, { category: 'administrativa' })) return reply.error(interaction, 'Solo Administración puede retirar sanciones administrativas.');
@@ -115,8 +115,8 @@ module.exports = [
 
       if (sub === 'historial') {
         const user = interaction.options.getUser('usuario');
-        const list = mod.listSanctions(guild.id, user.id, { limit: 20 });
-        const counts = mod.countSanctions(guild.id, user.id);
+        const list = await mod.listSanctions(guild.id, user.id, { limit: 20 });
+        const counts = await mod.countSanctions(guild.id, user.id);
         const embed = makeEmbed(cfg, {
           author: { name: user.tag, iconURL: user.displayAvatarURL() },
           title: '📋 Historial de sanciones',
@@ -128,7 +128,7 @@ module.exports = [
       }
 
       if (sub === 'ver') {
-        const s = mod.getSanction(guild.id, interaction.options.getInteger('id'));
+        const s = await mod.getSanction(guild.id, interaction.options.getInteger('id'));
         if (!s) return reply.error(interaction, 'No existe ninguna sanción con ese ID.');
         const e = mod.sanctionEmbed(cfg, s);
         if (!s.active && s.removed_by) e.addFields({ name: '🔓 Retirada por', value: s.removed_by === 'sistema' ? 'Sistema' : `<@${s.removed_by}>`, inline: true });
@@ -212,7 +212,7 @@ module.exports = [
       const { guild } = interaction;
 
       if (sub === 'lista') {
-        const list = mod.listBlacklist(guild.id);
+        const list = await mod.listBlacklist(guild.id);
         const text = list.length ? list.slice(0, 40).map((e) => `• **${e.username || 'Desconocido'}** (\`${e.user_id}\`) — ${truncate(e.reason, 80)}`).join('\n') : 'La blacklist está vacía.';
         return interaction.reply({ embeds: [makeEmbed(cfg, { title: `🚫 Blacklist (${list.length})`, description: `${text}${list.length > 40 ? `\n*…y ${list.length - 40} más (ver en el panel web)*` : ''}`, color: '#111827' })], flags: MessageFlags.Ephemeral });
       }
@@ -221,7 +221,7 @@ module.exports = [
       if (!userId) return reply.error(interaction, 'Usuario no válido. Usa una mención o un ID.');
 
       if (sub === 'ver') {
-        const e = mod.isBlacklisted(guild.id, userId);
+        const e = await mod.isBlacklisted(guild.id, userId);
         if (!e) return reply.info(interaction, `\`${userId}\` **no** está en la blacklist.`);
         return interaction.reply({ embeds: [makeEmbed(cfg, { title: '🚫 Usuario en la blacklist', color: '#111827', fields: [{ name: 'Usuario', value: `${e.username || 'Desconocido'} (\`${e.user_id}\`)`, inline: true }, { name: 'Añadido por', value: `<@${e.added_by}>`, inline: true }, { name: 'Fecha', value: ts(e.created_at, 'f'), inline: true }, { name: 'Motivo', value: e.reason }] })], flags: MessageFlags.Ephemeral });
       }

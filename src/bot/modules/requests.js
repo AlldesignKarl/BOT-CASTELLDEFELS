@@ -9,7 +9,7 @@ const { canUse, botCanManageRole } = require('../utils/permissions');
 const { ts } = require('../utils/time');
 
 // ═════════════════════════ SOLICITUD DE ROLES ═════════════════════════
-const getRoleRequest = (id) => db.prepare('SELECT * FROM role_requests WHERE id = ?').get(id) || null;
+const getRoleRequest = async (id) => (await db.get('SELECT * FROM role_requests WHERE id = ?', id)) || null;
 const RR_STATUS = { pendiente: ['🟡 Pendiente', '#F59E0B'], aprobada: ['🟢 Aprobada', '#22C55E'], denegada: ['🔴 Denegada', '#EF4444'] };
 
 function roleRequestEmbed(cfg, r) {
@@ -40,18 +40,17 @@ async function createRoleRequest({ guild, member, role, action, reason }) {
     if (!member.roles.cache.has(role.id)) throw new Error('No tienes ese rol.');
     if (role.managed || role.id === guild.id) throw new Error('Ese rol no se puede quitar.');
   }
-  const dup = db.prepare("SELECT id FROM role_requests WHERE guild_id = ? AND user_id = ? AND role_id = ? AND status = 'pendiente'").get(guild.id, member.id, role.id);
+  const dup = (await db.get("SELECT id FROM role_requests WHERE guild_id = ? AND user_id = ? AND role_id = ? AND status = 'pendiente'", guild.id, member.id, role.id));
   if (dup) throw new Error(`Ya tienes una solicitud pendiente para ese rol (#${dup.id}).`);
   const channel = await getTextChannel(guild, c.channel);
   if (!channel) throw new Error('No hay canal de solicitudes de roles configurado. Avisa al staff.');
-  const info = db.prepare('INSERT INTO role_requests (guild_id, user_id, role_id, action, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(guild.id, member.id, role.id, action, reason || null, Date.now());
-  const r = getRoleRequest(info.lastInsertRowid);
+  const info = (await db.run('INSERT INTO role_requests (guild_id, user_id, role_id, action, reason, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id', guild.id, member.id, role.id, action, reason || null, Date.now()));
+  const r = await getRoleRequest(info.lastId);
   const msg = await channel.send({
     embeds: [roleRequestEmbed(cfg, r)],
     components: [row(button(`rolereq:approve:${r.id}`, 'Aprobar', ButtonStyle.Success, '✅'), button(`rolereq:deny:${r.id}`, 'Denegar', ButtonStyle.Danger, '✖️'))],
   });
-  db.prepare('UPDATE role_requests SET channel_id = ?, message_id = ? WHERE id = ?').run(channel.id, msg.id, r.id);
+  (await db.run('UPDATE role_requests SET channel_id = ?, message_id = ? WHERE id = ?', channel.id, msg.id, r.id));
   return r;
 }
 
@@ -77,7 +76,7 @@ async function giveOrTakeRole({ guild, moderator, member, role, add, reason }) {
 async function handleRoleRequest(interaction, action, args) {
   const cfg = getConfig(interaction.guildId);
   const id = Number(args[0]);
-  const r = getRoleRequest(id);
+  const r = await getRoleRequest(id);
   if (!r || r.guild_id !== interaction.guildId) return reply.error(interaction, 'No se encontró la solicitud.');
   if (!canUse(interaction.member, cfg, cfg.roleRequests.reviewRoles, 'staff')) return reply.error(interaction, 'No tienes permiso para revisar solicitudes de roles.');
   if (r.status !== 'pendiente') return reply.info(interaction, 'Esta solicitud ya fue revisada.');
@@ -91,8 +90,8 @@ async function handleRoleRequest(interaction, action, args) {
     } catch (err) {
       return reply.error(interaction, err.message);
     }
-    db.prepare("UPDATE role_requests SET status = 'aprobada', reviewed_by = ? WHERE id = ?").run(interaction.user.id, id);
-    await interaction.update({ embeds: [roleRequestEmbed(cfg, getRoleRequest(id))], components: [] });
+    (await db.run("UPDATE role_requests SET status = 'aprobada', reviewed_by = ? WHERE id = ?", interaction.user.id, id));
+    await interaction.update({ embeds: [roleRequestEmbed(cfg, await getRoleRequest(id))], components: [] });
     if (cfg.roleRequests.dmUser) await dm(member.user, { embeds: [makeEmbed(cfg, { title: '✅ Solicitud de rol aprobada', description: `Tu solicitud ${r.action === 'add' ? 'del rol' : 'para quitar el rol'} **${role.name}** en **${interaction.guild.name}** ha sido aprobada.`, color: '#22C55E' })] });
     return null;
   }
@@ -103,8 +102,8 @@ async function handleRoleRequest(interaction, action, args) {
   }
   if (action === 'denymodal') {
     const note = getModalValue(interaction, 'reason') || null;
-    db.prepare("UPDATE role_requests SET status = 'denegada', reviewed_by = ?, review_note = ? WHERE id = ?").run(interaction.user.id, note, id);
-    const updated = getRoleRequest(id);
+    (await db.run("UPDATE role_requests SET status = 'denegada', reviewed_by = ?, review_note = ? WHERE id = ?", interaction.user.id, note, id));
+    const updated = await getRoleRequest(id);
     const ch = await getTextChannel(interaction.guild, r.channel_id);
     const msg = ch ? await ch.messages.fetch(r.message_id).catch(() => null) : null;
     if (msg) await msg.edit({ embeds: [roleRequestEmbed(cfg, updated)], components: [] }).catch(() => {});
@@ -146,8 +145,8 @@ const REQ_STATUS = {
   completada: ['🟢 Completada', '#22C55E'],
   rechazada: ['🔴 Rechazada', '#EF4444'],
 };
-const getRequest = (id) => {
-  const r = db.prepare('SELECT * FROM requests WHERE id = ?').get(id);
+const getRequest = async (id) => {
+  const r = (await db.get('SELECT * FROM requests WHERE id = ?', id));
   return r ? { ...r, data: JSON.parse(r.data) } : null;
 };
 
@@ -193,19 +192,17 @@ async function submitRequest(interaction, type) {
   for (const f of t.fields) data[f.id] = getModalValue(interaction, f.id);
   if (data.referencia && !/^https?:\/\//i.test(data.referencia)) data.referencia = '';
   const now = Date.now();
-  const info = db.prepare('INSERT INTO requests (guild_id, user_id, type, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(interaction.guildId, interaction.user.id, type, JSON.stringify(data), now, now);
-  const r = getRequest(info.lastInsertRowid);
+  const info = (await db.run('INSERT INTO requests (guild_id, user_id, type, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id', interaction.guildId, interaction.user.id, type, JSON.stringify(data), now, now));
+  const r = await getRequest(info.lastId);
   const msg = await channel.send({ embeds: [requestEmbed(cfg, r)], components: requestButtons(r) });
-  db.prepare('UPDATE requests SET channel_id = ?, message_id = ? WHERE id = ?').run(channel.id, msg.id, r.id);
+  (await db.run('UPDATE requests SET channel_id = ?, message_id = ? WHERE id = ?', channel.id, msg.id, r.id));
   return reply.success(interaction, `Tu solicitud de ${t.name.toLowerCase()} **#${r.id}** se ha enviado. Te avisaremos por privado de cada cambio. 📬`);
 }
 
 async function setRequestStatus(interaction, r, status, note) {
   const cfg = getConfig(interaction.guildId);
-  db.prepare('UPDATE requests SET status = ?, reviewed_by = ?, review_note = COALESCE(?, review_note), updated_at = ? WHERE id = ?')
-    .run(status, interaction.user.id, note || null, Date.now(), r.id);
-  const updated = getRequest(r.id);
+  (await db.run('UPDATE requests SET status = ?, reviewed_by = ?, review_note = COALESCE(?, review_note), updated_at = ? WHERE id = ?', status, interaction.user.id, note || null, Date.now(), r.id));
+  const updated = await getRequest(r.id);
   const payload = { embeds: [requestEmbed(cfg, updated)], components: requestButtons(updated) };
   if (interaction.isButton()) await interaction.update(payload);
   else {
@@ -225,7 +222,7 @@ async function handleRequest(interaction, action, args) {
   if (action === 'modal') return submitRequest(interaction, args[0]);
   const cfg = getConfig(interaction.guildId);
   const id = Number(args[0]);
-  const r = getRequest(id);
+  const r = await getRequest(id);
   if (!r || r.guild_id !== interaction.guildId) return reply.error(interaction, 'No se encontró la solicitud.');
   if (!canUse(interaction.member, cfg, cfg.requests.reviewRoles, 'staff')) return reply.error(interaction, 'No tienes permiso para gestionar solicitudes.');
   if (['completada', 'rechazada'].includes(r.status)) return reply.info(interaction, 'Esta solicitud ya está cerrada.');
@@ -277,8 +274,7 @@ async function addDonor({ guild, moderator, member, tierKey, amount, note }) {
     if (botCanManageRole(guild, tier.roleId)) await member.roles.add(tier.roleId, `Donador ${tier.name}`);
     else warnings.push('No pude dar el rol del nivel (revisa la jerarquía de roles).');
   }
-  db.prepare('INSERT INTO donors (guild_id, user_id, tier_key, tier_name, amount, note, added_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(guild.id, member.id, tier.key, tier.name, amount || null, note || null, moderator.id, Date.now());
+  (await db.run('INSERT INTO donors (guild_id, user_id, tier_key, tier_name, amount, note, added_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', guild.id, member.id, tier.key, tier.name, amount || null, note || null, moderator.id, Date.now()));
   const vars = { ...userVars(member, guild, cfg), tier: `${tier.emoji || ''} ${tier.name}`.trim() };
   const thanks = makeEmbed(cfg, { title: '💖 ¡Nueva donación!', description: fill(c.thanksMessage, vars), color: c.color, thumbnail: member.displayAvatarURL({ size: 256 }) });
   const ch = await getTextChannel(guild, c.announceChannel);
@@ -290,18 +286,18 @@ async function addDonor({ guild, moderator, member, tierKey, amount, note }) {
 
 async function removeDonor({ guild, member, tierKey }) {
   const cfg = getConfig(guild.id);
-  const rows = db.prepare(`SELECT * FROM donors WHERE guild_id = ? AND user_id = ? AND active = 1 ${tierKey ? 'AND tier_key = ?' : ''}`).all(...(tierKey ? [guild.id, member.id, tierKey] : [guild.id, member.id]));
+  const rows = (await db.all(`SELECT * FROM donors WHERE guild_id = ? AND user_id = ? AND active = 1 ${tierKey ? 'AND tier_key = ?' : ''}`, ...(tierKey ? [guild.id, member.id, tierKey] : [guild.id, member.id])));
   if (!rows.length) throw new Error('Ese usuario no tiene donaciones activas.');
   for (const r of rows) {
     const tier = cfg.donations.tiers.find((t) => t.key === r.tier_key);
     if (tier?.roleId && botCanManageRole(guild, tier.roleId)) await member.roles.remove(tier.roleId, 'Donación retirada').catch(() => {});
   }
-  db.prepare(`UPDATE donors SET active = 0 WHERE guild_id = ? AND user_id = ? ${tierKey ? 'AND tier_key = ?' : ''}`).run(...(tierKey ? [guild.id, member.id, tierKey] : [guild.id, member.id]));
+  (await db.run(`UPDATE donors SET active = 0 WHERE guild_id = ? AND user_id = ? ${tierKey ? 'AND tier_key = ?' : ''}`, ...(tierKey ? [guild.id, member.id, tierKey] : [guild.id, member.id])));
   return rows.length;
 }
 
-function listDonors(guildId) {
-  return db.prepare('SELECT * FROM donors WHERE guild_id = ? AND active = 1 ORDER BY created_at DESC').all(guildId);
+async function listDonors(guildId) {
+  return (await db.all('SELECT * FROM donors WHERE guild_id = ? AND active = 1 ORDER BY created_at DESC', guildId));
 }
 
 // ═════════════════════════ HORARIOS ═════════════════════════

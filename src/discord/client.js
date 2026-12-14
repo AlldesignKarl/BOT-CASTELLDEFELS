@@ -1,0 +1,154 @@
+/**
+ * Cliente de Discord "sin conexión permanente" (modo Vercel).
+ *
+ * En Vercel no hay un proceso encendido 24/7 conectado al gateway de Discord, así que
+ * creamos un cliente de discord.js que solo usa la API REST y rellenamos su caché
+ * (servidor, canales, roles, el propio bot...) bajo demanda, en cada petición.
+ * Así todo el código del bot (que usa guild.channels.cache, member.roles, etc.) funciona igual.
+ */
+const {
+  Client, Routes, Partials, ClientUser, ClientApplication,
+} = require('discord.js');
+
+const GUILD_TTL = 30_000; // datos del servidor reutilizados durante 30 s en una instancia caliente
+const MEMBERS_TTL = 60_000;
+
+let client = null;
+let userPromise = null;
+const guildLoads = new Map(); // guildId -> { at, promise }
+const memberLoads = new Map(); // guildId -> { at, promise }
+
+function token() {
+  const t = process.env.DISCORD_TOKEN;
+  if (!t) throw new Error('Falta DISCORD_TOKEN en las variables de entorno.');
+  return t;
+}
+
+/** Devuelve el cliente REST (lo crea la primera vez). */
+function getRestClient() {
+  if (client) return client;
+  const restOptions = {};
+  if (process.env.DISCORD_API_URL) restOptions.api = process.env.DISCORD_API_URL; // solo para pruebas
+  client = new Client({
+    intents: [],
+    partials: [Partials.GuildMember, Partials.User, Partials.Channel, Partials.Message],
+    allowedMentions: { parse: ['users', 'roles'], repliedUser: false },
+    rest: restOptions,
+  });
+  client.token = token();
+  client.rest.setToken(client.token);
+  client.httpMode = true;
+  client.hydrateGuild = (id, opts) => hydrateGuild(id, opts);
+  client.fetchAllMembers = (guild) => fetchAllMembers(guild);
+  return client;
+}
+
+/** Carga el usuario del bot (client.user) y la aplicación. */
+async function ensureUser() {
+  const c = getRestClient();
+  if (c.user) return c.user;
+  if (!userPromise) {
+    userPromise = (async () => {
+      const raw = await c.rest.get(Routes.user('@me'));
+      c.user = new ClientUser(c, raw);
+      c.users.cache.set(c.user.id, c.user);
+      c.application = new ClientApplication(c, { id: process.env.CLIENT_ID || raw.id });
+      return c.user;
+    })().catch((err) => {
+      userPromise = null;
+      throw err;
+    });
+  }
+  return userPromise;
+}
+
+/**
+ * Carga un servidor con sus canales, roles y el miembro del bot.
+ * Devuelve null si el bot no está en ese servidor.
+ */
+async function hydrateGuild(guildId, { force = false } = {}) {
+  const c = getRestClient();
+  await ensureUser();
+  const hit = guildLoads.get(guildId);
+  if (!force && hit && Date.now() - hit.at < GUILD_TTL) return hit.promise;
+  const promise = (async () => {
+    let raw;
+    try {
+      raw = await c.rest.get(Routes.guild(guildId), { query: new URLSearchParams({ with_counts: 'true' }) });
+    } catch (err) {
+      if ([403, 404].includes(err.status) || [10004, 50001].includes(err.code)) return null;
+      throw err;
+    }
+    const [channels, me] = await Promise.all([
+      c.rest.get(Routes.guildChannels(guildId)),
+      c.rest.get(Routes.guildMember(guildId, c.user.id)).catch(() => null),
+    ]);
+    raw.member_count = raw.approximate_member_count ?? raw.member_count;
+    const guild = c.guilds._add(raw);
+    // Sustituye los canales en caché por los actuales
+    const ids = new Set(channels.map((ch) => ch.id));
+    for (const ch of [...guild.channels.cache.values()]) {
+      if (!ids.has(ch.id)) {
+        guild.channels.cache.delete(ch.id);
+        c.channels.cache.delete(ch.id);
+      }
+    }
+    for (const ch of channels) c.channels._add({ ...ch, guild_id: guildId }, guild, { cache: true });
+    // Roles borrados
+    const roleIds = new Set(raw.roles.map((r) => r.id));
+    for (const id of [...guild.roles.cache.keys()]) if (!roleIds.has(id)) guild.roles.cache.delete(id);
+    if (me) guild.members._add(me);
+    return guild;
+  })();
+  guildLoads.set(guildId, { at: Date.now(), promise });
+  promise.catch(() => guildLoads.delete(guildId));
+  if (guildLoads.size > 200) guildLoads.delete(guildLoads.keys().next().value);
+  return promise;
+}
+
+/** Carga todos los miembros por REST (necesita el intent "Server Members" activado en el portal). */
+async function fetchAllMembers(guild) {
+  const c = guild.client;
+  const hit = memberLoads.get(guild.id);
+  if (hit && Date.now() - hit.at < MEMBERS_TTL) return hit.promise;
+  const promise = (async () => {
+    let after = '0';
+    const seen = new Set();
+    for (let page = 0; page < 50; page++) {
+      const list = await c.rest.get(Routes.guildMembers(guild.id), { query: new URLSearchParams({ limit: '1000', after }) });
+      for (const m of list) {
+        guild.members._add(m);
+        seen.add(m.user.id);
+      }
+      if (list.length < 1000) break;
+      after = list[list.length - 1].user.id;
+    }
+    // Quita de la caché a quien ya no está
+    for (const id of [...guild.members.cache.keys()]) if (!seen.has(id)) guild.members.cache.delete(id);
+    return guild.members.cache;
+  })();
+  memberLoads.set(guild.id, { at: Date.now(), promise });
+  promise.catch(() => memberLoads.delete(guild.id));
+  return promise;
+}
+
+/** Lista los servidores en los que está el bot (id, nombre, icono). */
+async function listBotGuilds() {
+  const c = getRestClient();
+  const out = [];
+  let after = '0';
+  for (let i = 0; i < 10; i++) {
+    const page = await c.rest.get(Routes.userGuilds(), { query: new URLSearchParams({ limit: '200', after }) });
+    out.push(...page);
+    if (page.length < 200) break;
+    after = page[page.length - 1].id;
+  }
+  return out;
+}
+
+/** Olvida los datos en caché de un servidor (p. ej. tras guardar cambios). */
+function invalidateGuild(guildId) {
+  guildLoads.delete(guildId);
+}
+
+module.exports = { getRestClient, ensureUser, hydrateGuild, fetchAllMembers, listBotGuilds, invalidateGuild };

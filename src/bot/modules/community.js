@@ -4,6 +4,7 @@ const { ButtonStyle, MessageFlags } = require('discord.js');
 const db = require('../../database');
 const { getConfig } = require('../../config');
 const { makeEmbed, fill, userVars, reply, truncate } = require('../utils/embeds');
+const { fetchGuild, fetchAllMembers } = require('../utils/guilds');
 const { getTextChannel, button, linkButton, row, debounce, disableComponents, buildModal, getModalValue } = require('../utils/helpers');
 const { canUse } = require('../utils/permissions');
 const { ts } = require('../utils/time');
@@ -21,11 +22,11 @@ function pickRandom(arr, n) {
 }
 
 // ═════════════════════════ SORTEOS ═════════════════════════
-const getGiveaway = (id) => db.prepare('SELECT * FROM giveaways WHERE id = ?').get(id) || null;
-const giveawayEntries = (id) => db.prepare('SELECT user_id FROM giveaway_entries WHERE giveaway_id = ?').all(id).map((r) => r.user_id);
+const getGiveaway = async (id) => (await db.get('SELECT * FROM giveaways WHERE id = ?', id)) || null;
+const giveawayEntries = async (id) => (await db.all('SELECT user_id FROM giveaway_entries WHERE giveaway_id = ?', id)).map((r) => r.user_id);
 
-function giveawayPayload(cfg, g) {
-  const entries = db.prepare('SELECT COUNT(*) AS n FROM giveaway_entries WHERE giveaway_id = ?').get(g.id).n;
+async function giveawayPayload(cfg, g) {
+  const entries = (await db.get('SELECT COUNT(*) AS n FROM giveaway_entries WHERE giveaway_id = ?', g.id)).n;
   const winners = JSON.parse(g.winners || '[]');
   const ended = !!g.ended;
   const lines = [
@@ -50,34 +51,35 @@ function giveawayPayload(cfg, g) {
 }
 
 async function refreshGiveaway(guild, id) {
-  const g = getGiveaway(id);
+  const g = await getGiveaway(id);
   if (!g) return;
   const msg = await fetchMessage(guild, g.channel_id, g.message_id);
-  if (msg) await msg.edit(giveawayPayload(getConfig(guild.id), g)).catch(() => {});
+  if (msg) await msg.edit(await giveawayPayload(getConfig(guild.id), g)).catch(() => {});
 }
 
 async function createGiveaway({ guild, channel, host, prize, description, durationMs, winners, requiredRole }) {
   const cfg = getConfig(guild.id);
   const now = Date.now();
-  const info = db.prepare('INSERT INTO giveaways (guild_id, channel_id, prize, description, winners_count, host_id, required_role, ends_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(guild.id, channel.id, prize, description || null, winners, host.id, requiredRole || null, now + durationMs, now);
-  const g = getGiveaway(info.lastInsertRowid);
+  const info = (await db.run('INSERT INTO giveaways (guild_id, channel_id, prize, description, winners_count, host_id, required_role, ends_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id', guild.id, channel.id, prize, description || null, winners, host.id, requiredRole || null, now + durationMs, now));
+  const g = await getGiveaway(info.lastId);
   const ping = cfg.giveaways.pingRole;
-  const msg = await channel.send({ content: ping ? `<@&${ping}>` : undefined, ...giveawayPayload(cfg, g), allowedMentions: { roles: ping ? [ping] : [] } });
-  db.prepare('UPDATE giveaways SET message_id = ? WHERE id = ?').run(msg.id, g.id);
-  return getGiveaway(g.id);
+  const msg = await channel.send({ content: ping ? `<@&${ping}>` : undefined, ...await giveawayPayload(cfg, g), allowedMentions: { roles: ping ? [ping] : [] } });
+  (await db.run('UPDATE giveaways SET message_id = ? WHERE id = ?', msg.id, g.id));
+  return await getGiveaway(g.id);
 }
 
 async function endGiveaway(guild, id, { reroll = false, count } = {}) {
-  const g = getGiveaway(id);
+  const g = await getGiveaway(id);
   if (!g || g.guild_id !== guild.id) throw new Error('No existe ese sorteo.');
   if (!reroll && g.ended) throw new Error('Ese sorteo ya ha terminado.');
   if (reroll && !g.ended) throw new Error('El sorteo aún no ha terminado.');
-  const entries = giveawayEntries(id);
+  const entries = await giveawayEntries(id);
   const previous = JSON.parse(g.winners || '[]');
   const pool = reroll ? entries.filter((e) => !previous.includes(e)) : entries;
   const winners = pickRandom(pool.length ? pool : entries, count || g.winners_count);
-  db.prepare('UPDATE giveaways SET ended = 1, winners = ?, ends_at = CASE WHEN ended = 0 THEN ? ELSE ends_at END WHERE id = ?').run(JSON.stringify(winners), Math.min(Date.now(), g.ends_at), id);
+  const upd = await db.run(`UPDATE giveaways SET ended = 1, winners = ?, ends_at = CASE WHEN ended = 0 THEN ? ELSE ends_at END
+    WHERE id = ? AND ended = ?`, JSON.stringify(winners), Math.min(Date.now(), g.ends_at), id, reroll ? 1 : 0);
+  if (!upd.changes) throw new Error('Ese sorteo ya ha terminado.');
   await refreshGiveaway(guild, id);
   const ch = await getTextChannel(guild, g.channel_id);
   if (ch) {
@@ -90,25 +92,25 @@ async function endGiveaway(guild, id, { reroll = false, count } = {}) {
 }
 
 async function cancelGiveaway(guild, id) {
-  const g = getGiveaway(id);
+  const g = await getGiveaway(id);
   if (!g || g.guild_id !== guild.id) throw new Error('No existe ese sorteo.');
   if (g.ended) throw new Error('Ese sorteo ya ha terminado.');
-  db.prepare('UPDATE giveaways SET ended = 1, cancelled = 1 WHERE id = ?').run(id);
+  (await db.run('UPDATE giveaways SET ended = 1, cancelled = 1 WHERE id = ?', id));
   await refreshGiveaway(guild, id);
 }
 
 async function handleGiveaway(interaction, action, args) {
   if (action !== 'join') return null;
   const id = Number(args[0]);
-  const g = getGiveaway(id);
+  const g = await getGiveaway(id);
   if (!g || g.ended) return reply.error(interaction, 'Este sorteo ya ha terminado.');
   if (g.required_role && !interaction.member.roles.cache.has(g.required_role)) return reply.error(interaction, `Necesitas el rol <@&${g.required_role}> para participar.`);
-  const exists = db.prepare('SELECT 1 FROM giveaway_entries WHERE giveaway_id = ? AND user_id = ?').get(id, interaction.user.id);
+  const exists = (await db.get('SELECT 1 FROM giveaway_entries WHERE giveaway_id = ? AND user_id = ?', id, interaction.user.id));
   if (exists) {
-    db.prepare('DELETE FROM giveaway_entries WHERE giveaway_id = ? AND user_id = ?').run(id, interaction.user.id);
+    (await db.run('DELETE FROM giveaway_entries WHERE giveaway_id = ? AND user_id = ?', id, interaction.user.id));
     await reply.info(interaction, 'Has salido del sorteo. Pulsa de nuevo si quieres volver a participar.');
   } else {
-    db.prepare('INSERT INTO giveaway_entries (giveaway_id, user_id) VALUES (?, ?)').run(id, interaction.user.id);
+    (await db.run('INSERT INTO giveaway_entries (giveaway_id, user_id) VALUES (?, ?)', id, interaction.user.id));
     await reply.success(interaction, `¡Estás participando en el sorteo de **${g.prize}**! Mucha suerte 🍀`);
   }
   debounce(`gw:${id}`, 3000, () => refreshGiveaway(interaction.guild, id));
@@ -117,12 +119,13 @@ async function handleGiveaway(interaction, action, args) {
 
 // ═════════════════════════ ENCUESTAS ═════════════════════════
 const NUM = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
-const getPoll = (id) => db.prepare('SELECT * FROM polls WHERE id = ?').get(id) || null;
+const getPoll = async (id) => (await db.get('SELECT * FROM polls WHERE id = ?', id)) || null;
 
-function pollPayload(cfg, p) {
+async function pollPayload(cfg, p) {
   const options = JSON.parse(p.options);
-  const counts = options.map((_, i) => db.prepare('SELECT COUNT(*) AS n FROM poll_votes WHERE poll_id = ? AND option_index = ?').get(p.id, i).n);
-  const voters = db.prepare('SELECT COUNT(DISTINCT user_id) AS n FROM poll_votes WHERE poll_id = ?').get(p.id).n;
+  const votes = await db.all('SELECT option_index, COUNT(*) AS n FROM poll_votes WHERE poll_id = ? GROUP BY option_index', p.id);
+  const counts = options.map((_, i) => votes.find((r) => r.option_index === i)?.n || 0);
+  const voters = (await db.get('SELECT COUNT(DISTINCT user_id) AS n FROM poll_votes WHERE poll_id = ?', p.id)).n;
   const total = counts.reduce((a, b) => a + b, 0);
   const max = Math.max(...counts);
   const showResults = !p.hidden || p.ended;
@@ -147,29 +150,28 @@ function pollPayload(cfg, p) {
 }
 
 async function refreshPoll(guild, id) {
-  const p = getPoll(id);
+  const p = await getPoll(id);
   if (!p) return;
   const msg = await fetchMessage(guild, p.channel_id, p.message_id);
-  if (msg) await msg.edit(pollPayload(getConfig(guild.id), p)).catch(() => {});
+  if (msg) await msg.edit(await pollPayload(getConfig(guild.id), p)).catch(() => {});
 }
 
 async function createPoll({ guild, channel, creator, question, options, durationMs, multiple, hidden }) {
   const cfg = getConfig(guild.id);
   const now = Date.now();
-  const info = db.prepare('INSERT INTO polls (guild_id, channel_id, question, options, multiple, hidden, ends_at, creator_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(guild.id, channel.id, question, JSON.stringify(options), multiple ? 1 : 0, hidden ? 1 : 0, durationMs ? now + durationMs : null, creator.id, now);
-  const p = getPoll(info.lastInsertRowid);
+  const info = (await db.run('INSERT INTO polls (guild_id, channel_id, question, options, multiple, hidden, ends_at, creator_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id', guild.id, channel.id, question, JSON.stringify(options), multiple ? 1 : 0, hidden ? 1 : 0, durationMs ? now + durationMs : null, creator.id, now));
+  const p = await getPoll(info.lastId);
   const ping = cfg.polls.pingRole;
-  const msg = await channel.send({ content: ping ? `<@&${ping}>` : undefined, ...pollPayload(cfg, p), allowedMentions: { roles: ping ? [ping] : [] } });
-  db.prepare('UPDATE polls SET message_id = ? WHERE id = ?').run(msg.id, p.id);
-  return getPoll(p.id);
+  const msg = await channel.send({ content: ping ? `<@&${ping}>` : undefined, ...await pollPayload(cfg, p), allowedMentions: { roles: ping ? [ping] : [] } });
+  (await db.run('UPDATE polls SET message_id = ? WHERE id = ?', msg.id, p.id));
+  return await getPoll(p.id);
 }
 
 async function endPoll(guild, id) {
-  const p = getPoll(id);
+  const p = await getPoll(id);
   if (!p || p.guild_id !== guild.id) throw new Error('No existe esa encuesta.');
   if (p.ended) throw new Error('Esa encuesta ya está cerrada.');
-  db.prepare('UPDATE polls SET ended = 1 WHERE id = ?').run(id);
+  if (!(await db.run('UPDATE polls SET ended = 1 WHERE id = ? AND ended = 0', id)).changes) throw new Error('Esa encuesta ya está cerrada.');
   await refreshPoll(guild, id);
 }
 
@@ -177,18 +179,18 @@ async function handlePoll(interaction, action, args) {
   if (action !== 'vote') return null;
   const id = Number(args[0]);
   const idx = Number(args[1]);
-  const p = getPoll(id);
+  const p = await getPoll(id);
   if (!p || p.ended) return reply.error(interaction, 'Esta encuesta ya está cerrada.');
   const options = JSON.parse(p.options);
   if (!(idx >= 0 && idx < options.length)) return reply.error(interaction, 'Opción no válida.');
-  const has = db.prepare('SELECT 1 FROM poll_votes WHERE poll_id = ? AND user_id = ? AND option_index = ?').get(id, interaction.user.id, idx);
+  const has = (await db.get('SELECT 1 FROM poll_votes WHERE poll_id = ? AND user_id = ? AND option_index = ?', id, interaction.user.id, idx));
   let msg;
   if (has) {
-    db.prepare('DELETE FROM poll_votes WHERE poll_id = ? AND user_id = ? AND option_index = ?').run(id, interaction.user.id, idx);
+    (await db.run('DELETE FROM poll_votes WHERE poll_id = ? AND user_id = ? AND option_index = ?', id, interaction.user.id, idx));
     msg = `Has quitado tu voto de **${options[idx]}**.`;
   } else {
-    if (!p.multiple) db.prepare('DELETE FROM poll_votes WHERE poll_id = ? AND user_id = ?').run(id, interaction.user.id);
-    db.prepare('INSERT INTO poll_votes (poll_id, user_id, option_index) VALUES (?, ?, ?)').run(id, interaction.user.id, idx);
+    if (!p.multiple) (await db.run('DELETE FROM poll_votes WHERE poll_id = ? AND user_id = ?', id, interaction.user.id));
+    (await db.run('INSERT INTO poll_votes (poll_id, user_id, option_index) VALUES (?, ?, ?)', id, interaction.user.id, idx));
     msg = `Has votado **${options[idx]}**. ✅`;
   }
   await reply.success(interaction, msg);
@@ -197,7 +199,6 @@ async function handlePoll(interaction, action, args) {
 }
 
 // ═════════════════════════ ANUNCIOS ═════════════════════════
-const pendingAnnouncements = new Map(); // token -> opciones
 
 function announcementModal(token) {
   return buildModal(`ann:modal:${token}`, 'Nuevo anuncio', [
@@ -206,17 +207,18 @@ function announcementModal(token) {
   ]);
 }
 
-function prepareAnnouncement(opts) {
-  const token = crypto.randomBytes(6).toString('hex');
-  pendingAnnouncements.set(token, { ...opts, expires: Date.now() + 15 * 60_000 });
-  for (const [k, v] of pendingAnnouncements) if (v.expires < Date.now()) pendingAnnouncements.delete(k);
+/** Guarda las opciones del anuncio mientras se rellena el formulario (en la base de datos, 15 min). */
+async function prepareAnnouncement(opts) {
+  const token = crypto.randomBytes(8).toString('hex');
+  await db.kvSet(`ann:${token}`, opts, 15 * 60_000);
   return token;
 }
 
 async function handleAnnouncement(interaction, action, args) {
   if (action !== 'modal') return null;
-  const opts = pendingAnnouncements.get(args[0]);
-  pendingAnnouncements.delete(args[0]);
+  const token = /^[0-9a-f]{12,16}$/.test(args[0] || '') ? args[0] : null;
+  const opts = token ? await db.kvGet(`ann:${token}`) : null;
+  if (token) await db.kvDel(`ann:${token}`);
   if (!opts) return reply.error(interaction, 'El anuncio ha caducado. Vuelve a usar `/anuncio`.');
   const cfg = getConfig(interaction.guildId);
   const channel = await getTextChannel(interaction.guild, opts.channelId);
@@ -241,11 +243,11 @@ async function handleAnnouncement(interaction, action, args) {
 }
 
 // ═════════════════════════ EVENTOS ═════════════════════════
-const getEvent = (id) => db.prepare('SELECT * FROM events WHERE id = ?').get(id) || null;
+const getEvent = async (id) => (await db.get('SELECT * FROM events WHERE id = ?', id)) || null;
 const RSVP = { yes: { label: 'Asistiré', emoji: '✅', style: ButtonStyle.Success }, maybe: { label: 'Quizás', emoji: '🤔', style: ButtonStyle.Secondary }, no: { label: 'No asistiré', emoji: '❌', style: ButtonStyle.Danger } };
 
-function eventPayload(cfg, ev) {
-  const rsvps = db.prepare('SELECT user_id, status FROM event_rsvps WHERE event_id = ?').all(ev.id);
+async function eventPayload(cfg, ev) {
+  const rsvps = (await db.all('SELECT user_id, status FROM event_rsvps WHERE event_id = ?', ev.id));
   const list = (st) => {
     const users = rsvps.filter((r) => r.status === st).map((r) => `<@${r.user_id}>`);
     if (!users.length) return '*Nadie todavía*';
@@ -270,11 +272,10 @@ function eventPayload(cfg, ev) {
 
 async function createEvent({ guild, channel, creator, title, description, location, startsAt, image, mention }) {
   const cfg = getConfig(guild.id);
-  const info = db.prepare('INSERT INTO events (guild_id, channel_id, title, description, location, starts_at, image, creator_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(guild.id, channel.id, title, description || null, location || null, startsAt, image || null, creator.id, Date.now());
-  const ev = getEvent(info.lastInsertRowid);
-  const msg = await channel.send({ content: mention || undefined, ...eventPayload(cfg, ev), allowedMentions: { parse: mention === '@everyone' ? ['everyone'] : [], roles: mention?.startsWith('<@&') ? [mention.slice(3, -1)] : [] } });
-  db.prepare('UPDATE events SET message_id = ? WHERE id = ?').run(msg.id, ev.id);
+  const info = (await db.run('INSERT INTO events (guild_id, channel_id, title, description, location, starts_at, image, creator_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id', guild.id, channel.id, title, description || null, location || null, startsAt, image || null, creator.id, Date.now()));
+  const ev = await getEvent(info.lastId);
+  const msg = await channel.send({ content: mention || undefined, ...await eventPayload(cfg, ev), allowedMentions: { parse: mention === '@everyone' ? ['everyone'] : [], roles: mention?.startsWith('<@&') ? [mention.slice(3, -1)] : [] } });
+  (await db.run('UPDATE events SET message_id = ? WHERE id = ?', msg.id, ev.id));
   return ev;
 }
 
@@ -282,14 +283,14 @@ async function handleEvent(interaction, action, args) {
   if (action !== 'rsvp') return null;
   const id = Number(args[0]);
   const st = args[1];
-  const ev = getEvent(id);
+  const ev = await getEvent(id);
   if (!ev || !RSVP[st]) return reply.error(interaction, 'Este evento ya no existe.');
   if (ev.starts_at < Date.now() - 6 * 3_600_000) return reply.error(interaction, 'Este evento ya ha pasado.');
-  db.prepare('INSERT INTO event_rsvps (event_id, user_id, status) VALUES (?, ?, ?) ON CONFLICT(event_id, user_id) DO UPDATE SET status = excluded.status').run(id, interaction.user.id, st);
+  (await db.run('INSERT INTO event_rsvps (event_id, user_id, status) VALUES (?, ?, ?) ON CONFLICT(event_id, user_id) DO UPDATE SET status = excluded.status', id, interaction.user.id, st));
   await reply.success(interaction, `Respuesta guardada: **${RSVP[st].emoji} ${RSVP[st].label}**.`);
   debounce(`evt:${id}`, 2500, async () => {
     const msg = await fetchMessage(interaction.guild, ev.channel_id, ev.message_id);
-    if (msg) await msg.edit(eventPayload(getConfig(interaction.guildId), getEvent(id)));
+    if (msg) await msg.edit(await eventPayload(getConfig(interaction.guildId), await getEvent(id)));
   });
   return null;
 }
@@ -339,12 +340,12 @@ async function announceStatus(guild, status, { extraContent, channelId } = {}) {
   return channel;
 }
 
-const getVote = (id) => db.prepare('SELECT * FROM server_votes WHERE id = ?').get(id) || null;
-const voteCount = (id) => db.prepare('SELECT COUNT(*) AS n FROM server_vote_entries WHERE vote_id = ?').get(id).n;
+const getVote = async (id) => (await db.get('SELECT * FROM server_votes WHERE id = ?', id)) || null;
+const voteCount = async (id) => (await db.get('SELECT COUNT(*) AS n FROM server_vote_entries WHERE vote_id = ?', id)).n;
 
-function votePayload(cfg, guild, v) {
+async function votePayload(cfg, guild, v) {
   const c = cfg.server;
-  const votes = voteCount(v.id);
+  const votes = await voteCount(v.id);
   const vars = { ...userVars(null, guild, cfg), required: v.required, votes, connect: c.connectInfo };
   const pct = Math.min(1, votes / v.required);
   const filled = Math.round(pct * 10);
@@ -369,10 +370,10 @@ function votePayload(cfg, guild, v) {
 }
 
 async function refreshVote(guild, id) {
-  const v = getVote(id);
+  const v = await getVote(id);
   if (!v) return;
   const msg = await fetchMessage(guild, v.channel_id, v.message_id);
-  if (msg) await msg.edit(votePayload(getConfig(guild.id), guild, v)).catch(() => {});
+  if (msg) await msg.edit(await votePayload(getConfig(guild.id), guild, v)).catch(() => {});
 }
 
 async function startVote(guild, creator, { required, durationMinutes, channelId } = {}) {
@@ -380,49 +381,48 @@ async function startVote(guild, creator, { required, durationMinutes, channelId 
   const c = cfg.server;
   const channel = await getTextChannel(guild, channelId || c.channel);
   if (!channel) throw new Error('No hay canal de estado del servidor configurado.');
-  const open = db.prepare('SELECT id FROM server_votes WHERE guild_id = ? AND ended = 0').get(guild.id);
+  const open = (await db.get('SELECT id FROM server_votes WHERE guild_id = ? AND ended = 0', guild.id));
   if (open) throw new Error(`Ya hay una votación en curso (ID ${open.id}). Termínala con \`/servidor terminar-votacion\`.`);
   const now = Date.now();
-  const info = db.prepare('INSERT INTO server_votes (guild_id, channel_id, required, ends_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(guild.id, channel.id, required || c.voteRequired, now + (durationMinutes || c.voteDurationMinutes) * 60_000, creator.id, now);
-  const v = getVote(info.lastInsertRowid);
+  const info = (await db.run('INSERT INTO server_votes (guild_id, channel_id, required, ends_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id', guild.id, channel.id, required || c.voteRequired, now + (durationMinutes || c.voteDurationMinutes) * 60_000, creator.id, now));
+  const v = await getVote(info.lastId);
   const mention = serverMention(cfg);
-  const msg = await channel.send({ ...mention, ...votePayload(cfg, guild, v) });
-  db.prepare('UPDATE server_votes SET message_id = ? WHERE id = ?').run(msg.id, v.id);
+  const msg = await channel.send({ ...mention, ...await votePayload(cfg, guild, v) });
+  (await db.run('UPDATE server_votes SET message_id = ? WHERE id = ?', msg.id, v.id));
   return channel;
 }
 
 async function finishVote(guild, id, result) {
-  const v = getVote(id);
+  const v = await getVote(id);
   if (!v || v.ended) return;
-  db.prepare('UPDATE server_votes SET ended = 1, result = ? WHERE id = ?').run(result, id);
+  if (!(await db.run('UPDATE server_votes SET ended = 1, result = ? WHERE id = ? AND ended = 0', result, id)).changes) return;
   await refreshVote(guild, id);
   const cfg = getConfig(guild.id);
   if (result === 'success' && cfg.server.voteAutoOpen) {
-    const voters = db.prepare('SELECT user_id FROM server_vote_entries WHERE vote_id = ?').all(id).map((r) => `<@${r.user_id}>`);
+    const voters = (await db.all('SELECT user_id FROM server_vote_entries WHERE vote_id = ?', id)).map((r) => `<@${r.user_id}>`);
     await announceStatus(guild, 'abierto', { extraContent: voters.length ? `🗳️ Votantes: ${voters.join(' ')}` : undefined, channelId: v.channel_id }).catch((e) => console.error('[servidor]', e.message));
   }
 }
 
 async function handleVote(interaction, action, args) {
   const id = Number(args[0]);
-  const v = getVote(id);
+  const v = await getVote(id);
   if (!v) return reply.error(interaction, 'Esta votación ya no existe.');
   if (action === 'voters') {
-    const voters = db.prepare('SELECT user_id FROM server_vote_entries WHERE vote_id = ?').all(id).map((r) => `<@${r.user_id}>`);
+    const voters = (await db.all('SELECT user_id FROM server_vote_entries WHERE vote_id = ?', id)).map((r) => `<@${r.user_id}>`);
     return reply.info(interaction, voters.length ? `**Votantes (${voters.length}):**\n${truncate(voters.join(', '), 3900)}` : 'Todavía no ha votado nadie.');
   }
   if (action !== 'vote') return null;
   if (v.ended) return reply.error(interaction, 'La votación ya ha terminado.');
-  const exists = db.prepare('SELECT 1 FROM server_vote_entries WHERE vote_id = ? AND user_id = ?').get(id, interaction.user.id);
+  const exists = (await db.get('SELECT 1 FROM server_vote_entries WHERE vote_id = ? AND user_id = ?', id, interaction.user.id));
   if (exists) {
-    db.prepare('DELETE FROM server_vote_entries WHERE vote_id = ? AND user_id = ?').run(id, interaction.user.id);
+    (await db.run('DELETE FROM server_vote_entries WHERE vote_id = ? AND user_id = ?', id, interaction.user.id));
     await reply.info(interaction, 'Has retirado tu voto.');
   } else {
-    db.prepare('INSERT INTO server_vote_entries (vote_id, user_id) VALUES (?, ?)').run(id, interaction.user.id);
+    (await db.run('INSERT INTO server_vote_entries (vote_id, user_id) VALUES (?, ?)', id, interaction.user.id));
     await reply.success(interaction, '¡Voto registrado! ✅ Te avisaremos cuando se abra.');
   }
-  if (voteCount(id) >= v.required) await finishVote(interaction.guild, id, 'success');
+  if (await voteCount(id) >= v.required) await finishVote(interaction.guild, id, 'success');
   else debounce(`svote:${id}`, 2500, () => refreshVote(interaction.guild, id));
   return null;
 }
@@ -430,17 +430,17 @@ async function handleVote(interaction, action, args) {
 // ═════════════════════════ TAREAS PERIÓDICAS ═════════════════════════
 async function processDue(client) {
   const now = Date.now();
-  for (const g of db.prepare('SELECT id, guild_id FROM giveaways WHERE ended = 0 AND ends_at <= ?').all(now)) {
-    const guild = client.guilds.cache.get(g.guild_id);
+  for (const g of (await db.all('SELECT id, guild_id FROM giveaways WHERE ended = 0 AND ends_at <= ?', now))) {
+    const guild = await fetchGuild(client, g.guild_id).catch(() => null);
     if (guild) await endGiveaway(guild, g.id).catch((e) => console.error('[sorteos]', e.message));
   }
-  for (const p of db.prepare('SELECT id, guild_id FROM polls WHERE ended = 0 AND ends_at IS NOT NULL AND ends_at <= ?').all(now)) {
-    const guild = client.guilds.cache.get(p.guild_id);
+  for (const p of (await db.all('SELECT id, guild_id FROM polls WHERE ended = 0 AND ends_at IS NOT NULL AND ends_at <= ?', now))) {
+    const guild = await fetchGuild(client, p.guild_id).catch(() => null);
     if (guild) await endPoll(guild, p.id).catch((e) => console.error('[encuestas]', e.message));
   }
-  for (const v of db.prepare('SELECT id, guild_id FROM server_votes WHERE ended = 0 AND ends_at <= ?').all(now)) {
-    const guild = client.guilds.cache.get(v.guild_id);
-    if (guild) await finishVote(guild, v.id, voteCount(v.id) >= getVote(v.id).required ? 'success' : 'failed').catch((e) => console.error('[votación]', e.message));
+  for (const v of (await db.all('SELECT id, guild_id FROM server_votes WHERE ended = 0 AND ends_at <= ?', now))) {
+    const guild = await fetchGuild(client, v.guild_id).catch(() => null);
+    if (guild) await finishVote(guild, v.id, await voteCount(v.id) >= (await getVote(v.id)).required ? 'success' : 'failed').catch((e) => console.error('[votación]', e.message));
   }
 }
 

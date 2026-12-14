@@ -80,7 +80,7 @@ async function onMemberLeave(member) {
   if (!cfg.goodbye.enabled || !cfg.goodbye.channel) return;
   if (!member.user) return;
   // Si el usuario está en la blacklist no se despide
-  if (moderation.isBlacklisted(member.guild.id, member.id)) return;
+  if (await moderation.isBlacklisted(member.guild.id, member.id)) return;
   const channel = await getTextChannel(member.guild, cfg.goodbye.channel);
   if (channel) await channel.send(await buildMemberMessage(member, 'goodbye')).catch((e) => console.error('[despedida]', e?.message));
 }

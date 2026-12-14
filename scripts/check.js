@@ -4,8 +4,9 @@
  *  - comprueba que la configuración por defecto es válida
  * Uso: npm run check
  */
-process.env.DATA_DIR = process.env.DATA_DIR || require('path').join(require('os').tmpdir(), 'bot-castelldefels-check');
-const { commands, commandsJson } = require('../src/bot');
+process.env.DATA_DIR = ':memory:';
+delete process.env.DATABASE_URL;
+const { commands, commandsJson } = require('../src/bot/core');
 const { modules, sanitizeModule, getConfig } = require('../src/config');
 
 let errors = 0;

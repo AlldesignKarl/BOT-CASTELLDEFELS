@@ -75,7 +75,7 @@ module.exports = [
       .addSubcommand((s) => s.setName('ranking').setDescription('Ranking del staff mejor valorado')),
     async execute(interaction, { cfg }) {
       if (interaction.options.getSubcommand() === 'ranking') {
-        const list = staff.ratingRanking(interaction.guildId, 10);
+        const list = await staff.ratingRanking(interaction.guildId, 10);
         const medals = ['🥇', '🥈', '🥉'];
         return interaction.reply({
           embeds: [makeEmbed(cfg, {
@@ -87,7 +87,7 @@ module.exports = [
       }
       const member = interaction.options.getMember('staff');
       if (!member) return reply.error(interaction, 'Ese usuario no está en el servidor.');
-      return interaction.reply({ embeds: [staff.ratingStatsEmbed(cfg, member, staff.ratingStats(interaction.guildId, member.id))] });
+      return interaction.reply({ embeds: [staff.ratingStatsEmbed(cfg, member, await staff.ratingStats(interaction.guildId, member.id))] });
     },
   },
 
@@ -166,13 +166,13 @@ module.exports = [
         }
       }
       if (sub === 'finalizar') {
-        const r = db.prepare("SELECT * FROM inactivity WHERE guild_id = ? AND user_id = ? AND status IN ('aprobada','pendiente') ORDER BY id DESC").get(interaction.guildId, interaction.user.id);
+        const r = (await db.get("SELECT * FROM inactivity WHERE guild_id = ? AND user_id = ? AND status IN ('aprobada','pendiente') ORDER BY id DESC", interaction.guildId, interaction.user.id));
         if (!r) return reply.error(interaction, 'No tienes ninguna inactividad activa o pendiente.');
         await staff.finishInactivity(interaction.guild, r, 'Finalizada por el usuario');
         return reply.success(interaction, '¡Bienvenido/a de vuelta! Tu inactividad ha finalizado. 👋');
       }
       if (!staff.canReviewInactivity(interaction.member, cfg)) return reply.error(interaction, 'No tienes permiso para ver la lista.');
-      const rows = db.prepare("SELECT * FROM inactivity WHERE guild_id = ? AND status IN ('aprobada','pendiente') ORDER BY start_date").all(interaction.guildId);
+      const rows = (await db.all("SELECT * FROM inactivity WHERE guild_id = ? AND status IN ('aprobada','pendiente') ORDER BY start_date", interaction.guildId));
       return interaction.reply({
         embeds: [makeEmbed(cfg, {
           title: `💤 Inactividades (${rows.length})`,

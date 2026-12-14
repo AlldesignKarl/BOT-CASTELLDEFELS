@@ -138,8 +138,8 @@ function sanitizeModule(moduleKey, data) {
   return out;
 }
 
-function loadStored(guildId) {
-  const row = db.prepare('SELECT data FROM guild_config WHERE guild_id = ?').get(guildId);
+async function loadStored(guildId) {
+  const row = await db.get('SELECT data FROM guild_config WHERE guild_id = ?', guildId);
   if (!row) return {};
   try {
     return JSON.parse(row.data) || {};
@@ -148,10 +148,7 @@ function loadStored(guildId) {
   }
 }
 
-/** Devuelve la configuración completa de un servidor (valores guardados + valores por defecto). */
-function getConfig(guildId) {
-  if (cache.has(guildId)) return cache.get(guildId);
-  const stored = loadStored(guildId);
+function build(stored) {
   const cfg = {};
   for (const mod of modules) {
     const defaults = moduleDefaults(mod);
@@ -161,31 +158,52 @@ function getConfig(guildId) {
       cfg[mod.key][f.key] = Object.prototype.hasOwnProperty.call(saved, f.key) ? saved[f.key] : defaults[f.key];
     }
   }
-  cache.set(guildId, cfg);
   return cfg;
 }
 
+/**
+ * Carga (o refresca) la configuración de un servidor desde la base de datos.
+ * Se llama al empezar cada interacción, evento o petición del panel; después
+ * `getConfig` la lee de memoria sin esperar.
+ */
+async function loadConfig(guildId, maxAgeMs = 0) {
+  const hit = cache.get(guildId);
+  if (hit && maxAgeMs && Date.now() - hit.at < maxAgeMs) return hit.cfg;
+  const cfg = build(await loadStored(guildId));
+  cache.set(guildId, { cfg, at: Date.now() });
+  if (cache.size > 500) cache.delete(cache.keys().next().value);
+  return cfg;
+}
+
+/** Configuración completa de un servidor (valores guardados + valores por defecto). Usa la última cargada con loadConfig. */
+function getConfig(guildId) {
+  const hit = cache.get(guildId);
+  if (hit) return hit.cfg;
+  console.warn(`[config] ${guildId} sin cargar: se usan valores por defecto`);
+  return build({});
+}
+
 /** Guarda un módulo completo (validado). */
-function setModule(guildId, moduleKey, data) {
+async function setModule(guildId, moduleKey, data) {
   const clean = sanitizeModule(moduleKey, data);
-  const stored = loadStored(guildId);
+  const stored = await loadStored(guildId);
   stored[moduleKey] = clean;
-  db.prepare(`INSERT INTO guild_config (guild_id, data, updated_at) VALUES (?, ?, ?)
-    ON CONFLICT(guild_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`)
-    .run(guildId, JSON.stringify(stored), Date.now());
-  cache.delete(guildId);
-  return getConfig(guildId)[moduleKey];
+  await db.run(`INSERT INTO guild_config (guild_id, data, updated_at) VALUES (?, ?, ?)
+    ON CONFLICT(guild_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`, guildId, JSON.stringify(stored), Date.now());
+  const cfg = build(stored);
+  cache.set(guildId, { cfg, at: Date.now() });
+  return cfg[moduleKey];
 }
 
 /** Cambia solo algunos campos de un módulo. */
-function patchModule(guildId, moduleKey, partial) {
-  const current = getConfig(guildId)[moduleKey];
-  return setModule(guildId, moduleKey, { ...current, ...partial });
+async function patchModule(guildId, moduleKey, partial) {
+  const current = (await loadConfig(guildId))[moduleKey];
+  return await setModule(guildId, moduleKey, { ...current, ...partial });
 }
 
 // ───── Estado interno (contadores, ids de mensajes...) ─────
-function getState(guildId, key, fallback = null) {
-  const row = db.prepare('SELECT value FROM guild_state WHERE guild_id = ? AND key = ?').get(guildId, key);
+async function getState(guildId, key, fallback = null) {
+  const row = await db.get('SELECT value FROM guild_state WHERE guild_id = ? AND key = ?', guildId, key);
   if (!row) return fallback;
   try {
     return JSON.parse(row.value);
@@ -194,23 +212,24 @@ function getState(guildId, key, fallback = null) {
   }
 }
 
-function setState(guildId, key, value) {
-  db.prepare(`INSERT INTO guild_state (guild_id, key, value) VALUES (?, ?, ?)
-    ON CONFLICT(guild_id, key) DO UPDATE SET value = excluded.value`).run(guildId, key, JSON.stringify(value));
+async function setState(guildId, key, value) {
+  await db.run(`INSERT INTO guild_state (guild_id, key, value) VALUES (?, ?, ?)
+    ON CONFLICT(guild_id, key) DO UPDATE SET value = excluded.value`, guildId, key, JSON.stringify(value));
 }
 
-function nextCounter(guildId, key) {
-  return db.transaction(() => {
-    const n = (getState(guildId, key, 0) || 0) + 1;
-    setState(guildId, key, n);
-    return n;
-  })();
+/** Contador atómico (válido aunque haya varias instancias a la vez). */
+async function nextCounter(guildId, key) {
+  const row = await db.get(`INSERT INTO guild_state (guild_id, key, value) VALUES (?, ?, '1')
+    ON CONFLICT(guild_id, key) DO UPDATE SET value = ((CASE WHEN guild_state.value ~ '^[0-9]+$' THEN guild_state.value::bigint ELSE 0 END) + 1)::text
+    RETURNING value`, guildId, key);
+  return Number(row.value);
 }
 
 module.exports = {
   modules,
   moduleMap,
   getConfig,
+  loadConfig,
   setModule,
   patchModule,
   sanitizeModule,

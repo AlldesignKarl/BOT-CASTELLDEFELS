@@ -2,6 +2,7 @@
 const db = require('../../database');
 const { getConfig } = require('../../config');
 const { makeEmbed, fill, userVars } = require('../utils/embeds');
+const { fetchGuild, fetchAllMembers } = require('../utils/guilds');
 const { sendLog, getTextChannel, dm } = require('../utils/helpers');
 const { botCanManageRole, isAdmin, hasAnyRole, canUse } = require('../utils/permissions');
 const { formatDuration, ts } = require('../utils/time');
@@ -24,16 +25,16 @@ function canSanction(member, cfg, type) {
   return true;
 }
 
-function getSanction(guildId, id) {
-  return db.prepare('SELECT * FROM sanctions WHERE guild_id = ? AND id = ?').get(guildId, id) || null;
+async function getSanction(guildId, id) {
+  return (await db.get('SELECT * FROM sanctions WHERE guild_id = ? AND id = ?', guildId, id)) || null;
 }
 
-function listSanctions(guildId, userId, { onlyActive = false, limit = 25 } = {}) {
-  return db.prepare(`SELECT * FROM sanctions WHERE guild_id = ? AND user_id = ? ${onlyActive ? 'AND active = 1' : ''} ORDER BY id DESC LIMIT ?`).all(guildId, userId, limit);
+async function listSanctions(guildId, userId, { onlyActive = false, limit = 25 } = {}) {
+  return (await db.all(`SELECT * FROM sanctions WHERE guild_id = ? AND user_id = ? ${onlyActive ? 'AND active = 1' : ''} ORDER BY id DESC LIMIT ?`, guildId, userId, limit));
 }
 
-function countSanctions(guildId, userId) {
-  return db.prepare('SELECT COUNT(*) AS total, SUM(active) AS active FROM sanctions WHERE guild_id = ? AND user_id = ?').get(guildId, userId);
+async function countSanctions(guildId, userId) {
+  return (await db.get('SELECT COUNT(*) AS total, SUM(active) AS active FROM sanctions WHERE guild_id = ? AND user_id = ?', guildId, userId));
 }
 
 function sanctionEmbed(cfg, s, { title, forUser = false } = {}) {
@@ -88,12 +89,10 @@ async function applySanction({ guild, moderator, target, type, reason, durationM
   }
 
   const now = Date.now();
-  const info = db.prepare(`INSERT INTO sanctions (guild_id, user_id, moderator_id, type, type_name, category, action, role_id, reason, evidence, duration_ms, expires_at, active, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-    guild.id, target.user.id, moderator.id, type.key, type.name, type.category || 'normal', type.action, type.roleId || null,
-    reason, evidence || null, duration || null, duration ? now + duration : null, type.action === 'kick' ? 0 : 1, now,
-  );
-  const record = getSanction(guild.id, info.lastInsertRowid);
+  const info = (await db.run(`INSERT INTO sanctions (guild_id, user_id, moderator_id, type, type_name, category, action, role_id, reason, evidence, duration_ms, expires_at, active, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`, guild.id, target.user.id, moderator.id, type.key, type.name, type.category || 'normal', type.action, type.roleId || null,
+    reason, evidence || null, duration || null, duration ? now + duration : null, type.action === 'kick' ? 0 : 1, now,));
+  const record = await getSanction(guild.id, info.lastId);
 
   // Aviso por privado (antes de expulsar)
   if (cfg.sanctions.dmUser) {
@@ -123,12 +122,13 @@ async function applySanction({ guild, moderator, target, type, reason, durationM
 
 async function revokeSanction(guild, id, moderator, reason = 'Retirada por el staff') {
   const cfg = getConfig(guild.id);
-  const s = getSanction(guild.id, id);
+  const s = await getSanction(guild.id, id);
   if (!s) throw new Error('No existe ninguna sanción con ese ID.');
   if (!s.active) throw new Error('Esa sanción ya no está activa.');
-  db.prepare('UPDATE sanctions SET active = 0, removed_by = ?, removed_reason = ?, removed_at = ? WHERE id = ?').run(moderator?.id || 'sistema', reason, Date.now(), s.id);
+  const upd = await db.run('UPDATE sanctions SET active = 0, removed_by = ?, removed_reason = ?, removed_at = ? WHERE id = ? AND active = 1', moderator?.id || 'sistema', reason, Date.now(), s.id);
+  if (!upd.changes) throw new Error('Esa sanción ya no está activa.');
   await undoAction(guild, s, reason);
-  const updated = getSanction(guild.id, id);
+  const updated = await getSanction(guild.id, id);
   await sendLog(guild, s.type === 'ban' ? cfg.bans.logChannel : cfg.sanctions.logChannel, {
     embeds: [sanctionEmbed(cfg, updated, { title: `✅ Sanción #${s.id} retirada` }).addFields({ name: '🛡️ Retirada por', value: moderator ? `<@${moderator.id}>` : 'Sistema (expirada)' })],
   });
@@ -140,7 +140,7 @@ async function undoAction(guild, s, reason) {
     if (s.action === 'role' && s.role_id) {
       const member = await guild.members.fetch(s.user_id).catch(() => null);
       // Solo se quita el rol si no tiene otra sanción activa con el mismo rol
-      const other = db.prepare('SELECT 1 FROM sanctions WHERE guild_id = ? AND user_id = ? AND role_id = ? AND active = 1 AND id != ?').get(guild.id, s.user_id, s.role_id, s.id);
+      const other = (await db.get('SELECT 1 FROM sanctions WHERE guild_id = ? AND user_id = ? AND role_id = ? AND active = 1 AND id != ?', guild.id, s.user_id, s.role_id, s.id));
       if (member && !other && botCanManageRole(guild, s.role_id)) await member.roles.remove(s.role_id, reason);
     }
     if (s.action === 'timeout') {
@@ -157,9 +157,9 @@ async function undoAction(guild, s, reason) {
 
 /** Retira automáticamente las sanciones caducadas. */
 async function expireDue(client) {
-  const due = db.prepare('SELECT * FROM sanctions WHERE active = 1 AND expires_at IS NOT NULL AND expires_at <= ? LIMIT 50').all(Date.now());
+  const due = (await db.all('SELECT * FROM sanctions WHERE active = 1 AND expires_at IS NOT NULL AND expires_at <= ? LIMIT 50', Date.now()));
   for (const s of due) {
-    const guild = client.guilds.cache.get(s.guild_id);
+    const guild = await fetchGuild(client, s.guild_id).catch(() => null);
     if (!guild) continue;
     try {
       await revokeSanction(guild, s.id, null, 'Sanción expirada');
@@ -200,11 +200,9 @@ async function banUser({ guild, moderator, user, reason, durationMs = 0, deleteD
   if (member && !member.bannable) throw new Error('No puedo banear a este usuario (tiene un rol superior al mío).');
 
   const now = Date.now();
-  const info = db.prepare(`INSERT INTO sanctions (guild_id, user_id, moderator_id, type, type_name, category, action, reason, duration_ms, expires_at, active, created_at)
-    VALUES (?, ?, ?, 'ban', ?, 'administrativa', 'ban', ?, ?, ?, 1, ?)`).run(
-    guild.id, user.id, moderator.id, durationMs ? 'Baneo temporal' : 'Baneo permanente', reason, durationMs || null, durationMs ? now + durationMs : null, now,
-  );
-  const record = getSanction(guild.id, info.lastInsertRowid);
+  const info = (await db.run(`INSERT INTO sanctions (guild_id, user_id, moderator_id, type, type_name, category, action, reason, duration_ms, expires_at, active, created_at)
+    VALUES (?, ?, ?, 'ban', ?, 'administrativa', 'ban', ?, ?, ?, 1, ?) RETURNING id`, guild.id, user.id, moderator.id, durationMs ? 'Baneo temporal' : 'Baneo permanente', reason, durationMs || null, durationMs ? now + durationMs : null, now,));
+  const record = await getSanction(guild.id, info.lastId);
 
   if (cfg.bans.dmUser && member) {
     const e = sanctionEmbed(cfg, record, { title: `⛔ Has sido baneado/a de ${guild.name}`, forUser: true });
@@ -214,7 +212,7 @@ async function banUser({ guild, moderator, user, reason, durationMs = 0, deleteD
   try {
     await guild.members.ban(user.id, { reason: `[#${record.id}] ${moderator.tag || moderator.username}: ${reason}`.slice(0, 500), deleteMessageSeconds: Math.min(7, deleteDays) * 86400 });
   } catch (err) {
-    db.prepare('DELETE FROM sanctions WHERE id = ?').run(record.id);
+    (await db.run('DELETE FROM sanctions WHERE id = ?', record.id));
     throw new Error(`No se pudo banear: ${err.message}`);
   }
   await sendLog(guild, cfg.bans.logChannel || cfg.sanctions.logChannel, { embeds: [sanctionEmbed(cfg, record, { title: `⛔ Baneo #${record.id}` })] });
@@ -226,8 +224,7 @@ async function unbanUser({ guild, moderator, userId, reason }) {
   const ban = await guild.bans.fetch(userId).catch(() => null);
   if (!ban) throw new Error('Ese usuario no está baneado.');
   await guild.members.unban(userId, `${moderator.tag || moderator.username}: ${reason}`.slice(0, 500));
-  db.prepare("UPDATE sanctions SET active = 0, removed_by = ?, removed_reason = ?, removed_at = ? WHERE guild_id = ? AND user_id = ? AND type = 'ban' AND active = 1")
-    .run(moderator.id, reason, Date.now(), guild.id, userId);
+  (await db.run("UPDATE sanctions SET active = 0, removed_by = ?, removed_reason = ?, removed_at = ? WHERE guild_id = ? AND user_id = ? AND type = 'ban' AND active = 1", moderator.id, reason, Date.now(), guild.id, userId));
   await sendLog(guild, cfg.bans.logChannel || cfg.sanctions.logChannel, {
     embeds: [makeEmbed(cfg, {
       title: '✅ Usuario desbaneado',
@@ -243,12 +240,12 @@ async function unbanUser({ guild, moderator, userId, reason }) {
 }
 
 // ───────────────────────── BLACKLIST ─────────────────────────
-function isBlacklisted(guildId, userId) {
-  return db.prepare('SELECT * FROM blacklist WHERE guild_id = ? AND user_id = ?').get(guildId, userId) || null;
+async function isBlacklisted(guildId, userId) {
+  return (await db.get('SELECT * FROM blacklist WHERE guild_id = ? AND user_id = ?', guildId, userId)) || null;
 }
 
-function listBlacklist(guildId) {
-  return db.prepare('SELECT * FROM blacklist WHERE guild_id = ? ORDER BY created_at DESC').all(guildId);
+async function listBlacklist(guildId) {
+  return (await db.all('SELECT * FROM blacklist WHERE guild_id = ? ORDER BY created_at DESC', guildId));
 }
 
 async function applyBlacklistAction(member, entry) {
@@ -274,10 +271,9 @@ async function applyBlacklistAction(member, entry) {
 async function addToBlacklist({ guild, moderator, userId, reason }) {
   const cfg = getConfig(guild.id);
   const user = await guild.client.users.fetch(userId).catch(() => null);
-  db.prepare(`INSERT INTO blacklist (guild_id, user_id, username, reason, added_by, created_at) VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(guild_id, user_id) DO UPDATE SET reason = excluded.reason, added_by = excluded.added_by, username = excluded.username, created_at = excluded.created_at`)
-    .run(guild.id, userId, user?.tag || null, reason, moderator.id, Date.now());
-  const entry = isBlacklisted(guild.id, userId);
+  (await db.run(`INSERT INTO blacklist (guild_id, user_id, username, reason, added_by, created_at) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(guild_id, user_id) DO UPDATE SET reason = excluded.reason, added_by = excluded.added_by, username = excluded.username, created_at = excluded.created_at`, guild.id, userId, user?.tag || null, reason, moderator.id, Date.now()));
+  const entry = await isBlacklisted(guild.id, userId);
 
   let result = null;
   if (cfg.blacklist.applyOnAdd) {
@@ -304,9 +300,9 @@ async function addToBlacklist({ guild, moderator, userId, reason }) {
 
 async function removeFromBlacklist({ guild, moderator, userId, unban = false }) {
   const cfg = getConfig(guild.id);
-  const entry = isBlacklisted(guild.id, userId);
+  const entry = await isBlacklisted(guild.id, userId);
   if (!entry) throw new Error('Ese usuario no está en la blacklist.');
-  db.prepare('DELETE FROM blacklist WHERE guild_id = ? AND user_id = ?').run(guild.id, userId);
+  (await db.run('DELETE FROM blacklist WHERE guild_id = ? AND user_id = ?', guild.id, userId));
   let unbanned = false;
   if (unban) unbanned = await guild.members.unban(userId, 'Retirado de la blacklist').then(() => true).catch(() => false);
   await sendLog(guild, cfg.blacklist.logChannel, {
@@ -327,7 +323,7 @@ async function removeFromBlacklist({ guild, moderator, userId, unban = false }) 
 async function enforceBlacklistOnJoin(member) {
   const cfg = getConfig(member.guild.id);
   if (!cfg.blacklist.enabled) return false;
-  const entry = isBlacklisted(member.guild.id, member.id);
+  const entry = await isBlacklisted(member.guild.id, member.id);
   if (!entry) return false;
   const result = await applyBlacklistAction(member, entry);
   await sendLog(member.guild, cfg.blacklist.logChannel, {

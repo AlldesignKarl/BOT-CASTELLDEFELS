@@ -13,7 +13,7 @@ async function viewDoc(interaction, cfg, type) {
   const target = interaction.options.getUser('usuario') || interaction.user;
   const own = target.id === interaction.user.id;
   if (!own && !docs.isIssuer(interaction.member, cfg)) return reply.error(interaction, `Solo puedes ver tu propio ${docs.TYPE_NAMES[type].toLowerCase()}. Pide a la otra persona que te lo enseñe con \`publico:True\`.`);
-  const doc = docs.getDoc(interaction.guildId, target.id, type);
+  const doc = await docs.getDoc(interaction.guildId, target.id, type);
   if (!doc) return reply.error(interaction, own ? `No tienes ${docs.TYPE_NAMES[type].toLowerCase()}.` : `${target} no tiene ${docs.TYPE_NAMES[type].toLowerCase()}.`);
   const publico = interaction.options.getBoolean('publico');
   await interaction.deferReply({ flags: publico ? undefined : MessageFlags.Ephemeral });
@@ -48,13 +48,13 @@ module.exports = [
         if (!self && !docs.isIssuer(interaction.member, cfg)) return reply.error(interaction, 'Solo las autoridades pueden crear el DNI de otra persona.');
         if (self && !cfg.documents.dniSelfCreate && !docs.isIssuer(interaction.member, cfg)) return reply.error(interaction, 'El DNI lo tiene que expedir una autoridad. Abre un ticket o acude al ayuntamiento en rol.');
         if (target.bot) return reply.error(interaction, 'Los bots no tienen DNI. 🤖');
-        if (docs.getDoc(interaction.guildId, target.id, 'dni')) return reply.error(interaction, self ? 'Ya tienes DNI. Míralo con `/dni ver`.' : `${target} ya tiene DNI.`);
+        if (await docs.getDoc(interaction.guildId, target.id, 'dni')) return reply.error(interaction, self ? 'Ya tienes DNI. Míralo con `/dni ver`.' : `${target} ya tiene DNI.`);
         return interaction.showModal(docs.dniModal(target.id));
       }
       if (sub === 'eliminar') {
         if (!docs.isIssuer(interaction.member, cfg)) return reply.error(interaction, 'Solo las autoridades pueden eliminar documentos.');
         const user = interaction.options.getUser('usuario');
-        if (!docs.deleteDoc(interaction.guildId, user.id, 'dni')) return reply.error(interaction, `${user} no tiene DNI.`);
+        if (!await docs.deleteDoc(interaction.guildId, user.id, 'dni')) return reply.error(interaction, `${user} no tiene DNI.`);
         await docs.logDoc(interaction.guild, `🗑️ DNI de <@${user.id}> eliminado por <@${interaction.user.id}>.`, '#EF4444');
         return reply.success(interaction, `DNI de ${user} eliminado. Podrá crear uno nuevo.`);
       }
@@ -108,7 +108,7 @@ module.exports = [
         const cats = [...new Set(interaction.options.getString('tipos').split(/[,\s]+/).map((t) => t.trim().toUpperCase()).filter(Boolean))];
         const bad = cats.filter((c) => !valid.includes(c));
         if (!cats.length || bad.length) return reply.error(interaction, `Categorías no válidas: ${bad.join(', ') || '—'}. Disponibles: ${valid.join(', ')}`);
-        const existing = docs.getDoc(interaction.guildId, target.id, 'carnet');
+        const existing = await docs.getDoc(interaction.guildId, target.id, 'carnet');
         if (existing && existing.status !== 'valido' && !issuer) return reply.error(interaction, 'Tu carnet está retirado o suspendido.');
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         try {
@@ -123,7 +123,7 @@ module.exports = [
 
       if (!issuer) return reply.error(interaction, 'Solo las autoridades pueden hacer esto.');
       const user = interaction.options.getUser('usuario');
-      const doc = docs.getDoc(interaction.guildId, user.id, 'carnet');
+      const doc = await docs.getDoc(interaction.guildId, user.id, 'carnet');
       if (!doc) return reply.error(interaction, `${user} no tiene carnet de conducir.`);
       const motivo = interaction.options.getString('motivo');
 
@@ -131,18 +131,18 @@ module.exports = [
         const delta = interaction.options.getInteger('cantidad');
         const puntos = Math.max(0, Math.min(15, (doc.data.puntos || 0) + delta));
         const status = puntos === 0 ? 'retirado' : doc.status;
-        docs.updateDoc(interaction.guildId, user.id, 'carnet', { data: { puntos }, status });
+        await docs.updateDoc(interaction.guildId, user.id, 'carnet', { data: { puntos }, status });
         await docs.logDoc(interaction.guild, `🚗 Puntos del carnet de <@${user.id}>: ${doc.data.puntos} → **${puntos}** (${delta > 0 ? '+' : ''}${delta}) por <@${interaction.user.id}>.${motivo ? `\nMotivo: ${motivo}` : ''}${puntos === 0 ? '\n🔴 Carnet retirado por pérdida total de puntos.' : ''}`, '#BE185D');
         return reply.success(interaction, `${user} ahora tiene **${puntos} puntos**.${puntos === 0 ? ' 🔴 El carnet queda **retirado** por pérdida de puntos.' : ''}`);
       }
       if (sub === 'retirar') {
         const estado = interaction.options.getString('estado');
-        docs.updateDoc(interaction.guildId, user.id, 'carnet', { status: estado, data: estado === 'valido' && !doc.data.puntos ? { puntos: cfg.documents.carnetPoints } : {} });
+        await docs.updateDoc(interaction.guildId, user.id, 'carnet', { status: estado, data: estado === 'valido' && !doc.data.puntos ? { puntos: cfg.documents.carnetPoints } : {} });
         await docs.logDoc(interaction.guild, `🚗 Carnet de <@${user.id}> → **${estado}** por <@${interaction.user.id}>.${motivo ? `\nMotivo: ${motivo}` : ''}`, '#BE185D');
         return reply.success(interaction, `Carnet de ${user} marcado como **${estado}**.`);
       }
       if (sub === 'eliminar') {
-        docs.deleteDoc(interaction.guildId, user.id, 'carnet');
+        await docs.deleteDoc(interaction.guildId, user.id, 'carnet');
         await docs.logDoc(interaction.guild, `🗑️ Carnet de <@${user.id}> eliminado por <@${interaction.user.id}>.`, '#EF4444');
         return reply.success(interaction, `Carnet de ${user} eliminado.`);
       }
@@ -193,15 +193,15 @@ module.exports = [
       }
       if (!issuer) return reply.error(interaction, 'Solo las autoridades pueden hacer esto.');
       const user = interaction.options.getUser('usuario');
-      if (!docs.getDoc(interaction.guildId, user.id, 'armas')) return reply.error(interaction, `${user} no tiene licencia de armas.`);
+      if (!await docs.getDoc(interaction.guildId, user.id, 'armas')) return reply.error(interaction, `${user} no tiene licencia de armas.`);
       if (sub === 'retirar') {
         const estado = interaction.options.getString('estado');
-        docs.updateDoc(interaction.guildId, user.id, 'armas', { status: estado });
+        await docs.updateDoc(interaction.guildId, user.id, 'armas', { status: estado });
         await docs.logDoc(interaction.guild, `🔫 Licencia de armas de <@${user.id}> → **${estado}** por <@${interaction.user.id}>.${interaction.options.getString('motivo') ? `\nMotivo: ${interaction.options.getString('motivo')}` : ''}`, '#166534');
         return reply.success(interaction, `Licencia de armas de ${user} marcada como **${estado}**.`);
       }
       if (sub === 'eliminar') {
-        docs.deleteDoc(interaction.guildId, user.id, 'armas');
+        await docs.deleteDoc(interaction.guildId, user.id, 'armas');
         await docs.logDoc(interaction.guild, `🗑️ Licencia de armas de <@${user.id}> eliminada por <@${interaction.user.id}>.`, '#EF4444');
         return reply.success(interaction, `Licencia de armas de ${user} eliminada.`);
       }

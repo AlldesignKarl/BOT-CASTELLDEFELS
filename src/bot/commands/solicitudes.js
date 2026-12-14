@@ -95,7 +95,7 @@ module.exports = [
       if (!canUse(interaction.member, cfg, cfg.donations.managerRoles, 'admin')) return reply.error(interaction, 'No tienes permiso para gestionar donadores.');
       const sub = interaction.options.getSubcommand();
       if (sub === 'lista') {
-        const list = req.listDonors(interaction.guildId);
+        const list = await req.listDonors(interaction.guildId);
         const byTier = cfg.donations.tiers.map((t) => {
           const users = [...new Set(list.filter((d) => d.tier_key === t.key).map((d) => `<@${d.user_id}>`))];
           return { name: `${t.emoji || '💎'} ${t.name} (${users.length})`, value: users.join(', ').slice(0, 1024) || '*Nadie*' };
@@ -125,7 +125,7 @@ module.exports = [
       if (!cfg.requests[`${type}Enabled`]) return reply.error(interaction, `Las solicitudes de ${type}s están desactivadas.`);
       if (!cfg.requests[`${type}Channel`]) return reply.error(interaction, `No hay canal de solicitudes de ${type}s configurado. Avisa al staff.`);
       const db = require('../../database');
-      const last = db.prepare("SELECT created_at FROM requests WHERE guild_id = ? AND user_id = ? AND type = ? ORDER BY id DESC LIMIT 1").get(interaction.guildId, interaction.user.id, type);
+      const last = (await db.get("SELECT created_at FROM requests WHERE guild_id = ? AND user_id = ? AND type = ? ORDER BY id DESC LIMIT 1", interaction.guildId, interaction.user.id, type));
       if (last && last.created_at > Date.now() - 2 * 60_000) return reply.error(interaction, `Espera un poco antes de enviar otra solicitud (podrás ${ts(last.created_at + 2 * 60_000, 'R')}).`);
       return interaction.showModal(req.requestModal(type));
     },

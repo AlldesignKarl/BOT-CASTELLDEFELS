@@ -26,43 +26,41 @@ function nationalityCode(input) {
   return k.replace(/[^a-z]/g, '').slice(0, 3).toUpperCase() || 'ESP';
 }
 
-function getDoc(guildId, userId, type) {
-  const r = db.prepare('SELECT * FROM documents WHERE guild_id = ? AND user_id = ? AND type = ?').get(guildId, userId, type);
+async function getDoc(guildId, userId, type) {
+  const r = (await db.get('SELECT * FROM documents WHERE guild_id = ? AND user_id = ? AND type = ?', guildId, userId, type));
   if (!r) return null;
   return { ...r, data: JSON.parse(r.data) };
 }
 
-function saveDoc(guildId, userId, type, number, data, issuedBy, status = 'valido') {
+async function saveDoc(guildId, userId, type, number, data, issuedBy, status = 'valido') {
   const now = Date.now();
-  db.prepare(`INSERT INTO documents (guild_id, user_id, type, number, data, status, issued_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(guild_id, user_id, type) DO UPDATE SET number = excluded.number, data = excluded.data, status = excluded.status, issued_by = excluded.issued_by, updated_at = excluded.updated_at`)
-    .run(guildId, userId, type, number, JSON.stringify(data), status, issuedBy, now, now);
-  return getDoc(guildId, userId, type);
+  (await db.run(`INSERT INTO documents (guild_id, user_id, type, number, data, status, issued_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(guild_id, user_id, type) DO UPDATE SET number = excluded.number, data = excluded.data, status = excluded.status, issued_by = excluded.issued_by, updated_at = excluded.updated_at`, guildId, userId, type, number, JSON.stringify(data), status, issuedBy, now, now));
+  return await getDoc(guildId, userId, type);
 }
 
-function updateDoc(guildId, userId, type, patch) {
-  const doc = getDoc(guildId, userId, type);
+async function updateDoc(guildId, userId, type, patch) {
+  const doc = await getDoc(guildId, userId, type);
   if (!doc) return null;
   const data = { ...doc.data, ...(patch.data || {}) };
-  db.prepare('UPDATE documents SET data = ?, status = ?, updated_at = ? WHERE guild_id = ? AND user_id = ? AND type = ?')
-    .run(JSON.stringify(data), patch.status || doc.status, Date.now(), guildId, userId, type);
-  return getDoc(guildId, userId, type);
+  (await db.run('UPDATE documents SET data = ?, status = ?, updated_at = ? WHERE guild_id = ? AND user_id = ? AND type = ?', JSON.stringify(data), patch.status || doc.status, Date.now(), guildId, userId, type));
+  return await getDoc(guildId, userId, type);
 }
 
-function deleteDoc(guildId, userId, type) {
-  return db.prepare('DELETE FROM documents WHERE guild_id = ? AND user_id = ? AND type = ?').run(guildId, userId, type).changes > 0;
+async function deleteDoc(guildId, userId, type) {
+  return (await db.run('DELETE FROM documents WHERE guild_id = ? AND user_id = ? AND type = ?', guildId, userId, type)).changes > 0;
 }
 
-function listDocs(guildId, type) {
-  return db.prepare(`SELECT * FROM documents WHERE guild_id = ? ${type ? 'AND type = ?' : ''} ORDER BY updated_at DESC`).all(...(type ? [guildId, type] : [guildId]))
+async function listDocs(guildId, type) {
+  return (await db.all(`SELECT * FROM documents WHERE guild_id = ? ${type ? 'AND type = ?' : ''} ORDER BY updated_at DESC`, ...(type ? [guildId, type] : [guildId])))
     .map((r) => ({ ...r, data: JSON.parse(r.data) }));
 }
 
-function uniqueDniNumber(guildId) {
+async function uniqueDniNumber(guildId) {
   for (let i = 0; i < 50; i++) {
     const n = crypto.randomInt(10_000_000, 99_999_999);
     const num = `${n}${DNI_LETTERS[n % 23]}`;
-    if (!db.prepare("SELECT 1 FROM documents WHERE guild_id = ? AND type = 'dni' AND number = ?").get(guildId, num)) return num;
+    if (!(await db.get("SELECT 1 FROM documents WHERE guild_id = ? AND type = 'dni' AND number = ?", guildId, num))) return num;
   }
   return `${Date.now()}`.slice(-8) + 'X';
 }
@@ -181,7 +179,7 @@ async function handleDniModal(interaction, targetId) {
   const cfg = getConfig(interaction.guildId);
   const self = targetId === interaction.user.id;
   if (!self && !isIssuer(interaction.member, cfg)) return reply.error(interaction, 'No puedes crear el DNI de otra persona.');
-  if (getDoc(interaction.guildId, targetId, 'dni')) return reply.error(interaction, 'Esa persona ya tiene DNI.');
+  if (await getDoc(interaction.guildId, targetId, 'dni')) return reply.error(interaction, 'Esa persona ya tiene DNI.');
   const nombre = getModalValue(interaction, 'nombre').replace(/\s+/g, ' ');
   const apellidos = getModalValue(interaction, 'apellidos').replace(/\s+/g, ' ');
   const nacimiento = parseDate(getModalValue(interaction, 'nacimiento'));
@@ -193,7 +191,7 @@ async function handleDniModal(interaction, targetId) {
   if (nacimiento >= today || nacimiento < '1900-01-01') return reply.error(interaction, 'La fecha de nacimiento no es válida.');
 
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  const number = uniqueDniNumber(interaction.guildId);
+  const number = await uniqueDniNumber(interaction.guildId);
   const data = {
     nombre, apellidos, nacimiento, sexo, nacionalidad,
     soporte: `${randLetters(3)}${randDigits(6)}`,
@@ -201,7 +199,7 @@ async function handleDniModal(interaction, targetId) {
     expedicion: today,
     validez: addDaysIso(today, Math.round(cfg.documents.dniValidityYears * 365.25)),
   };
-  const doc = saveDoc(interaction.guildId, targetId, 'dni', number, data, interaction.user.id);
+  const doc = await saveDoc(interaction.guildId, targetId, 'dni', number, data, interaction.user.id);
   await logDoc(interaction.guild, `🆕 DNI \`${number}\` creado para <@${targetId}> (${nombre} ${apellidos}) por <@${interaction.user.id}>.`, '#22C55E');
   const payload = await renderDoc(interaction.guild, null, doc);
   return interaction.editReply({ content: '✅ ¡DNI creado! Puedes enseñarlo con `/dni ver publico:True`.', ...payload });
@@ -210,10 +208,10 @@ async function handleDniModal(interaction, targetId) {
 // ───────────────────────── CARNET / ARMAS ─────────────────────────
 async function issueCarnet({ guild, issuer, targetId, categories }) {
   const cfg = getConfig(guild.id);
-  const dni = getDoc(guild.id, targetId, 'dni');
+  const dni = await getDoc(guild.id, targetId, 'dni');
   if (!dni) throw new Error('Esa persona no tiene DNI. Primero debe crearlo con `/dni crear`.');
   const today = todayIn(cfg.general.timezone);
-  const existing = getDoc(guild.id, targetId, 'carnet');
+  const existing = await getDoc(guild.id, targetId, 'carnet');
   const cats = existing ? [...new Set([...(existing.data.categorias || []), ...categories])] : categories;
   const order = cfg.documents.carnetTypes;
   cats.sort((a, b) => order.indexOf(a) - order.indexOf(b));
@@ -225,14 +223,14 @@ async function issueCarnet({ guild, issuer, targetId, categories }) {
     validez: addDaysIso(today, Math.round(cfg.documents.carnetValidityYears * 365.25)),
     autoridad: cfg.documents.carnetAuthority,
   };
-  const doc = saveDoc(guild.id, targetId, 'carnet', dni.number, data, issuer.id, 'valido');
+  const doc = await saveDoc(guild.id, targetId, 'carnet', dni.number, data, issuer.id, 'valido');
   await logDoc(guild, `🚗 Carnet de conducir (${cats.join(', ')}) expedido a <@${targetId}> por <@${issuer.id}>.`, '#BE185D');
   return doc;
 }
 
 async function issueArmas({ guild, issuer, targetId, tipo }) {
   const cfg = getConfig(guild.id);
-  const dni = getDoc(guild.id, targetId, 'dni');
+  const dni = await getDoc(guild.id, targetId, 'dni');
   if (!dni) throw new Error('Esa persona no tiene DNI. Primero debe crearlo con `/dni crear`.');
   const today = todayIn(cfg.general.timezone);
   const number = `LA-${randDigits(6)}`;
@@ -240,7 +238,7 @@ async function issueArmas({ guild, issuer, targetId, tipo }) {
     nombre: dni.data.nombre, apellidos: dni.data.apellidos, nacimiento: dni.data.nacimiento, dni: dni.number,
     tipo, expedicion: today, validez: addDaysIso(today, 5 * 365),
   };
-  const doc = saveDoc(guild.id, targetId, 'armas', number, data, issuer.id, 'valido');
+  const doc = await saveDoc(guild.id, targetId, 'armas', number, data, issuer.id, 'valido');
   await logDoc(guild, `🔫 Licencia de armas (${tipo}) expedida a <@${targetId}> por <@${issuer.id}>.`, '#166534');
   return doc;
 }

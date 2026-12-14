@@ -5,57 +5,57 @@ const crypto = require('crypto');
 const express = require('express');
 const session = require('express-session');
 const helmet = require('helmet');
-const { rateLimit } = require('express-rate-limit');
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const { PermissionFlagsBits, PermissionsBitField, ChannelType } = require('discord.js');
 const db = require('../database');
-const { modules, getConfig, setModule } = require('../config');
+const { modules, getConfig, loadConfig, setModule } = require('../config');
 const { PRIORITIES } = require('../config/schema');
 const { hasAnyRole } = require('../bot/utils/permissions');
 
 const DISCORD_API = 'https://discord.com/api/v10';
 
-// ───────────────────────── Sesiones en SQLite ─────────────────────────
-class SqliteStore extends session.Store {
-  constructor() {
-    super();
-    setInterval(() => db.prepare('DELETE FROM sessions WHERE expires < ?').run(Date.now()), 3_600_000).unref();
-  }
-
+// ───────────────────────── Sesiones en la base de datos ─────────────────────────
+class DbStore extends session.Store {
   get(sid, cb) {
-    try {
-      const row = db.prepare('SELECT data, expires FROM sessions WHERE sid = ?').get(sid);
-      if (!row || row.expires < Date.now()) return cb(null, null);
-      return cb(null, JSON.parse(row.data));
-    } catch (err) {
-      return cb(err);
-    }
+    db.get('SELECT data, expires FROM sessions WHERE sid = ?', sid)
+      .then((row) => cb(null, !row || row.expires < Date.now() ? null : JSON.parse(row.data)))
+      .catch((err) => cb(err));
   }
 
   set(sid, sess, cb) {
-    try {
-      const expires = sess.cookie?.expires ? new Date(sess.cookie.expires).getTime() : Date.now() + 7 * 86_400_000;
-      db.prepare('INSERT INTO sessions (sid, data, expires) VALUES (?, ?, ?) ON CONFLICT(sid) DO UPDATE SET data = excluded.data, expires = excluded.expires')
-        .run(sid, JSON.stringify(sess), expires);
-      cb?.(null);
-    } catch (err) {
-      cb?.(err);
-    }
+    const expires = sess.cookie?.expires ? new Date(sess.cookie.expires).getTime() : Date.now() + 7 * 86_400_000;
+    db.run('INSERT INTO sessions (sid, data, expires) VALUES (?, ?, ?) ON CONFLICT(sid) DO UPDATE SET data = excluded.data, expires = excluded.expires', sid, JSON.stringify(sess), expires)
+      .then(() => cb?.(null))
+      .catch((err) => cb?.(err));
   }
 
   destroy(sid, cb) {
-    db.prepare('DELETE FROM sessions WHERE sid = ?').run(sid);
-    cb?.(null);
+    db.run('DELETE FROM sessions WHERE sid = ?', sid).then(() => cb?.(null)).catch((err) => cb?.(err));
   }
 
   touch(sid, sess, cb) {
-    this.set(sid, sess, cb);
+    // Solo se renueva la caducidad como mucho una vez cada 10 minutos (menos escrituras)
+    const expires = sess.cookie?.expires ? new Date(sess.cookie.expires).getTime() : Date.now() + 7 * 86_400_000;
+    db.run('UPDATE sessions SET expires = ? WHERE sid = ? AND expires < ?', expires, sid, expires - 10 * 60_000)
+      .then(() => cb?.(null))
+      .catch((err) => cb?.(err));
   }
 }
 
+/**
+ * Secreto para firmar la cookie de sesión.
+ * 1) SESSION_SECRET si existe. 2) Si no, se deriva de forma segura de DISCORD_TOKEN + CLIENT_SECRET
+ * (así no hace falta configurarlo en Vercel). 3) En local, un archivo aleatorio en data/.
+ */
 function sessionSecret() {
-  if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
+  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16) return process.env.SESSION_SECRET;
+  if (process.env.DISCORD_TOKEN && process.env.CLIENT_SECRET) {
+    return crypto.createHmac('sha256', `${process.env.DISCORD_TOKEN}:${process.env.CLIENT_SECRET}`).update('castell-panel-session-v1').digest('hex');
+  }
+  if (process.env.VERCEL) throw new Error('Falta SESSION_SECRET (o DISCORD_TOKEN + CLIENT_SECRET) en Vercel.');
   const file = path.join(db.dataDir, '.session-secret');
   if (fs.existsSync(file)) return fs.readFileSync(file, 'utf8').trim();
+  fs.mkdirSync(db.dataDir, { recursive: true });
   const secret = crypto.randomBytes(48).toString('hex');
   fs.writeFileSync(file, secret, { mode: 0o600 });
   return secret;
@@ -67,17 +67,58 @@ const BOT_PERMISSIONS = new PermissionsBitField([
   'ManageThreads', 'SendMessagesInThreads', 'ViewAuditLog',
 ]).bitfield.toString();
 
-function startWeb(client) {
+/** URL pública del panel (para el inicio de sesión con Discord). */
+function publicBaseUrl(req) {
+  if (process.env.DASHBOARD_URL) return process.env.DASHBOARD_URL.replace(/\/+$/, '');
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
+  if (req && process.env.VERCEL) return `https://${req.get('host')}`;
+  return `http://localhost:${Number(process.env.PORT) || 3000}`;
+}
+
+/** Estado de la instalación (solo sí/no, nunca valores). */
+function setupStatus() {
+  return {
+    token: !!process.env.DISCORD_TOKEN,
+    clientId: !!process.env.CLIENT_ID,
+    clientSecret: !!process.env.CLIENT_SECRET,
+    publicKey: /^[0-9a-f]{64}$/i.test(process.env.PUBLIC_KEY || process.env.DISCORD_PUBLIC_KEY || ''),
+    database: db.kind === 'postgres' || !process.env.VERCEL,
+    vercel: !!process.env.VERCEL,
+  };
+}
+
+const keepAlive = require('./keepalive');
+
+function createApp() {
   const app = express();
-  const port = Number(process.env.PORT) || 3000;
-  const baseUrl = (process.env.DASHBOARD_URL || `http://localhost:${port}`).replace(/\/+$/, '');
-  const secure = baseUrl.startsWith('https://');
-  const clientId = () => process.env.CLIENT_ID || client.application?.id || client.user?.id;
   const clientSecret = process.env.CLIENT_SECRET;
   const actions = require('./actions');
+  const core = require('../bot/core');
+  const discord = require('../discord/client');
+  const { handleRequest } = require('../discord/interactions');
+  const secure = publicBaseUrl().startsWith('https://') || !!process.env.VERCEL;
+  // El ID de la aplicación coincide con el del bot: si falta CLIENT_ID se usa el del bot
+  const clientId = () => process.env.CLIENT_ID || discord.getRestClient().application?.id;
 
   if (process.env.TRUST_PROXY !== 'false') app.set('trust proxy', 1);
   app.disable('x-powered-by');
+
+  // ───────── Interacciones de Discord (antes del lector JSON: necesita el cuerpo exacto para la firma) ─────────
+  app.post('/interactions', express.raw({ type: '*/*', limit: '1mb' }), (req, res) => {
+    handleRequest({
+      rawBody: Buffer.isBuffer(req.body) ? req.body : Buffer.from(''),
+      headers: req.headers,
+      respond: (status, payload) => res.status(status).json(payload),
+      keepAlive,
+      run: core.dispatch,
+      onGuild: async (guild) => {
+        // De paso: comandos al día y tareas pendientes (sorteos, sanciones...)
+        keepAlive(core.registerCommands(guild.client, guild.id).catch((e) => console.error('[comandos]', e.message)));
+        keepAlive(core.maybeRunScheduledTasks(guild.client).catch((e) => console.error('[tareas]', e.message)));
+      },
+    });
+  });
+
   app.use(helmet({
     contentSecurityPolicy: {
       directives: {
@@ -87,43 +128,81 @@ function startWeb(client) {
         scriptSrc: ["'self'"],
         connectSrc: ["'self'"],
         fontSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
         frameAncestors: ["'none'"],
         formAction: ["'self'", 'https://discord.com'],
       },
     },
     crossOriginEmbedderPolicy: false,
+    strictTransportSecurity: secure ? { maxAge: 31_536_000, includeSubDomains: true } : false,
+    referrerPolicy: { policy: 'same-origin' },
   }));
+  app.use((req, res, next) => {
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+    next();
+  });
   app.use(express.json({ limit: '512kb' }));
+
+  // ───────── Tareas programadas (cron de Vercel o la pieza 24/7) ─────────
+  app.get('/api/cron', rateLimit({ windowMs: 60_000, limit: 10 }), async (req, res) => {
+    const secret = process.env.CRON_SECRET;
+    const auth = req.get('authorization') || '';
+    const expected = `Bearer ${secret}`;
+    if (secret && (auth.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(auth), Buffer.from(expected)))) {
+      return res.status(401).json({ error: 'No autorizado' });
+    }
+    try {
+      const client = discord.getRestClient();
+      await discord.ensureUser();
+      const ran = await core.runScheduledTasks(client);
+      return res.json({ ok: true, ran });
+    } catch (err) {
+      console.error('[cron]', err);
+      return res.status(500).json({ error: 'Error ejecutando las tareas' });
+    }
+  });
+
+  app.get('/api/health', rateLimit({ windowMs: 60_000, limit: 60 }), (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json({ ok: true, setup: setupStatus() });
+  });
+
   app.use(session({
-    name: 'castell.sid',
-    store: new SqliteStore(),
+    name: secure ? '__Host-castell' : 'castell.sid',
+    store: new DbStore(),
     secret: sessionSecret(),
     resave: false,
     saveUninitialized: false,
     rolling: true,
-    cookie: { httpOnly: true, sameSite: 'lax', secure, maxAge: 7 * 86_400_000 },
+    proxy: true,
+    cookie: { httpOnly: true, sameSite: 'lax', secure, path: '/', maxAge: 7 * 86_400_000 },
   }));
 
   // ───────── Autenticación ─────────
-  app.get('/login', rateLimit({ windowMs: 60_000, limit: 20 }), (req, res) => {
-    if (!clientSecret) return res.status(500).send('Falta CLIENT_SECRET en el archivo .env. Mira el README.');
+  const authLimit = rateLimit({ windowMs: 60_000, limit: 20 });
+  app.get('/login', authLimit, async (req, res) => {
+    if (!process.env.CLIENT_ID) await discord.ensureUser().catch(() => {});
+    if (!clientSecret || !clientId()) return res.status(500).send('Faltan CLIENT_ID o CLIENT_SECRET en la configuración. Mira la guía de instalación.');
     const state = crypto.randomBytes(16).toString('hex');
     req.session.oauthState = state;
     const params = new URLSearchParams({
-      client_id: clientId(), redirect_uri: `${baseUrl}/callback`, response_type: 'code', scope: 'identify guilds', state,
+      client_id: clientId(), redirect_uri: `${publicBaseUrl(req)}/callback`, response_type: 'code', scope: 'identify guilds', state,
     });
     return req.session.save(() => res.redirect(`https://discord.com/oauth2/authorize?${params}`));
   });
 
-  app.get('/callback', rateLimit({ windowMs: 60_000, limit: 20 }), async (req, res) => {
+  app.get('/callback', authLimit, async (req, res) => {
     const { code, state } = req.query;
-    if (!code || !state || state !== req.session.oauthState) return res.redirect('/?error=state');
+    const expected = req.session.oauthState;
+    if (typeof code !== 'string' || typeof state !== 'string' || !expected || state.length !== expected.length
+      || !crypto.timingSafeEqual(Buffer.from(state), Buffer.from(expected))) return res.redirect('/?error=state');
     delete req.session.oauthState;
     try {
       const tokenRes = await fetch(`${DISCORD_API}/oauth2/token`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ client_id: clientId(), client_secret: clientSecret, grant_type: 'authorization_code', code: String(code), redirect_uri: `${baseUrl}/callback` }),
+        body: new URLSearchParams({ client_id: clientId(), client_secret: clientSecret, grant_type: 'authorization_code', code, redirect_uri: `${publicBaseUrl(req)}/callback` }),
       });
       if (!tokenRes.ok) throw new Error(`token ${tokenRes.status}`);
       const token = await tokenRes.json();
@@ -132,6 +211,12 @@ function startWeb(client) {
       if (!userRes.ok) throw new Error(`user ${userRes.status}`);
       const user = await userRes.json();
       const guilds = guildsRes.ok ? await guildsRes.json() : [];
+      // El token de Discord del usuario no se guarda: solo lo necesario para el panel
+      fetch(`${DISCORD_API}/oauth2/token/revoke`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ client_id: clientId(), client_secret: clientSecret, token: token.access_token, token_type_hint: 'access_token' }),
+      }).catch(() => {});
       req.session.regenerate((err) => {
         if (err) return res.redirect('/?error=session');
         req.session.user = { id: user.id, username: user.username, globalName: user.global_name, avatar: user.avatar };
@@ -144,11 +229,16 @@ function startWeb(client) {
     }
   });
 
-  app.get('/logout', (req, res) => req.session.destroy(() => res.redirect('/')));
+  app.get('/logout', (req, res) => req.session.destroy(() => {
+    res.clearCookie(secure ? '__Host-castell' : 'castell.sid', { path: '/', secure, httpOnly: true, sameSite: 'lax' });
+    res.redirect('/');
+  }));
 
-  app.get('/invite', (req, res) => {
+  app.get('/invite', async (req, res) => {
+    if (!process.env.CLIENT_ID) await discord.ensureUser().catch(() => {});
+    if (!clientId()) return res.status(500).send('Falta CLIENT_ID en la configuración.');
     const params = new URLSearchParams({ client_id: clientId(), scope: 'bot applications.commands', permissions: BOT_PERMISSIONS });
-    if (req.query.guild && /^\d+$/.test(req.query.guild)) {
+    if (typeof req.query.guild === 'string' && /^\d{16,21}$/.test(req.query.guild)) {
       params.set('guild_id', req.query.guild);
       params.set('disable_guild_select', 'true');
     }
@@ -158,17 +248,22 @@ function startWeb(client) {
   // ───────── API ─────────
   const api = express.Router();
   api.use(rateLimit({ windowMs: 60_000, limit: 240, standardHeaders: true, legacyHeaders: false }));
-  // Protección CSRF: las peticiones de la web llevan una cabecera que otros sitios no pueden añadir
+  api.use((req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+  // Protección CSRF: las peticiones que cambian algo llevan una cabecera que otras webs no pueden añadir
   api.use((req, res, next) => {
     if (req.method !== 'GET' && req.get('X-Requested-With') !== 'castell-panel') return res.status(403).json({ error: 'Petición no permitida' });
     return next();
   });
   api.use((req, res, next) => (req.session.user ? next() : res.status(401).json({ error: 'No has iniciado sesión' })));
+  const writeLimit = rateLimit({ windowMs: 60_000, limit: 60, keyGenerator: (req) => req.session.user?.id || ipKeyGenerator(req.ip) });
 
   /** Comprueba en vivo que el usuario puede gestionar el servidor. */
   async function canManageGuild(userId, guild) {
     if (guild.ownerId === userId) return true;
-    const member = await guild.members.fetch(userId).catch(() => null);
+    const member = await guild.members.fetch({ user: userId, force: true }).catch(() => null);
     if (!member) return false;
     if (member.permissions.has(PermissionFlagsBits.Administrator) || member.permissions.has(PermissionFlagsBits.ManageGuild)) return true;
     const cfg = getConfig(guild.id);
@@ -176,29 +271,62 @@ function startWeb(client) {
   }
 
   async function guildAccess(req, res, next) {
-    const guild = client.guilds.cache.get(req.params.guildId);
-    if (!guild) return res.status(404).json({ error: 'El bot no está en ese servidor' });
-    if (!(await canManageGuild(req.session.user.id, guild))) return res.status(403).json({ error: 'No tienes permiso para gestionar este servidor' });
-    req.guild = guild;
-    return next();
+    try {
+      if (!/^\d{16,21}$/.test(req.params.guildId)) return res.status(400).json({ error: 'Servidor no válido' });
+      const guild = await discord.hydrateGuild(req.params.guildId, { force: req.method === 'GET' && /^\/guilds\/\d+$/.test(req.path) });
+      if (!guild) return res.status(404).json({ error: 'El bot no está en ese servidor' });
+      await loadConfig(guild.id);
+      if (!(await canManageGuild(req.session.user.id, guild))) return res.status(403).json({ error: 'No tienes permiso para gestionar este servidor' });
+      req.guild = guild;
+      return next();
+    } catch (err) {
+      console.error('[panel] servidor', err.message);
+      return res.status(502).json({ error: 'No se pudo contactar con Discord. Comprueba el DISCORD_TOKEN.' });
+    }
+  }
+
+  let botGuildsCache = { at: 0, list: [] };
+  async function botGuilds() {
+    if (Date.now() - botGuildsCache.at < 60_000) return botGuildsCache.list;
+    const list = await discord.listBotGuilds();
+    botGuildsCache = { at: Date.now(), list };
+    return list;
   }
 
   api.get('/me', async (req, res) => {
-    const list = [];
-    for (const g of req.session.guilds || []) {
-      const perms = BigInt(g.permissions || 0);
-      const manage = g.owner || (perms & 0x8n) === 0x8n || (perms & 0x20n) === 0x20n;
-      const botGuild = client.guilds.cache.get(g.id);
-      if (botGuild) {
-        if (manage || (await canManageGuild(req.session.user.id, botGuild))) list.push({ id: g.id, name: g.name, icon: g.icon, botIn: true, members: botGuild.memberCount });
-      } else if (manage) list.push({ id: g.id, name: g.name, icon: g.icon, botIn: false });
+    try {
+      const botUser = await discord.ensureUser();
+      const inBot = new Map((await botGuilds()).map((g) => [g.id, g]));
+      const list = [];
+      for (const g of req.session.guilds || []) {
+        const perms = BigInt(g.permissions || 0);
+        const manage = g.owner || (perms & 0x8n) === 0x8n || (perms & 0x20n) === 0x20n;
+        if (inBot.has(g.id)) {
+          let allowed = manage;
+          if (!allowed) {
+            const guild = await discord.hydrateGuild(g.id).catch(() => null);
+            if (guild) {
+              await loadConfig(guild.id, 10_000);
+              allowed = await canManageGuild(req.session.user.id, guild);
+            }
+          }
+          if (allowed) list.push({ id: g.id, name: g.name, icon: g.icon, botIn: true, members: inBot.get(g.id).approximate_member_count || null });
+        } else if (manage) list.push({ id: g.id, name: g.name, icon: g.icon, botIn: false });
+      }
+      list.sort((a, b) => Number(b.botIn) - Number(a.botIn) || a.name.localeCompare(b.name));
+      res.json({ user: req.session.user, guilds: list, bot: { id: botUser.id, name: botUser.username, avatar: botUser.displayAvatarURL({ size: 128 }) } });
+    } catch (err) {
+      console.error('[panel] /me', err.message);
+      res.status(502).json({ error: 'No se pudo contactar con Discord. Comprueba el DISCORD_TOKEN en la configuración.' });
     }
-    list.sort((a, b) => Number(b.botIn) - Number(a.botIn) || a.name.localeCompare(b.name));
-    res.json({ user: req.session.user, guilds: list, bot: { id: client.user.id, name: client.user.username, avatar: client.user.displayAvatarURL({ size: 128 }) } });
   });
 
-  api.get('/guilds/:guildId', guildAccess, (req, res) => {
+  api.get('/guilds/:guildId', guildAccess, async (req, res) => {
     const g = req.guild;
+    const client = g.client;
+    // De paso: registrar/actualizar los comandos y ejecutar tareas pendientes
+    keepAlive(core.registerCommands(client, g.id).catch((e) => console.error('[comandos]', e.message)));
+    keepAlive(core.maybeRunScheduledTasks(client).catch((e) => console.error('[tareas]', e.message)));
     const me = g.members.me;
     // Canales ordenados como en Discord: primero los sueltos y luego cada categoría con sus canales
     const all = [...g.channels.cache.values()];
@@ -210,20 +338,30 @@ function startWeb(client) {
       channels.push({ id: cat.id, name: cat.name, type: 'category', parent: null });
       for (const c of all.filter((x) => isText(x) && x.parentId === cat.id).sort(byPos)) channels.push({ id: c.id, name: c.name, type: 'text', parent: cat.name });
     }
+    const top = me?.roles.highest.position ?? 0;
     const roles = [...g.roles.cache.values()]
       .filter((r) => r.id !== g.id)
       .sort((a, b) => b.position - a.position)
-      .map((r) => ({ id: r.id, name: r.name, color: r.hexColor, managed: r.managed, position: r.position, assignable: !r.managed && me.roles.highest.position > r.position }));
+      .map((r) => ({ id: r.id, name: r.name, color: r.hexColor, managed: r.managed, position: r.position, assignable: !r.managed && top > r.position }));
     const cfg = getConfig(g.id);
     res.json({
       guild: { id: g.id, name: g.name, icon: g.iconURL({ size: 128 }), members: g.memberCount },
-      bot: { name: client.user.username, avatar: client.user.displayAvatarURL({ size: 128 }), highestRole: me.roles.highest.name, permissions: { admin: me.permissions.has(PermissionFlagsBits.Administrator), manageRoles: me.permissions.has(PermissionFlagsBits.ManageRoles), manageChannels: me.permissions.has(PermissionFlagsBits.ManageChannels) } },
+      bot: {
+        name: client.user.username,
+        avatar: client.user.displayAvatarURL({ size: 128 }),
+        highestRole: me?.roles.highest.name || '—',
+        permissions: {
+          admin: !!me?.permissions.has(PermissionFlagsBits.Administrator),
+          manageRoles: !!me?.permissions.has(PermissionFlagsBits.ManageRoles),
+          manageChannels: !!me?.permissions.has(PermissionFlagsBits.ManageChannels),
+        },
+      },
       channels,
       roles,
       config: cfg,
       schema: modules,
-      commands: client.botCommands.map((c) => c.data.name).sort(),
-      commandList: client.botCommands.map((c) => {
+      commands: core.commands.map((c) => c.data.name).sort(),
+      commandList: core.commands.map((c) => {
         const json = c.data.toJSON();
         const subs = [];
         for (const o of json.options || []) {
@@ -236,20 +374,23 @@ function startWeb(client) {
     });
   });
 
-  api.put('/guilds/:guildId/config/:module', guildAccess, (req, res) => {
+  api.put('/guilds/:guildId/config/:module', writeLimit, guildAccess, async (req, res) => {
     if (!modules.some((m) => m.key === req.params.module)) return res.status(404).json({ error: 'Módulo desconocido' });
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) return res.status(400).json({ error: 'Datos no válidos' });
     try {
-      const saved = setModule(req.guild.id, req.params.module, req.body || {});
-      if (req.params.module === 'staffTeams') require('../bot/modules/staff').refreshStaffTeams(req.guild).catch(() => {});
+      const saved = await setModule(req.guild.id, req.params.module, req.body);
+      console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) guardó ${req.params.module} en ${req.guild.id}`);
+      if (req.params.module === 'staffTeams') keepAlive(require('../bot/modules/staff').refreshStaffTeams(req.guild).catch(() => {}));
       return res.json({ ok: true, config: saved });
     } catch (err) {
       return res.status(400).json({ error: err.message });
     }
   });
 
-  api.post('/guilds/:guildId/actions/:action', guildAccess, async (req, res) => {
+  api.post('/guilds/:guildId/actions/:action', writeLimit, guildAccess, async (req, res) => {
     try {
       const result = await actions.run(req.params.action, { guild: req.guild, userId: req.session.user.id, body: req.body || {} });
+      console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) ejecutó ${req.params.action} en ${req.guild.id}`);
       res.json({ ok: true, ...result });
     } catch (err) {
       res.status(400).json({ error: err.message });
@@ -275,19 +416,26 @@ function startWeb(client) {
     return res.status(404).end();
   });
   app.use(express.static(pub, { maxAge: '1h', index: 'index.html' }));
-  app.get(/^\/(?!api\/).*/, (req, res) => res.sendFile(path.join(pub, 'index.html')));
+  app.get(/^\/(?!api\/|interactions).*/, (req, res) => res.sendFile(path.join(pub, 'index.html')));
 
   app.use((err, req, res, next) => {
     console.error('[panel]', err);
     if (res.headersSent) return next(err);
-    return res.status(500).json({ error: 'Error interno' });
+    return res.status(err.status && err.status < 500 ? err.status : 500).json({ error: err.status && err.status < 500 ? 'Petición no válida' : 'Error interno' });
   });
 
+  return app;
+}
+
+/** Arranca el panel en local (en Vercel se usa api/index.js). */
+function startWeb() {
+  const app = createApp();
+  const port = Number(process.env.PORT) || 3000;
   app.listen(port, () => {
-    console.log(`🌐 Panel web en ${baseUrl} (puerto ${port})`);
-    if (!clientSecret) console.warn('⚠️  Falta CLIENT_SECRET: no se podrá iniciar sesión en el panel. Mira el README.');
+    console.log(`🌐 Panel web en ${publicBaseUrl()} (puerto ${port})`);
+    if (!process.env.CLIENT_SECRET) console.warn('⚠️  Falta CLIENT_SECRET: no se podrá iniciar sesión en el panel. Mira el README.');
   });
   return app;
 }
 
-module.exports = { startWeb, BOT_PERMISSIONS };
+module.exports = { createApp, startWeb, BOT_PERMISSIONS, publicBaseUrl };

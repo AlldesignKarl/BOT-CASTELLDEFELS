@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { AttachmentBuilder, ButtonStyle, MessageFlags } = require('discord.js');
+const db = require('../../database');
 const { getConfig } = require('../../config');
 const { makeEmbed, fill, userVars, reply, respond } = require('../utils/embeds');
 const { getTextChannel, buildModal, getModalValue, button, row, sendLog } = require('../utils/helpers');
@@ -7,17 +8,18 @@ const { captchaImage, randomCode } = require('../utils/images');
 const { botCanManageRole } = require('../utils/permissions');
 const { ts } = require('../utils/time');
 
-// Captchas pendientes y bloqueos (en memoria: duran minutos)
-const pending = new Map(); // `${guild}:${user}` -> { answer, attempts, expires }
-const locked = new Map(); // `${guild}:${user}` -> timestamp hasta el que está bloqueado
+// Captchas pendientes y bloqueos: se guardan en la base de datos (válido con varias instancias en Vercel)
 const CAPTCHA_TTL = 5 * 60_000;
 const LOCK_MS = 10 * 60_000;
-
-setInterval(() => {
-  const now = Date.now();
-  for (const [k, v] of pending) if (v.expires < now) pending.delete(k);
-  for (const [k, v] of locked) if (v < now) locked.delete(k);
-}, 60_000).unref();
+const pending = {
+  get: (key) => db.kvGet(`captcha:${key}`),
+  set: (key, v) => db.kvSet(`captcha:${key}`, v, CAPTCHA_TTL + 60_000),
+  delete: (key) => db.kvDel(`captcha:${key}`),
+};
+const locked = {
+  get: (key) => db.kvGet(`captchalock:${key}`),
+  set: (key, until) => db.kvSet(`captchalock:${key}`, until, LOCK_MS),
+};
 
 function panelPayload(guild) {
   const cfg = getConfig(guild.id);
@@ -76,8 +78,8 @@ function isVerified(member, cfg) {
 
 async function sendImageCaptcha(interaction, key, cfg, notice) {
   const code = randomCode(6);
-  const prev = pending.get(key);
-  pending.set(key, { answer: code, attempts: prev?.attempts || 0, expires: Date.now() + CAPTCHA_TTL });
+  const prev = await pending.get(key);
+  await pending.set(key, { answer: code, attempts: prev?.attempts || 0, expires: Date.now() + CAPTCHA_TTL });
   const img = captchaImage(code);
   if (!img) {
     // Sin canvas: usamos captcha matemático
@@ -100,14 +102,14 @@ async function sendImageCaptcha(interaction, key, cfg, notice) {
   return respond(interaction, payload);
 }
 
-function sendMathCaptcha(interaction, key, cfg) {
+async function sendMathCaptcha(interaction, key, cfg) {
   const a = crypto.randomInt(2, 15);
   const b = crypto.randomInt(2, 15);
   const ops = [['+', a + b], ['×', a * b], ['-', Math.max(a, b) - Math.min(a, b)]];
   const [op, result] = ops[crypto.randomInt(ops.length)];
   const [x, y] = op === '-' ? [Math.max(a, b), Math.min(a, b)] : [a, b];
-  const prev = pending.get(key);
-  pending.set(key, { answer: String(result), attempts: prev?.attempts || 0, expires: Date.now() + CAPTCHA_TTL });
+  const prev = await pending.get(key);
+  await pending.set(key, { answer: String(result), attempts: prev?.attempts || 0, expires: Date.now() + CAPTCHA_TTL });
   return interaction.showModal(buildModal('verify:modal', 'Verificación', [
     { id: 'answer', label: `¿Cuánto es ${x} ${op} ${y}?`, placeholder: 'Escribe solo el número', max: 6 },
   ]));
@@ -123,7 +125,7 @@ async function handle(interaction, action) {
   if (action === 'start' || action === 'new') {
     const member = interaction.member;
     if (isVerified(member, cfg)) return reply.info(interaction, 'Ya estás verificado/a. 😉');
-    const lockUntil = locked.get(key);
+    const lockUntil = await locked.get(key);
     if (lockUntil && lockUntil > Date.now()) return reply.error(interaction, `Has fallado demasiadas veces. Podrás intentarlo de nuevo ${ts(lockUntil, 'R')}.`);
     const ageDays = (Date.now() - member.user.createdTimestamp) / 86_400_000;
     if (c.minAccountAgeDays > 0 && ageDays < c.minAccountAgeDays) {
@@ -136,7 +138,7 @@ async function handle(interaction, action) {
   }
 
   if (action === 'enter') {
-    const p = pending.get(key);
+    const p = await pending.get(key);
     if (!p || p.expires < Date.now()) return reply.error(interaction, 'El captcha ha caducado. Pulsa de nuevo **Verificarme**.');
     return interaction.showModal(buildModal('verify:modal', 'Verificación', [
       { id: 'answer', label: 'Código de la imagen', placeholder: 'Ej: AB3K9Z', min: 6, max: 6 },
@@ -144,17 +146,21 @@ async function handle(interaction, action) {
   }
 
   if (action === 'modal') {
-    const p = pending.get(key);
+    const p = await pending.get(key);
     if (!p || p.expires < Date.now()) return reply.error(interaction, 'El captcha ha caducado. Pulsa de nuevo **Verificarme**.');
     const answer = getModalValue(interaction, 'answer').toUpperCase().replace(/\s/g, '');
-    if (answer === p.answer) return completeVerification(interaction, cfg);
+    if (answer === p.answer) {
+      await pending.delete(key);
+      return completeVerification(interaction, cfg);
+    }
 
     p.attempts += 1;
+    await pending.set(key, p);
     const left = c.maxAttempts - p.attempts;
     if (left <= 0) {
-      pending.delete(key);
+      await pending.delete(key);
       const until = Date.now() + LOCK_MS;
-      locked.set(key, until);
+      await locked.set(key, until);
       await logVerification(interaction.guild, `⚠️ <@${interaction.user.id}> ha fallado el captcha ${c.maxAttempts} veces y ha sido bloqueado/a 10 minutos.`, '#F59E0B');
       return reply.error(interaction, `Respuesta incorrecta. Has agotado los intentos; podrás volver a intentarlo ${ts(until, 'R')}.`);
     }
