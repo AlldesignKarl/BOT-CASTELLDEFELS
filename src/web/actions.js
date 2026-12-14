@@ -1,0 +1,177 @@
+/** Acciones y datos que usa el panel web. */
+const db = require('../database');
+const { getConfig } = require('../config');
+const welcome = require('../bot/modules/welcome');
+const verification = require('../bot/modules/verification');
+const rules = require('../bot/modules/rules');
+const moderation = require('../bot/modules/moderation');
+const staff = require('../bot/modules/staff');
+const tickets = require('../bot/modules/tickets');
+const community = require('../bot/modules/community');
+const requests = require('../bot/modules/requests');
+const docs = require('../bot/modules/documents');
+const eco = require('../bot/modules/economy');
+
+const SNOWFLAKE = /^\d{16,21}$/;
+
+async function actor(guild, userId) {
+  const user = await guild.client.users.fetch(userId);
+  const member = await guild.members.fetch(userId).catch(() => null);
+  return { user, member };
+}
+
+const ACTIONS = {
+  'test-welcome': async ({ guild, userId }) => {
+    const { member } = await actor(guild, userId);
+    if (!member) throw new Error('Tienes que estar en el servidor para enviar la prueba.');
+    const ch = await welcome.sendTest(guild, member, 'welcome');
+    return { message: `Prueba enviada a #${ch.name}` };
+  },
+  'test-goodbye': async ({ guild, userId }) => {
+    const { member } = await actor(guild, userId);
+    if (!member) throw new Error('Tienes que estar en el servidor para enviar la prueba.');
+    const ch = await welcome.sendTest(guild, member, 'goodbye');
+    return { message: `Prueba enviada a #${ch.name}` };
+  },
+  'publish-verification': async ({ guild }) => ({ message: `Panel publicado en #${(await verification.publishPanel(guild)).name}` }),
+  'publish-rules': async ({ guild }) => ({ message: `Normativa publicada en #${(await rules.publishRules(guild)).name}` }),
+  'publish-sanctions-info': async ({ guild }) => ({ message: `Información publicada en #${(await moderation.publishSanctionsInfo(guild)).name}` }),
+  'publish-staff-teams': async ({ guild }) => ({ message: `Panel de staff publicado/actualizado en #${(await staff.publishStaffTeams(guild)).name}` }),
+  'publish-tickets': async ({ guild }) => ({ message: `Panel de tickets publicado en #${(await tickets.publishPanel(guild)).name}` }),
+  'publish-donations': async ({ guild }) => ({ message: `Panel de donaciones publicado en #${(await requests.publishDonations(guild)).name}` }),
+  'publish-schedule': async ({ guild }) => ({ message: `Horarios publicados en #${(await requests.publishSchedule(guild)).name}` }),
+  'server-vote': async ({ guild, userId }) => {
+    const { user } = await actor(guild, userId);
+    return { message: `Votación publicada en #${(await community.startVote(guild, user)).name}` };
+  },
+  'server-open': async ({ guild }) => ({ message: `Anuncio publicado en #${(await community.announceStatus(guild, 'abierto')).name}` }),
+  'server-closed': async ({ guild }) => ({ message: `Anuncio publicado en #${(await community.announceStatus(guild, 'cerrado')).name}` }),
+  'server-restart': async ({ guild }) => ({ message: `Anuncio publicado en #${(await community.announceStatus(guild, 'reinicio')).name}` }),
+  'server-maintenance': async ({ guild }) => ({ message: `Anuncio publicado en #${(await community.announceStatus(guild, 'mantenimiento')).name}` }),
+
+  // Gestión de datos
+  'blacklist-add': async ({ guild, userId, body }) => {
+    const target = String(body.userId || '').trim();
+    if (!SNOWFLAKE.test(target)) throw new Error('ID de usuario no válido.');
+    const reason = String(body.reason || '').trim().slice(0, 500);
+    if (!reason) throw new Error('Indica un motivo.');
+    if (target === guild.ownerId) throw new Error('No puedes añadir al dueño del servidor.');
+    const { user } = await actor(guild, userId);
+    const r = await moderation.addToBlacklist({ guild, moderator: user, userId: target, reason });
+    return { message: `${r.user?.tag || target} añadido a la blacklist${r.result ? ` (${r.result})` : ''}` };
+  },
+  'blacklist-remove': async ({ guild, userId, body }) => {
+    const target = String(body.userId || '');
+    if (!SNOWFLAKE.test(target)) throw new Error('ID de usuario no válido.');
+    const { user } = await actor(guild, userId);
+    await moderation.removeFromBlacklist({ guild, moderator: user, userId: target, unban: !!body.unban });
+    return { message: 'Retirado de la blacklist' };
+  },
+  'sanction-revoke': async ({ guild, userId, body }) => {
+    const { user } = await actor(guild, userId);
+    const s = moderation.getSanction(guild.id, Number(body.id));
+    if (!s) throw new Error('No existe esa sanción.');
+    await moderation.revokeSanction(guild, s.id, user, String(body.reason || 'Retirada desde el panel web').slice(0, 300));
+    return { message: `Sanción #${s.id} retirada` };
+  },
+  'document-delete': async ({ guild, userId, body }) => {
+    const target = String(body.userId || '');
+    if (!SNOWFLAKE.test(target) || !['dni', 'carnet', 'armas'].includes(body.type)) throw new Error('Datos no válidos.');
+    if (!docs.deleteDoc(guild.id, target, body.type)) throw new Error('Ese documento no existe.');
+    await docs.logDoc(guild, `🗑️ ${docs.TYPE_NAMES[body.type]} de <@${target}> eliminado desde el panel web por <@${userId}>.`, '#EF4444');
+    return { message: 'Documento eliminado' };
+  },
+  'economy-set': async ({ guild, userId, body }) => {
+    const target = String(body.userId || '');
+    if (!SNOWFLAKE.test(target)) throw new Error('ID de usuario no válido.');
+    const cash = Math.max(0, Math.min(1e12, Math.floor(Number(body.cash))));
+    const bank = Math.max(0, Math.min(1e12, Math.floor(Number(body.bank))));
+    if (!Number.isFinite(cash) || !Number.isFinite(bank)) throw new Error('Cantidades no válidas.');
+    eco.setAccount(guild.id, target, { cash, bank });
+    return { message: 'Saldo actualizado' };
+  },
+};
+
+async function run(action, ctx) {
+  const fn = ACTIONS[action];
+  if (!fn) throw new Error('Acción desconocida');
+  return fn(ctx);
+}
+
+// ───────────────────────── Datos ─────────────────────────
+function userInfo(guild, id) {
+  const m = guild.members.cache.get(id);
+  const u = m?.user || guild.client.users.cache.get(id);
+  return { id, name: m?.displayName || u?.globalName || u?.username || id, tag: u?.username || null, avatar: u?.displayAvatarURL({ size: 64 }) || null, inServer: !!m };
+}
+
+function withUsers(guild, rows, keys) {
+  const ids = new Set();
+  for (const r of rows) for (const k of keys) if (r[k] && SNOWFLAKE.test(r[k])) ids.add(r[k]);
+  const users = {};
+  for (const id of ids) users[id] = userInfo(guild, id);
+  return { rows, users };
+}
+
+const DATASETS = {
+  sanctions: ({ guild, query }) => {
+    const user = SNOWFLAKE.test(query.user || '') ? query.user : null;
+    const rows = db.prepare(`SELECT * FROM sanctions WHERE guild_id = ? ${user ? 'AND user_id = ?' : ''} ORDER BY id DESC LIMIT 300`).all(...(user ? [guild.id, user] : [guild.id]));
+    return withUsers(guild, rows, ['user_id', 'moderator_id', 'removed_by']);
+  },
+  blacklist: ({ guild }) => withUsers(guild, moderation.listBlacklist(guild.id), ['user_id', 'added_by']),
+  tickets: ({ guild }) => withUsers(guild, db.prepare('SELECT * FROM tickets WHERE guild_id = ? ORDER BY id DESC LIMIT 300').all(guild.id), ['user_id', 'claimed_by', 'closed_by']),
+  documents: ({ guild }) => withUsers(guild, docs.listDocs(guild.id), ['user_id', 'issued_by']),
+  economy: ({ guild }) => withUsers(guild, eco.leaderboard(guild.id, 200), ['user_id']),
+  ratings: ({ guild }) => {
+    const ranking = staff.ratingRanking(guild.id, 50);
+    const latest = db.prepare('SELECT * FROM staff_ratings WHERE guild_id = ? ORDER BY id DESC LIMIT 100').all(guild.id);
+    const { users } = withUsers(guild, [...ranking, ...latest], ['staff_id', 'user_id']);
+    return { rows: latest, ranking, users };
+  },
+  promotions: ({ guild }) => {
+    const rows = db.prepare('SELECT * FROM promotions WHERE guild_id = ? ORDER BY id DESC LIMIT 200').all(guild.id)
+      .map((r) => ({ ...r, from_role_name: guild.roles.cache.get(r.from_role)?.name || null, to_role_name: guild.roles.cache.get(r.to_role)?.name || null }));
+    return withUsers(guild, rows, ['user_id', 'moderator_id']);
+  },
+  inactivity: ({ guild }) => withUsers(guild, db.prepare('SELECT * FROM inactivity WHERE guild_id = ? ORDER BY id DESC LIMIT 200').all(guild.id), ['user_id', 'reviewed_by']),
+  giveaways: ({ guild }) => {
+    const rows = db.prepare('SELECT g.*, (SELECT COUNT(*) FROM giveaway_entries e WHERE e.giveaway_id = g.id) AS entries FROM giveaways g WHERE guild_id = ? ORDER BY id DESC LIMIT 100').all(guild.id);
+    return withUsers(guild, rows, ['host_id']);
+  },
+  donors: ({ guild }) => withUsers(guild, db.prepare('SELECT * FROM donors WHERE guild_id = ? ORDER BY id DESC LIMIT 300').all(guild.id), ['user_id', 'added_by']),
+  requests: ({ guild }) => {
+    const rows = db.prepare('SELECT * FROM requests WHERE guild_id = ? ORDER BY id DESC LIMIT 300').all(guild.id).map((r) => ({ ...r, data: JSON.parse(r.data) }));
+    return withUsers(guild, rows, ['user_id', 'reviewed_by']);
+  },
+  roleRequests: ({ guild }) => {
+    const rows = db.prepare('SELECT * FROM role_requests WHERE guild_id = ? ORDER BY id DESC LIMIT 300').all(guild.id)
+      .map((r) => ({ ...r, role_name: guild.roles.cache.get(r.role_id)?.name || r.role_id }));
+    return withUsers(guild, rows, ['user_id', 'reviewed_by']);
+  },
+  stats: ({ guild }) => {
+    const one = (sql, ...a) => db.prepare(sql).get(guild.id, ...a).n;
+    return {
+      members: guild.memberCount,
+      sanctionsActive: one('SELECT COUNT(*) AS n FROM sanctions WHERE guild_id = ? AND active = 1'),
+      sanctionsTotal: one('SELECT COUNT(*) AS n FROM sanctions WHERE guild_id = ?'),
+      ticketsOpen: one("SELECT COUNT(*) AS n FROM tickets WHERE guild_id = ? AND status = 'open'"),
+      ticketsTotal: one('SELECT COUNT(*) AS n FROM tickets WHERE guild_id = ?'),
+      blacklist: one('SELECT COUNT(*) AS n FROM blacklist WHERE guild_id = ?'),
+      dni: one("SELECT COUNT(*) AS n FROM documents WHERE guild_id = ? AND type = 'dni'"),
+      ratings: one('SELECT COUNT(*) AS n FROM staff_ratings WHERE guild_id = ?'),
+      donors: one('SELECT COUNT(DISTINCT user_id) AS n FROM donors WHERE guild_id = ? AND active = 1'),
+      pendingRequests: one("SELECT COUNT(*) AS n FROM requests WHERE guild_id = ? AND status IN ('pendiente','aceptada','proceso')"),
+      money: db.prepare('SELECT COALESCE(SUM(cash + bank), 0) AS n FROM economy WHERE guild_id = ?').get(guild.id).n,
+      currency: getConfig(guild.id).economy.currency,
+    };
+  },
+};
+
+async function dataset(name, ctx) {
+  const fn = DATASETS[name];
+  if (!fn) throw new Error('Datos desconocidos');
+  return fn(ctx);
+}
+
+module.exports = { run, dataset, ACTIONS };
