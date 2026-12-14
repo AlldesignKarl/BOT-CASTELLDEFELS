@@ -14,7 +14,8 @@
       if (part[0] === '.') el.classList.add(part.slice(1));
       else el.id = part.slice(1);
     }
-    if (attrs && (typeof attrs !== 'object' || attrs instanceof Node || Array.isArray(attrs))) {
+    const isAttrs = attrs !== null && attrs !== undefined && typeof attrs === 'object' && !(attrs instanceof Node) && !Array.isArray(attrs);
+    if (!isAttrs) {
       children.unshift(attrs);
       attrs = null;
     }
@@ -27,25 +28,26 @@
       else if (k === 'html') el.innerHTML = v;
       else el.setAttribute(k, v === true ? '' : v);
     }
-    append(el, children);
-    return el;
+    return append(el, children);
   }
   function append(el, children) {
     for (const c of children.flat(Infinity)) {
-      if (c === null || c === undefined || c === false) continue;
+      if (c === null || c === undefined || c === false || c === '') continue;
       el.append(c instanceof Node ? c : document.createTextNode(String(c)));
     }
     return el;
   }
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  const fmtDate = (ms) => (ms ? new Date(ms).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '—');
+  const fmtDate = (ms) => (ms ? new Date(Number(ms)).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '—');
   const fmtNum = (n) => Number(n || 0).toLocaleString('es-ES');
+  const slugGroup = (g) => `g-${String(g || 'datos').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()}`;
+  const tile = (icon, group, size = '') => h(`div.tile${size ? `.${size}` : ''}`, { class: slugGroup(group) }, icon);
 
   function toast(msg, type = 'ok') {
-    const t = h(`div.toast${type === 'error' ? '.error' : ''}`, msg);
+    const t = h(`div.toast${type === 'error' ? '.error' : ''}`, h('span', msg));
     $toasts.append(t);
-    setTimeout(() => t.remove(), type === 'error' ? 6000 : 3500);
+    setTimeout(() => { t.style.transition = 'opacity .3s'; t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, type === 'error' ? 6000 : 3200);
   }
 
   async function api(method, url, body) {
@@ -56,7 +58,7 @@
       body: body ? JSON.stringify(body) : undefined,
     });
     let data = {};
-    try { data = await res.json(); } catch { /* vacío */ }
+    try { data = await res.json(); } catch { /* sin cuerpo */ }
     if (!res.ok) {
       const err = new Error(data.error || `Error ${res.status}`);
       err.status = res.status;
@@ -65,57 +67,80 @@
     return data;
   }
 
+  /** Pone un botón en modo "cargando" mientras dura la promesa. */
+  async function busy(btn, fn) {
+    const old = [...btn.childNodes];
+    btn.disabled = true;
+    btn.replaceChildren(h('span.spin'), 'Un momento…');
+    try { return await fn(); } finally { btn.disabled = false; btn.replaceChildren(...old); }
+  }
+
   function modal(title, bodyNodes, { okText = 'Aceptar', danger = false, onOk } = {}) {
     return new Promise((resolve) => {
-      const close = (v) => { bg.remove(); resolve(v); };
+      const close = (v) => { bg.remove(); document.removeEventListener('keydown', onKey); resolve(v); };
+      const onKey = (e) => { if (e.key === 'Escape') close(false); };
       const ok = h(`button.btn${danger ? '.danger' : '.primary'}`, okText);
       ok.addEventListener('click', async () => {
-        ok.disabled = true;
         try {
-          if (onOk) await onOk();
+          if (onOk) await busy(ok, onOk);
           close(true);
         } catch (e) {
           toast(e.message, 'error');
-          ok.disabled = false;
         }
       });
       const bg = h('div.modal-bg', h('div.modal', h('h3', title), bodyNodes, h('div.btns', h('button.btn.ghost', { onclick: () => close(false) }, 'Cancelar'), ok)));
       bg.addEventListener('click', (e) => { if (e.target === bg) close(false); });
+      document.addEventListener('keydown', onKey);
       document.body.append(bg);
+      bg.querySelector('input, textarea')?.focus();
     });
   }
 
-  function guildIcon(g, cls = '') {
-    const box = h(`div.guild-icon${cls}`);
+  function guildIcon(g) {
+    const box = h('div.guild-icon');
     const src = g.icon && !String(g.icon).startsWith('http') ? `https://cdn.discordapp.com/icons/${g.id}/${g.icon}.png?size=128` : g.icon;
-    if (src) box.append(h('img', { src, alt: '' }));
-    else box.textContent = g.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 3).toUpperCase();
+    const initials = g.name.split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 3).toUpperCase();
+    if (src) {
+      const img = h('img', { src, alt: '' });
+      img.addEventListener('error', () => { box.textContent = initials; });
+      box.append(img);
+    } else box.textContent = initials;
     return box;
   }
   const userAvatar = (u) => (u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=64` : 'https://cdn.discordapp.com/embed/avatars/0.png');
+  function imgOr(src, fallbackText, cls = 'img.avatar') {
+    const img = h(cls, { src, alt: '' });
+    img.addEventListener('error', () => { img.replaceWith(h('div.avatar', { style: 'display:grid;place-items:center;font-size:12px;font-weight:800' }, fallbackText)); });
+    return img;
+  }
+
+  /** Emblema de la marca: usa /logo.png si existe. */
+  function emblem() {
+    const box = h('div.emblem', '🏰');
+    const img = new Image();
+    img.onload = () => box.replaceChildren(img);
+    img.src = '/logo.png';
+    img.alt = '';
+    return box;
+  }
 
   // ───────────────────────── Estado ─────────────────────────
-  const state = {
-    me: null,
-    guild: null, // datos de /guilds/:id
-    page: 'overview',
-    draft: null, // copia editable del módulo actual
-    dirty: false,
-  };
+  const state = { me: null, guild: null, page: 'overview', draft: null, dirty: false };
 
   // ───────────────────────── Router ─────────────────────────
   window.addEventListener('hashchange', () => route());
-  window.addEventListener('beforeunload', (e) => {
-    if (state.dirty) { e.preventDefault(); e.returnValue = ''; }
-  });
+  window.addEventListener('beforeunload', (e) => { if (state.dirty) { e.preventDefault(); e.returnValue = ''; } });
 
   function go(hash) {
     if (state.dirty && !confirm('Tienes cambios sin guardar. ¿Salir sin guardar?')) return;
     state.dirty = false;
-    location.hash = hash;
+    if (location.hash === hash) route();
+    else location.hash = hash;
+    window.scrollTo({ top: 0 });
   }
 
   async function route() {
+    closePickers();
     const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
     if (!state.me) {
       try {
@@ -127,7 +152,7 @@
     }
     if (parts[0] === 'g' && parts[1]) {
       if (!state.guild || state.guild.guild.id !== parts[1]) {
-        $app.replaceChildren(h('div.loader', h('div.spinner'), 'Cargando servidor…'));
+        $app.replaceChildren(topbar(), h('div.loader', h('div.spinner'), 'Cargando servidor…'));
         try {
           state.guild = await api('GET', `/guilds/${parts[1]}`);
         } catch (e) {
@@ -146,68 +171,94 @@
 
   // ───────────────────────── Landing ─────────────────────────
   const FEATURES = [
-    ['👋', 'Bienvenidas', 'Mensajes e imágenes de entrada y salida'],
-    ['🛡️', 'Verificación', 'Captcha con imagen y antibots'],
-    ['⚖️', 'Sanciones', 'Normales, administrativas, bans y blacklist'],
-    ['🎫', 'Tickets', 'Categorías, prioridad y reclamos (Fundación privada)'],
-    ['🪪', 'DNI y carnets', 'Documentos con el diseño de la PDA'],
-    ['💰', 'Economía', 'Trabajos, sueldos, tienda y banco'],
-    ['🖥️', 'Servidor', 'Votación de apertura, abierto y cerrado'],
-    ['👥', 'Staff', 'Equipos, ascensos, valoraciones e inactividad'],
+    ['👋', 'Comunidad', 'Bienvenidas', 'Mensajes e imágenes de entrada y salida.'],
+    ['🛡️', 'Comunidad', 'Verificación', 'Captcha con imagen y filtro de cuentas nuevas.'],
+    ['⚖️', 'Moderación', 'Sanciones', 'Normales, administrativas, bans y blacklist.'],
+    ['🎫', 'Soporte', 'Tickets', 'Categorías, prioridad y reclamos. Fundación privada.'],
+    ['🪪', 'Roleplay', 'DNI y carnets', 'Con el diseño de la PDA y vuestro logo.'],
+    ['💰', 'Roleplay', 'Economía', 'Trabajos, sueldos, banco, tienda e inventario.'],
+    ['🖥️', 'Eventos', 'Servidor', 'Votación de apertura, abierto, cerrado y reinicio.'],
+    ['👥', 'Staff', 'Staff', 'Equipos, ascensos, valoraciones e inactividad.'],
   ];
-
-  function logo(cls = '.logo') {
-    const box = h(`div${cls}`, '🏰');
-    const img = new Image();
-    img.onload = () => box.replaceChildren(img);
-    img.src = '/logo.png';
-    img.alt = '';
-    return box;
-  }
 
   function renderLanding() {
     const err = new URLSearchParams(location.search).get('error');
-    const errors = { state: 'La sesión de inicio caducó. Vuelve a intentarlo.', oauth: 'Discord no ha aceptado el inicio de sesión. Revisa CLIENT_SECRET y la URL de redirección.', session: 'No se pudo crear la sesión.' };
-    $app.replaceChildren(h('div.landing', h('div.hero',
-      logo(),
-      h('h1', 'Panel de ', h('span', 'Castelldefels RP')),
-      h('p.sub', 'Configura todo el bot desde aquí: bienvenidas, verificación, sanciones, tickets, documentos, economía, eventos y mucho más.'),
-      err ? h('div.alert', errors[err] || 'Ha ocurrido un error al iniciar sesión.') : null,
-      h('div.cta',
-        h('a.btn.discord.big', { href: '/login' }, '🔐 Iniciar sesión con Discord'),
-        h('a.btn.big', { href: '/invite' }, '➕ Añadir el bot a Discord')),
-      h('div.features', FEATURES.map(([e, t, d]) => h('div.feature', h('b', `${e} ${t}`), h('span', d)))),
-    )));
+    const errors = {
+      state: 'La sesión de inicio caducó. Vuelve a intentarlo.',
+      oauth: 'Discord no ha aceptado el inicio de sesión. Revisa CLIENT_SECRET y la URL de redirección.',
+      session: 'No se pudo crear la sesión.',
+      config: 'Falta configurar el panel (CLIENT_SECRET). Mira la guía.',
+    };
+    const demoEmbed = h('div.dc', h('div.dc-msg',
+      h('div.emblem', { style: 'width:40px;height:40px;border-radius:50%' }, '🏰'),
+      h('div', { style: 'flex:1;min-width:0' },
+        h('div', h('span.dc-name', 'Castelldefels RP'), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 21:00')),
+        h('div.dc-embed', { style: 'border-left-color:#22C55E' },
+          h('div.t', '🟢 ¡Servidor abierto!'),
+          h('div.d', { html: 'El servidor ya está <b>abierto</b>. ¡Os esperamos en la ciudad! 🌴\n\n<b>Conexión:</b> <code>connect cfx.re/join/…</code>' }),
+          h('div.card-ph', { html: '🏖️ Castelldefels RP<small>Imagen del anuncio</small>' }),
+          h('div.f', 'Castelldefels RP · Estado del servidor')),
+        h('div.dc-buttons', h('span.dc-button.grey', '🔗 Conectarse')))));
+    $app.replaceChildren(h('div.landing',
+      h('div.glow.a'), h('div.glow.b'), h('div.grid-bg'),
+      h('nav.l-nav', h('div.brand', emblem(), h('div', h('span.name-full', 'Castelldefels RP'), h('small', 'Panel del bot'))), h('div.spacer'), h('a.btn.small', { href: '/login' }, 'Entrar')),
+      h('section.hero',
+        h('div',
+          h('div.pill', h('b', 'NUEVO'), 'Todo el bot configurable desde la web'),
+          h('h1', 'El bot de ', h('span.grad-text', 'Castelldefels RP')),
+          h('p.sub', 'Bienvenidas, verificación, sanciones, tickets, DNI y carnets, economía, eventos y apertura del servidor. Todo en un mismo sitio, sin tocar código.'),
+          err ? h('div.alert', '⚠️ ', errors[err] || 'Ha ocurrido un error al iniciar sesión.') : null,
+          h('div.cta',
+            h('a.btn.discord.big', { href: '/login' }, 'Iniciar sesión con Discord'),
+            h('a.btn.big', { href: '/invite' }, '➕ Añadir a Discord')),
+          h('div.trust', h('span', 'Gratis'), h('span', 'Inicio de sesión seguro con Discord'), h('span', 'Vista previa en directo'))),
+        h('div.mock', h('div.mock-inner', h('div.mock-bar', h('i'), h('i'), h('i')), demoEmbed))),
+      h('section.section',
+        h('h2', 'Todo lo que necesita vuestro servidor'),
+        h('p', 'Cada módulo se activa, se configura y se publica desde el panel.'),
+        h('div.features', FEATURES.map(([e, g, t, d]) => h('div.feature', tile(e, g, 'lg'), h('b', t), h('span', d))))),
+      h('section.section',
+        h('h2', 'Cómo empezar'),
+        h('p', 'Tres pasos y el bot queda funcionando en vuestro servidor.'),
+        h('div.steps',
+          h('div.step', h('b', 'Añade el bot'), h('span', 'Pulsa «Añadir a Discord», elige vuestro servidor y autoriza. Los permisos ya vienen marcados.')),
+          h('div.step', h('b', 'Inicia sesión'), h('span', 'Entra con tu cuenta de Discord. Solo verás los servidores que puedes administrar.')),
+          h('div.step', h('b', 'Configura y publica'), h('span', 'Elige canales y roles, mira la vista previa y publica los paneles con un botón.')))),
+      h('footer.l-foot', 'Castelldefels RP · Panel de configuración del bot')));
   }
 
   function renderError(msg) {
-    $app.replaceChildren(h('div.landing', h('div.hero', h('div.alert', msg), h('a.btn', { href: '/' }, 'Reintentar'))));
+    $app.replaceChildren(h('div.landing', h('div.glow.a'), h('div.container', { style: 'position:relative;z-index:2;max-width:520px;padding-top:120px;text-align:center' },
+      h('div.alert', '⚠️ ', msg), h('a.btn', { href: '/' }, 'Reintentar'))));
   }
 
   function topbar(extra) {
-    const u = state.me.user;
+    const u = state.me?.user;
     return h('div.topbar',
       extra,
-      h('div.brand', { onclick: () => go('#/') }, logo('.brand-logo'), 'Castelldefels RP'),
+      h('div.brand', { onclick: () => go('#/') }, emblem(), h('div', h('span.name-full', 'Castelldefels RP'), h('small', 'Panel del bot'))),
       h('div.spacer'),
-      h('div.user', h('img.avatar', { src: userAvatar(u), alt: '' }), h('span.uname', u.globalName || u.username), h('a.btn.small.ghost', { href: '/logout' }, 'Salir')));
+      u ? h('div.user-chip', imgOr(userAvatar(u), (u.globalName || u.username)[0]), h('span.uname', u.globalName || u.username), h('a.btn.small.ghost', { href: '/logout', title: 'Cerrar sesión' }, 'Salir')) : null);
   }
 
   // ───────────────────────── Servidores ─────────────────────────
   function renderServers() {
     const { guilds } = state.me;
-    const cards = guilds.map((g) => h('div.guild-card',
-      guildIcon(g),
-      h('div.name', g.name),
-      h('div.meta', g.botIn ? `${fmtNum(g.members)} miembros` : 'El bot no está en este servidor'),
-      g.botIn
-        ? h('button.btn.primary.small', { onclick: () => go(`#/g/${g.id}`) }, '⚙️ Configurar')
-        : h('a.btn.small', { href: `/invite?guild=${g.id}` }, '➕ Invitar bot')));
+    const cards = guilds.map((g) => h(`div.guild-card${g.botIn ? '' : '.off'}`,
+      h('div.banner', g.icon ? h('img', { src: `https://cdn.discordapp.com/icons/${g.id}/${g.icon}.png?size=128`, alt: '' }) : null),
+      h('div.body',
+        guildIcon(g),
+        h('div.name', g.name),
+        h('div.meta', g.botIn ? `🟢 Bot activo · ${fmtNum(g.members)} miembros` : '⚪ El bot no está en este servidor'),
+        g.botIn
+          ? h('button.btn.primary', { onclick: () => go(`#/g/${g.id}`) }, 'Abrir panel →')
+          : h('a.btn', { href: `/invite?guild=${g.id}` }, '➕ Invitar el bot'))));
     $app.replaceChildren(topbar(), h('div.container',
-      h('h1.page-title', 'Elige un servidor'),
-      h('p.page-sub', 'Aparecen los servidores donde tienes permiso de Administrar servidor (o un rol de panel configurado).'),
-      guilds.length ? h('div.guilds', cards) : h('div.card.empty-state', h('div.big', '🤷'), h('p', 'No tienes servidores que puedas gestionar.'), h('a.btn.primary', { href: '/invite' }, 'Añadir el bot a un servidor')),
-    ));
+      h('h1.page-title', 'Tus servidores'),
+      h('p.page-sub', 'Servidores donde puedes administrar el bot. Si no ves el vuestro, añade el bot o pide un rol con acceso al panel.'),
+      guilds.length
+        ? h('div.guilds', cards)
+        : h('div.card.empty-state', h('div.big', '🏝️'), h('p', 'No tienes servidores que puedas gestionar todavía.'), h('a.btn.primary', { href: '/invite' }, 'Añadir el bot a un servidor'))));
   }
 
   // ───────────────────────── Panel del servidor ─────────────────────────
@@ -234,79 +285,156 @@
       if (!grp) groups.push(grp = { name: m.group, items: [] });
       grp.items.push(m);
     }
-    const link = (key, icon, name, enabled) => h(`a.side-link${state.page === key ? '.active' : ''}`, {
-      onclick: () => { sidebar.classList.remove('open'); go(`#/g/${G.guild.id}/${key}`); },
-    }, h('span.ico', icon), name, enabled === undefined ? null : h(`span.dot${enabled ? '.on' : ''}`, { title: enabled ? 'Activado' : 'Desactivado' }));
+    const overlay = h('div.overlay');
+    const sidebar = h('aside.sidebar');
+    const closeSide = () => { sidebar.classList.remove('open'); overlay.classList.remove('show'); };
+    overlay.addEventListener('click', closeSide);
+    const link = (key, icon, name, group, enabled) => h(`a.side-link${state.page === key ? '.active' : ''}`, {
+      'data-search': `${name} ${group}`.toLowerCase(),
+      onclick: () => { closeSide(); go(`#/g/${G.guild.id}/${key}`); },
+    }, tile(icon, group, 'sm'), h('span', name), enabled === undefined ? null : h(`span.dot${enabled ? '.on' : ''}`, { title: enabled ? 'Activado' : 'Desactivado' }));
 
-    const sidebar = h('aside.sidebar',
-      h('div.side-guild', guildIcon({ id: G.guild.id, name: G.guild.name, icon: G.guild.icon }), h('div', h('b', G.guild.name), h('small', `${fmtNum(G.guild.members)} miembros`))),
-      link('overview', '🏠', 'Resumen'),
-      groups.map((grp) => [h('div.side-group', grp.name), grp.items.map((m) => link(m.key, m.icon, m.name, 'enabled' in G.config[m.key] ? G.config[m.key].enabled : undefined))]),
-      h('div.side-group', 'Registros y datos'),
-      DATA_PAGES.map((p) => link(p.key, p.icon, p.name)),
-      h('div.side-group', 'Otros'),
-      h('a.side-link', { onclick: () => go('#/') }, h('span.ico', '🔁'), 'Cambiar de servidor'));
+    const search = h('input', { type: 'search', placeholder: 'Buscar módulo…' });
+    search.addEventListener('input', () => {
+      const q = search.value.trim().toLowerCase();
+      for (const el of sidebar.querySelectorAll('.side-link[data-search]')) el.classList.toggle('hidden', !!q && !el.dataset.search.includes(q));
+      for (const el of sidebar.querySelectorAll('.side-group')) {
+        let n = el.nextElementSibling;
+        let any = false;
+        while (n && !n.classList.contains('side-group')) { if (n.classList.contains('side-link') && !n.classList.contains('hidden')) any = true; n = n.nextElementSibling; }
+        el.classList.toggle('hidden', !any);
+      }
+    });
+    append(sidebar, [
+      h('div.side-guild', { onclick: () => go('#/'), title: 'Cambiar de servidor' }, guildIcon({ id: G.guild.id, name: G.guild.name, icon: G.guild.icon }), h('div', h('b', G.guild.name), h('small', `${fmtNum(G.guild.members)} miembros`)), h('span.chev', '⇅')),
+      h('div.side-search', search),
+      h('div.side-group', 'Panel'),
+      link('overview', '🏠', 'Resumen', 'Configuración'),
+      link('cmdlist', '⌘', 'Lista de comandos', 'Configuración'),
+      groups.map((grp) => [h('div.side-group', grp.name), grp.items.map((m) => link(m.key, m.icon, m.name, m.group, 'enabled' in G.config[m.key] ? G.config[m.key].enabled : undefined))]),
+      h('div.side-group', 'Registros'),
+      DATA_PAGES.map((p) => link(p.key, p.icon, p.name, 'Datos')),
+    ]);
 
     const main = h('main.main');
     $app.replaceChildren(
-      topbar(h('button.btn.small.menu-toggle', { onclick: () => sidebar.classList.toggle('open') }, '☰')),
-      h('div.layout', sidebar, main));
+      topbar(h('button.btn.icon.menu-toggle', { onclick: () => { sidebar.classList.toggle('open'); overlay.classList.toggle('show'); }, 'aria-label': 'Menú' }, '☰')),
+      h('div.layout', sidebar, overlay, main));
 
     removeSavebar();
     if (state.page === 'overview') return renderOverview(main);
+    if (state.page === 'cmdlist') return renderCommands(main);
     if (state.page.startsWith('d-')) return renderData(main, state.page.slice(2));
     const mod = G.schema.find((m) => m.key === state.page);
     if (!mod) return renderOverview(main);
     return renderModule(main, mod);
   }
 
+  const crumbs = (...items) => h('div.crumbs', h('a', { onclick: () => go(`#/g/${state.guild.guild.id}`) }, state.guild.guild.name), items.map((i) => [h('span', '›'), h('span', i)]));
+
   // ───────── Resumen ─────────
   async function renderOverview(main) {
     const G = state.guild;
+    const cfg = G.config;
     const warnings = [];
     if (!G.bot.permissions.admin) {
       if (!G.bot.permissions.manageRoles) warnings.push('El bot no tiene el permiso «Gestionar roles»: no podrá dar roles (verificación, sanciones, ascensos…).');
       if (!G.bot.permissions.manageChannels) warnings.push('El bot no tiene el permiso «Gestionar canales»: no podrá crear tickets.');
     }
+    const statsBox = h('div.stats', Array.from({ length: 6 }, () => h('div.skeleton')));
+    const goMod = (k) => go(`#/g/${G.guild.id}/${k}`);
+    const checks = [
+      ['general', 'Roles de Fundación, administración y staff', cfg.general.fundacionRoles.length + cfg.general.staffRoles.length > 0],
+      ['general', 'Canal de registros', !!cfg.general.logChannel],
+      ['verification', 'Verificación configurada', !!(cfg.verification.channel && cfg.verification.verifiedRole)],
+      ['rules', 'Canal de normativa', !!cfg.rules.channel],
+      ['welcome', 'Canal de bienvenidas', !!cfg.welcome.channel],
+      ['tickets', 'Canal del panel de tickets', !!cfg.tickets.panelChannel],
+      ['server', 'Canal de estado del servidor', !!cfg.server.channel],
+      ['sanctions', 'Canal de registros de sanciones', !!cfg.sanctions.logChannel],
+    ];
+    const done = checks.filter((c) => c[2]).length;
+    const quick = [];
+    for (const m of G.schema) for (const a of m.actions || []) quick.push({ m, a });
+
     append(main, [
-      h('div.mod-head', h('div.big-ico', '🏠'), h('div', h('h2', `Hola, ${state.me.user.globalName || state.me.user.username} 👋`), h('p', `Estás gestionando ${G.guild.name}. El rol más alto del bot es «${G.bot.highestRole}»: los roles que tenga que dar deben estar por debajo.`))),
-      warnings.map((w) => h('div.alert.warn', `⚠️ ${w}`)),
+      h('div.welcome-banner',
+        guildIcon({ id: G.guild.id, name: G.guild.name, icon: G.guild.icon }),
+        h('div.grow', h('h2', `Hola, ${state.me.user.globalName || state.me.user.username} 👋`), h('p', `Estás gestionando ${G.guild.name}. Rol más alto del bot: «${G.bot.highestRole}».`)),
+        h('a.btn', { href: `/invite?guild=${G.guild.id}` }, '🔄 Reautorizar bot')),
+      warnings.map((w) => h('div.alert.warn', '⚠️ ', w)),
+      statsBox,
+      h('div.two',
+        h('div.card',
+          h('div.card-head', tile('🚀', 'Configuración'), h('div.grow', h('h3', 'Puesta en marcha'), h('p', `${done} de ${checks.length} pasos completados`))),
+          h('ul.checklist', checks.map(([k, label, ok]) => h(`li${ok ? '.done' : ''}`, { onclick: () => goMod(k) }, h('span.ck', ok ? '✓' : ''), h('span', label))))),
+        h('div.card',
+          h('div.card-head', tile('⚡', 'Eventos'), h('div.grow', h('h3', 'Acciones rápidas'), h('p', 'Publica paneles y anuncios al momento'))),
+          h('div.quick', quick.map(({ m, a }) => h('button.btn', {
+            onclick: (e) => busy(e.currentTarget, async () => {
+              try {
+                const r = await api('POST', `/guilds/${G.guild.id}/actions/${a.id}`, {});
+                toast(r.message || 'Hecho');
+              } catch (err) { toast(err.message, 'error'); }
+            }),
+          }, `${m.icon} ${a.label}`))))),
+      h('div.card', { style: 'margin-top:16px' },
+        h('div.card-head', tile('🧩', 'Configuración'), h('div.grow', h('h3', 'Módulos'), h('p', 'Activa o desactiva cada sistema con un toque'))),
+        h('div.mods', G.schema.filter((m) => 'enabled' in cfg[m.key]).map((m) => {
+          const sw = h('input', { type: 'checkbox', checked: cfg[m.key].enabled });
+          sw.addEventListener('change', async () => {
+            try {
+              const r = await api('PUT', `/guilds/${G.guild.id}/config/${m.key}`, { ...cfg[m.key], enabled: sw.checked });
+              cfg[m.key] = r.config;
+              toast(`${m.name}: ${sw.checked ? 'activado' : 'desactivado'}`);
+              document.querySelectorAll('.side-link').forEach((el) => { if (el.dataset.search?.startsWith(m.name.toLowerCase())) el.querySelector('.dot')?.classList.toggle('on', sw.checked); });
+            } catch (err) { sw.checked = !sw.checked; toast(err.message, 'error'); }
+          });
+          return h('div.mod-card', { onclick: (e) => { if (!e.target.closest('.switch')) goMod(m.key); } }, tile(m.icon, m.group), h('div.grow', h('b', m.name), h('small', m.group)), h('label.switch', sw, h('span')));
+        }))),
     ]);
-    const statsBox = h('div.stats', h('div.loader', h('div.spinner')));
-    main.append(statsBox);
     try {
       const s = await api('GET', `/guilds/${G.guild.id}/data/stats`);
-      const stat = (e, n, l) => h('div.stat', h('span.e', e), h('div.n', n), h('div.l', l));
+      const stat = (e, g, n, l, sub) => h('div.stat', tile(e, g), h('div.l', l), h('div.n', n), sub ? h('div.s', sub) : null);
       statsBox.replaceChildren(
-        stat('👥', fmtNum(s.members), 'Miembros'),
-        stat('🎫', fmtNum(s.ticketsOpen), `Tickets abiertos (${fmtNum(s.ticketsTotal)} en total)`),
-        stat('⚖️', fmtNum(s.sanctionsActive), `Sanciones activas (${fmtNum(s.sanctionsTotal)} en total)`),
-        stat('🚫', fmtNum(s.blacklist), 'En blacklist'),
-        stat('🪪', fmtNum(s.dni), 'DNI expedidos'),
-        stat('⭐', fmtNum(s.ratings), 'Valoraciones de staff'),
-        stat('💎', fmtNum(s.donors), 'Donadores activos'),
-        stat('🎨', fmtNum(s.pendingRequests), 'Solicitudes pendientes'),
-        stat('💰', `${fmtNum(s.money)} ${s.currency}`, 'Dinero en circulación'));
+        stat('👥', 'Comunidad', fmtNum(s.members), 'Miembros'),
+        stat('🎫', 'Soporte', fmtNum(s.ticketsOpen), 'Tickets abiertos', `${fmtNum(s.ticketsTotal)} en total`),
+        stat('⚖️', 'Moderación', fmtNum(s.sanctionsActive), 'Sanciones activas', `${fmtNum(s.sanctionsTotal)} en total`),
+        stat('🚫', 'Moderación', fmtNum(s.blacklist), 'En blacklist'),
+        stat('🪪', 'Roleplay', fmtNum(s.dni), 'DNI expedidos'),
+        stat('⭐', 'Staff', fmtNum(s.ratings), 'Valoraciones de staff'),
+        stat('💎', 'Soporte', fmtNum(s.donors), 'Donadores activos'),
+        stat('💰', 'Roleplay', `${fmtNum(s.money)} ${s.currency}`, 'Dinero en circulación'));
     } catch (e) {
       statsBox.replaceChildren(h('div.alert', e.message));
     }
-    const enabled = G.schema.filter((m) => G.config[m.key].enabled !== undefined);
-    main.append(h('div.card',
-      h('h3', '🧩 Módulos'),
-      h('div.stats', enabled.map((m) => h('a.stat', { style: 'cursor:pointer', onclick: () => go(`#/g/${G.guild.id}/${m.key}`) },
-        h('span.e', m.icon), h('div.l', m.group), h('b', m.name), h('div', G.config[m.key].enabled ? h('span.badge.ok', 'Activado') : h('span.badge', 'Desactivado')))))),
-    h('div.card',
-      h('h3', '🚀 Primeros pasos'),
-      h('ol',
-        h('li', 'En ', h('b', 'General'), ' configura los roles de Fundación, administración y staff, y el canal de registros.'),
-        h('li', 'Configura ', h('b', 'Verificación'), ' y ', h('b', 'Normativa'), ' y publica sus paneles con el botón de arriba a la derecha.'),
-        h('li', 'Crea las categorías de ', h('b', 'Tickets'), ' (en Discord) y asígnalas, luego publica el panel.'),
-        h('li', 'Revisa ', h('b', 'Sanciones'), ', ', h('b', 'Economía'), ' y ', h('b', 'Documentación'), ' para ajustar los tipos, sueldos y carnets.'),
-        h('li', 'Pon el rol del bot arriba del todo en Ajustes del servidor → Roles.'))));
     return null;
   }
 
+  // ───────── Comandos ─────────
+  function renderCommands(main) {
+    const G = state.guild;
+    const list = G.commandList || G.commands.map((name) => ({ name, description: '', subcommands: [] }));
+    const search = h('input.input', { type: 'search', placeholder: 'Buscar comando…' });
+    const grid = h('div.cmd-grid');
+    const draw = () => {
+      const q = search.value.trim().toLowerCase();
+      grid.replaceChildren(...list.filter((c) => !q || c.name.includes(q) || (c.description || '').toLowerCase().includes(q))
+        .map((c) => h('div.cmd', h('b', `/${c.name}`), c.description ? h('p', c.description) : null, c.subcommands?.length ? h('div.subs', c.subcommands.map((s) => h('span', s))) : null)));
+    };
+    search.addEventListener('input', draw);
+    draw();
+    append(main, [
+      crumbs('Comandos'),
+      h('div.mod-hero', tile('⌘', 'Configuración', 'lg'), h('div.grow', h('h2', 'Comandos del bot'), h('p', `${list.length} comandos con barra (/) disponibles en Discord.`))),
+      h('div.toolbar', h('div.search', search)),
+      grid,
+    ]);
+  }
+
   // ───────── Módulo (formulario + vista previa) ─────────
+  const MESSAGE_TYPES = new Set(['string', 'text', 'color', 'url', 'emoji']);
+
   function renderModule(main, mod) {
     const G = state.guild;
     state.draft = clone(G.config[mod.key]);
@@ -318,50 +446,66 @@
       if (preview) renderPreview(preview, mod, state.draft);
     };
 
-    const actions = (mod.actions || []).map((a) => h('button.btn.small', {
-      onclick: async (e) => {
-        if (state.dirty) {
-          toast('Guarda los cambios antes de publicar.', 'error');
-          return;
-        }
-        const b = e.currentTarget;
-        b.disabled = true;
-        try {
-          const r = await api('POST', `/guilds/${G.guild.id}/actions/${a.id}`, {});
-          toast(`✅ ${r.message || 'Hecho'}`);
-        } catch (err) {
-          toast(err.message, 'error');
-        } finally {
-          b.disabled = false;
-        }
-      },
-    }, a.label));
-
-    const form = h('div.card');
-    for (const f of mod.fields) {
-      if (f.section) form.append(h('div.fieldset-title', f.section));
-      form.append(renderField(f, state.draft, update, mod));
+    // Interruptor principal en la cabecera
+    let enable = null;
+    if ('enabled' in state.draft) {
+      const sw = h('input', { type: 'checkbox', checked: state.draft.enabled });
+      const txt = h('span', state.draft.enabled ? 'Activado' : 'Desactivado');
+      sw.addEventListener('change', () => { state.draft.enabled = sw.checked; txt.textContent = sw.checked ? 'Activado' : 'Desactivado'; update(); });
+      enable = h('label.enable', txt, h('span.switch', sw, h('span')));
     }
 
-    main.append(h('div.mod-head',
-      h('div.big-ico', mod.icon),
-      h('div', h('h2', mod.name), h('p', mod.description || '')),
-      actions.length ? h('div.actions', actions) : null));
+    const actions = (mod.actions || []).map((a) => h('button.btn.small', {
+      onclick: (e) => {
+        if (state.dirty) { toast('Guarda los cambios antes de publicar.', 'error'); return; }
+        busy(e.currentTarget, async () => {
+          try {
+            const r = await api('POST', `/guilds/${G.guild.id}/actions/${a.id}`, {});
+            toast(r.message || 'Hecho');
+          } catch (err) { toast(err.message, 'error'); }
+        });
+      },
+    }, `▶ ${a.label}`));
 
+    // Agrupar campos en tarjetas
+    const fields = mod.fields.filter((f) => f.key !== 'enabled');
+    const basic = fields.filter((f) => !MESSAGE_TYPES.has(f.type) && f.type !== 'list');
+    const message = fields.filter((f) => MESSAGE_TYPES.has(f.type));
+    const lists = fields.filter((f) => f.type === 'list');
+    const card = (icon, title, subtitle, fs, grid = true) => {
+      const box = h(grid ? 'div.fields' : 'div');
+      for (const f of fs) box.append(renderField(f, state.draft, update, mod));
+      return h('div.card', h('div.card-head', tile(icon, mod.group, 'sm'), h('div.grow', h('h3', title), subtitle ? h('p', subtitle) : null)), box);
+    };
+    const cards = [];
+    if (basic.length) cards.push(card('⚙️', 'Ajustes', 'Canales, roles y comportamiento', basic));
+    if (message.length) cards.push(card('✏️', 'Mensaje y diseño', mod.variables?.length ? 'Pulsa una variable para insertarla' : 'Textos, colores e imágenes', message));
+    for (const f of lists) cards.push(card('📚', f.label, f.help || null, [f], false));
+
+    append(main, [
+      crumbs(mod.group, mod.name),
+      h('div.mod-hero', tile(mod.icon, mod.group, 'lg'), h('div.grow', h('h2', mod.name), h('p', mod.description || '')), enable),
+      actions.length ? h('div.actions-bar', actions) : null,
+    ]);
     if (mod.preview) {
       preview = h('div.dc');
       renderPreview(preview, mod, state.draft);
-      main.append(h('div.grid2', form, h('div.sticky', h('div.card', h('h3', '👁️ Vista previa'), preview, h('p.preview-note', 'Aproximación de cómo se verá en Discord. Las variables se sustituyen por datos de ejemplo.')))));
+      main.append(h('div.grid2', h('div', cards), h('div.sticky', h('div.card',
+        h('div.card-head', tile('👁️', mod.group, 'sm'), h('div.grow', h('h3', 'Vista previa'), h('p', 'Así se verá en Discord'))),
+        preview, h('p.preview-note', 'Las variables se sustituyen por datos de ejemplo.')))));
     } else {
-      main.append(form);
+      append(main, [cards]);
     }
   }
 
   // ───────── Campos ─────────
+  const PRESETS = ['#FF7A1A', '#FFB020', '#22C55E', '#38BDF8', '#5865F2', '#A855F7', '#EC4899', '#F43F5E', '#FFFFFF', '#111827'];
+
   function renderField(f, obj, onChange, mod) {
     const set = (v) => { obj[f.key] = v; onChange(); };
     const val = obj[f.key];
-    const wrap = h('div.field');
+    const wide = ['text', 'list', 'roles', 'channels', 'tags'].includes(f.type) || (f.type === 'string' && (f.max || 0) > 120) || f.type === 'url';
+    const wrap = h(`div.field${wide ? '.wide' : ''}`);
     const add = (...xs) => append(wrap, xs);
     const label = h('label', f.label);
     const help = f.help ? h('div.help', f.help) : null;
@@ -369,14 +513,15 @@
     switch (f.type) {
       case 'boolean': {
         const input = h('input', { type: 'checkbox', checked: !!val, onchange: (e) => set(e.target.checked) });
-        add(h('div.toggle-field', h('div', h('div.lbl', f.label), help), h('label.switch', input, h('span'))));
+        add(h('label.toggle-field', h('div', h('div.lbl', f.label), help), h('span.switch', input, h('span'))));
         return wrap;
       }
       case 'text': {
-        const ta = h('textarea.input', { maxlength: f.max || 4000, class: (f.max || 0) > 3000 ? 'long' : '' });
+        const max = f.max || 4000;
+        const ta = h('textarea.input', { maxlength: max, class: max > 3000 ? 'long' : '' });
         ta.value = val || '';
         const counter = h('div.counter');
-        const upd = () => { counter.textContent = `${ta.value.length} / ${f.max || 4000}`; };
+        const upd = () => { counter.textContent = `${ta.value.length} / ${max}`; };
         ta.addEventListener('input', () => { upd(); set(ta.value); });
         upd();
         add(label, ta, counter, help, varChips(mod, ta));
@@ -388,25 +533,29 @@
         const input = h('input.input', { type: 'text', maxlength: f.max || (f.type === 'emoji' ? 80 : 256), value: val ?? '', placeholder: f.type === 'emoji' ? '😀 o <:nombre:id>' : '' });
         input.addEventListener('input', () => set(f.type === 'slug' ? input.value.toLowerCase().replace(/[^a-z0-9_-]/g, '-') : input.value));
         if (f.type === 'slug') input.addEventListener('blur', () => { input.value = obj[f.key]; });
-        add(label, input, help, f.type === 'string' ? varChips(mod, input) : null);
+        add(label, input, help, f.type === 'string' && /\{|title|t[ií]tulo|mensaje|message/i.test(`${f.key} ${f.label}`) ? varChips(mod, input) : null);
         return wrap;
       }
       case 'number': {
-        const input = h('input.input', { type: 'number', value: val ?? 0, min: f.min, max: f.max, step: 'any' });
-        input.addEventListener('input', () => { if (input.value !== '') set(Number(input.value)); });
+        const input = h('input.input', { type: 'number', value: val ?? 0, min: f.min, max: f.max, step: 'any', inputmode: 'decimal' });
+        input.addEventListener('input', () => { if (input.value !== '' && !Number.isNaN(Number(input.value))) set(Number(input.value)); });
         add(label, input, help);
         return wrap;
       }
       case 'color': {
-        const text = h('input.input', { type: 'text', value: val || '#000000', maxlength: 7 });
-        const picker = h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(val) ? val : '#000000' });
-        picker.addEventListener('input', () => { text.value = picker.value.toUpperCase(); set(text.value); });
-        text.addEventListener('input', () => { if (/^#[0-9a-f]{6}$/i.test(text.value)) { picker.value = text.value; set(text.value.toUpperCase()); } });
-        add(label, h('div.color-wrap', picker, text), help);
+        const ok = (v) => /^#[0-9a-f]{6}$/i.test(v);
+        const text = h('input.input.mono', { type: 'text', value: val || '#000000', maxlength: 7 });
+        const swatch = h('label.color-swatch', { style: `background:${ok(val) ? val : '#000'}` });
+        const native = h('input', { type: 'color', value: ok(val) ? val : '#000000' });
+        swatch.append(native);
+        const apply = (v) => { text.value = v.toUpperCase(); native.value = v; swatch.style.background = v; set(v.toUpperCase()); };
+        native.addEventListener('input', () => apply(native.value));
+        text.addEventListener('input', () => { if (ok(text.value)) apply(text.value); });
+        add(label, h('div.color-wrap', swatch, text), h('div.presets', PRESETS.map((c) => h('button', { type: 'button', title: c, style: `background:${c}`, onclick: () => apply(c) }))), help);
         return wrap;
       }
       case 'url': {
-        const input = h('input.input', { type: 'url', value: val || '', placeholder: 'https://…' });
+        const input = h('input.input', { type: 'url', value: val || '', placeholder: 'https://…', inputmode: 'url' });
         const img = h('img.img-preview.hidden', { alt: '' });
         const showImg = () => {
           const v = input.value.trim();
@@ -418,26 +567,16 @@
         add(label, input, help, img);
         return wrap;
       }
-      case 'select': {
-        const sel = h('select.input', f.options.map((o) => h('option', { value: o.value }, o.label)));
-        sel.value = val;
-        sel.addEventListener('change', () => set(sel.value));
-        add(label, sel, help);
+      case 'select':
+        add(label, picker({ options: f.options.map((o) => ({ value: o.value, label: o.label })), value: val, search: f.options.length > 7, onPick: (v) => set(v) }), help);
         return wrap;
-      }
       case 'channel':
-      case 'category': {
-        const sel = channelSelect(f.type === 'category' ? 'category' : 'text', val);
-        sel.addEventListener('change', () => set(sel.value || null));
-        add(label, sel, help);
+      case 'category':
+        add(label, picker({ options: channelOptions(f.type === 'category' ? 'category' : 'text'), value: val, placeholder: 'Ninguno', clearable: true, search: true, onPick: (v) => set(v || null) }), help);
         return wrap;
-      }
-      case 'role': {
-        const sel = roleSelect(val, '— Ninguno —');
-        sel.addEventListener('change', () => set(sel.value || null));
-        add(label, sel, help);
+      case 'role':
+        add(label, picker({ options: roleOptions(), value: val, placeholder: 'Ninguno', clearable: true, search: true, onPick: (v) => set(v || null) }), help);
         return wrap;
-      }
       case 'roles':
       case 'channels':
         add(label, multiPicker(f.type, obj, f.key, onChange), help);
@@ -446,7 +585,7 @@
         add(label, tagsEditor(f, obj, onChange), help);
         return wrap;
       case 'list':
-        add(h('div.lbl', f.label), help, listEditor(f, obj, onChange, mod));
+        add(listEditor(f, obj, onChange, mod));
         return wrap;
       default:
         add(label, h('div.muted', `Tipo no soportado: ${f.type}`));
@@ -457,7 +596,7 @@
   function varChips(mod, input) {
     if (!mod?.variables?.length) return null;
     return h('div.vars', mod.variables.map((v) => h('span.var', {
-      title: 'Clic para insertar',
+      title: 'Insertar',
       onclick: () => {
         const s = input.selectionStart ?? input.value.length;
         input.value = input.value.slice(0, s) + v + input.value.slice(input.selectionEnd ?? s);
@@ -468,29 +607,97 @@
     }, v)));
   }
 
-  function channelSelect(kind, value, placeholder = '— Ninguno —') {
+  // Opciones de canales y roles para los selectores
+  function channelOptions(kind) {
     const G = state.guild;
-    const sel = h('select.input', h('option', { value: '' }, placeholder));
+    const out = [];
     if (kind === 'category') {
-      for (const c of G.channels.filter((x) => x.type === 'category')) sel.append(h('option', { value: c.id }, `📁 ${c.name}`));
-    } else {
-      let group = sel;
-      for (const c of G.channels) {
-        if (c.type === 'category') { group = h('optgroup', { label: c.name.toUpperCase() }); sel.append(group); } else group.append(h('option', { value: c.id }, `# ${c.name}`));
-      }
+      for (const c of G.channels.filter((x) => x.type === 'category')) out.push({ value: c.id, label: c.name, icon: h('span.hash', '▤') });
+      return out;
     }
-    if (value && !G.channels.some((c) => c.id === value)) sel.append(h('option', { value }, '⚠️ Canal eliminado o sin acceso'));
-    sel.value = value || '';
-    return sel;
+    let group = null;
+    for (const c of G.channels) {
+      if (c.type === 'category') group = c.name;
+      else out.push({ value: c.id, label: c.name, group, icon: h('span.hash', '#') });
+    }
+    return out;
+  }
+  function roleOptions() {
+    return state.guild.roles.filter((r) => !r.managed).map((r) => ({
+      value: r.id,
+      label: r.name,
+      icon: h('span.role-dot', { style: `background:${r.color && r.color !== '#000000' ? r.color : '#99aab5'}` }),
+      note: r.assignable ? null : 'por encima del bot',
+    }));
   }
 
-  function roleSelect(value, placeholder) {
-    const G = state.guild;
-    const sel = h('select.input', h('option', { value: '' }, placeholder),
-      G.roles.filter((r) => !r.managed).map((r) => h('option', { value: r.id }, `${r.name}${r.assignable ? '' : ' (por encima del bot)'}`)));
-    if (value && !G.roles.some((r) => r.id === value)) sel.append(h('option', { value }, '⚠️ Rol eliminado'));
-    sel.value = value || '';
-    return sel;
+  // ───────── Selector con buscador ─────────
+  let openPicker = null;
+  function closePickers() { if (openPicker) openPicker(); }
+  document.addEventListener('click', (e) => { if (openPicker && !e.target.closest('.picker.open')) closePickers(); });
+
+  function picker({ options, value, placeholder = 'Selecciona…', clearable = false, search = false, exclude = [], onPick, resetAfter = false }) {
+    const box = h('div.picker');
+    const btn = h('button.picker-btn', { type: 'button' });
+    let current = value;
+    const drawBtn = () => {
+      const o = options.find((x) => x.value === current);
+      btn.replaceChildren(
+        o ? h('span.val', o.icon ? o.icon.cloneNode(true) : null, o.label) : h('span.ph', current ? '⚠️ Eliminado o sin acceso' : placeholder),
+        h('span.caret', '▼'));
+    };
+    drawBtn();
+    const open = () => {
+      closePickers();
+      box.classList.add('open');
+      const pop = h('div.pop');
+      const q = search ? h('input', { type: 'search', placeholder: 'Buscar…' }) : null;
+      const list = h('div.opts');
+      let hl = 0;
+      let visible = [];
+      const pick = (v) => { if (!resetAfter) current = v; drawBtn(); close(); onPick(v); };
+      const drawList = () => {
+        const term = (q?.value || '').trim().toLowerCase();
+        visible = [];
+        const nodes = [];
+        if (clearable && !term) { visible.push({ value: null, label: placeholder }); }
+        let lastGroup;
+        for (const o of options) {
+          if (exclude.includes(o.value)) continue;
+          if (term && !o.label.toLowerCase().includes(term) && !(o.group || '').toLowerCase().includes(term)) continue;
+          visible.push(o);
+        }
+        visible.forEach((o, i) => {
+          if (o.group !== undefined && o.group !== lastGroup && o.value !== null) { lastGroup = o.group; nodes.push(h('div.grp', o.group || 'Sin categoría')); }
+          nodes.push(h(`div.opt${i === hl ? '.hl' : ''}${o.value === current && o.value !== null ? '.sel' : ''}`, { onclick: () => pick(o.value) },
+            o.value === null ? h('span.muted', `— ${placeholder} —`) : [o.icon ? o.icon.cloneNode(true) : null, h('span', o.label), o.note ? h('small', o.note) : null]));
+        });
+        list.replaceChildren(...(nodes.length ? nodes : [h('div.none', 'Sin resultados')]));
+      };
+      drawList();
+      if (q) {
+        q.addEventListener('input', () => { hl = 0; drawList(); });
+        q.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowDown') { hl = Math.min(hl + 1, visible.length - 1); drawList(); e.preventDefault(); }
+          if (e.key === 'ArrowUp') { hl = Math.max(hl - 1, 0); drawList(); e.preventDefault(); }
+          if (e.key === 'Enter' && visible[hl]) { pick(visible[hl].value); e.preventDefault(); }
+          if (e.key === 'Escape') close();
+        });
+      }
+      append(pop, [q, list]);
+      box.append(pop);
+      const r = pop.getBoundingClientRect();
+      if (r.bottom > window.innerHeight - 10 && box.getBoundingClientRect().top > r.height + 20) pop.classList.add('up');
+      q?.focus({ preventScroll: true });
+      const close = () => { pop.remove(); box.classList.remove('open'); openPicker = null; };
+      openPicker = close;
+    };
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (box.classList.contains('open')) closePickers(); else open();
+    });
+    box.append(btn);
+    return box;
   }
 
   function multiPicker(type, obj, key, onChange) {
@@ -499,21 +706,23 @@
     const draw = () => {
       const list = obj[key] || [];
       const chips = h('div.chips');
-      if (!list.length) chips.append(h('span.empty', 'Ninguno seleccionado'));
       for (const id of list) {
         const item = type === 'roles' ? G.roles.find((r) => r.id === id) : G.channels.find((c) => c.id === id);
-        const name = item ? (type === 'roles' ? item.name : `# ${item.name}`) : '⚠️ eliminado';
         chips.append(h('span.chip',
-          type === 'roles' ? h('span.swatch', { style: `background:${item?.color && item.color !== '#000000' ? item.color : '#99aab5'}` }) : null,
-          name,
+          type === 'roles' ? h('span.role-dot', { style: `background:${item?.color && item.color !== '#000000' ? item.color : '#99aab5'}` }) : h('span.hash', '#'),
+          item ? item.name : '⚠️ eliminado',
           h('button', { type: 'button', title: 'Quitar', onclick: () => { obj[key] = list.filter((x) => x !== id); onChange(); draw(); } }, '✕')));
       }
-      const sel = type === 'roles' ? roleSelect('', '➕ Añadir rol…') : channelSelect('text', '', '➕ Añadir canal…');
-      for (const o of [...sel.querySelectorAll('option')]) if (list.includes(o.value)) o.remove();
-      sel.addEventListener('change', () => {
-        if (sel.value) { obj[key] = [...list, sel.value]; onChange(); draw(); }
+      const add = picker({
+        options: type === 'roles' ? roleOptions() : channelOptions('text'),
+        value: null,
+        placeholder: type === 'roles' ? '➕ Añadir rol…' : '➕ Añadir canal…',
+        search: true,
+        exclude: list,
+        resetAfter: true,
+        onPick: (v) => { if (v) { obj[key] = [...list, v]; onChange(); draw(); } },
       });
-      box.replaceChildren(chips, sel);
+      box.replaceChildren(chips, add);
     };
     draw();
     return box;
@@ -524,22 +733,24 @@
     const draw = () => {
       const list = obj[f.key] || [];
       const chips = h('div.chips');
-      if (!list.length) chips.append(h('span.empty', 'Vacío'));
       list.forEach((t, i) => chips.append(h('span.chip', f.optionsFrom === 'commands' ? `/${t}` : t,
         h('button', { type: 'button', onclick: () => { obj[f.key] = list.filter((_, j) => j !== i); onChange(); draw(); } }, '✕'))));
       let adder;
       if (f.optionsFrom === 'commands') {
-        adder = h('select.input', h('option', { value: '' }, '➕ Añadir comando…'), state.guild.commands.filter((c) => !list.includes(c)).map((c) => h('option', { value: c }, `/${c}`)));
-        adder.addEventListener('change', () => { if (adder.value) { obj[f.key] = [...list, adder.value]; onChange(); draw(); } });
+        adder = picker({
+          options: state.guild.commands.map((c) => ({ value: c, label: `/${c}` })),
+          value: null, placeholder: '➕ Añadir comando…', search: true, exclude: list, resetAfter: true,
+          onPick: (v) => { if (v) { obj[f.key] = [...list, v]; onChange(); draw(); } },
+        });
       } else {
-        const input = h('input.input', { type: 'text', placeholder: 'Escribe y pulsa Enter para añadir', maxlength: 100 });
+        const input = h('input.input', { type: 'text', placeholder: 'Escribe y pulsa Enter', maxlength: 100 });
         const add = () => {
           const v = input.value.trim();
           if (v && !list.includes(v)) { obj[f.key] = [...list, v]; onChange(); draw(); }
           input.value = '';
         };
         input.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(); } });
-        adder = h('div.row', h('div.grow', input), h('button.btn.small', { type: 'button', onclick: add }, 'Añadir'));
+        adder = h('div.row', h('div.grow', input), h('button.btn', { type: 'button', onclick: add }, 'Añadir'));
       }
       box.replaceChildren(chips, adder);
     };
@@ -554,10 +765,11 @@
       const list = obj[f.key] || (obj[f.key] = []);
       box.replaceChildren();
       list.forEach((item, i) => {
-        const title = () => `${item.emoji ? `${item.emoji} ` : ''}${item[f.itemLabel] || item.name || item.key || `Elemento ${i + 1}`}`;
+        const title = () => item[f.itemLabel] || item.name || item.key || `Elemento ${i + 1}`;
         const titleEl = h('b', title());
-        const body = h('div.body');
-        for (const sf of f.itemFields) body.append(renderField(sf, item, () => { titleEl.textContent = title(); onChange(); }, mod));
+        const emojiEl = h('span.emoji-badge', item.emoji || '•');
+        const body = h('div.body.fields');
+        for (const sf of f.itemFields) body.append(renderField(sf, item, () => { titleEl.textContent = title(); emojiEl.textContent = item.emoji || '•'; onChange(); }, mod));
         const move = (d) => {
           const j = i + d;
           if (j < 0 || j >= list.length) return;
@@ -573,7 +785,7 @@
               if (el.classList.contains('open')) open.add(item); else open.delete(item);
             },
           },
-          h('span.arrow', '▶'), titleEl,
+          h('span.arrow', '▶'), emojiEl, titleEl,
           h('button.icon-btn', { type: 'button', title: 'Subir', onclick: () => move(-1) }, '↑'),
           h('button.icon-btn', { type: 'button', title: 'Bajar', onclick: () => move(1) }, '↓'),
           h('button.icon-btn.del', {
@@ -585,13 +797,13 @@
               onChange();
               draw();
             },
-          }, '🗑')),
+          }, '✕')),
           body);
         box.append(el);
       });
-      if (!list.length) box.append(h('div.empty-state', 'No hay elementos todavía.'));
+      if (!list.length) box.append(h('div.empty-state', { style: 'padding:24px' }, 'No hay elementos todavía.'));
       if (list.length < (f.max || 50)) {
-        box.append(h('button.btn.small', {
+        box.append(h('button.add-btn', {
           type: 'button',
           onclick: () => {
             const item = {};
@@ -606,7 +818,7 @@
             onChange();
             draw();
           },
-        }, `➕ Añadir ${f.itemName || 'elemento'}`));
+        }, `＋ Añadir ${f.itemName || 'elemento'}`));
       }
     };
     draw();
@@ -615,30 +827,26 @@
 
   // ───────── Barra de guardado ─────────
   let $savebar = null;
-  function removeSavebar() {
-    $savebar?.remove();
-    $savebar = null;
-  }
+  function removeSavebar() { $savebar?.remove(); $savebar = null; }
   function savebar(mod) {
     const G = state.guild;
     if (!$savebar) {
       const saveBtn = h('button.btn.primary.small', 'Guardar cambios');
-      saveBtn.addEventListener('click', async () => {
-        saveBtn.disabled = true;
+      saveBtn.addEventListener('click', () => busy(saveBtn, async () => {
         try {
           const r = await api('PUT', `/guilds/${G.guild.id}/config/${mod.key}`, state.draft);
           G.config[mod.key] = r.config;
           state.dirty = false;
-          toast('💾 Cambios guardados');
+          toast('Cambios guardados');
+          const y = window.scrollY;
           renderGuild();
+          window.scrollTo({ top: y });
         } catch (e) {
           toast(e.message, 'error');
-        } finally {
-          saveBtn.disabled = false;
         }
-      });
-      $savebar = h('div.savebar', h('span', '⚠️ Tienes cambios sin guardar'),
-        h('button.btn.small.ghost', { onclick: () => { state.dirty = false; renderGuild(); } }, 'Descartar'), saveBtn);
+      }));
+      $savebar = h('div.savebar', h('span', 'Tienes cambios sin guardar'),
+        h('button.btn.small.ghost', { onclick: () => { state.dirty = false; const y = window.scrollY; renderGuild(); window.scrollTo({ top: y }); } }, 'Descartar'), saveBtn);
       document.body.append($savebar);
     }
     $savebar.classList.toggle('show', state.dirty);
@@ -648,27 +856,36 @@
   function sampleVars() {
     const G = state.guild;
     const u = state.me.user;
+    const m = (t) => `<span class="mention">${esc(t)}</span>`;
     return {
-      '{user}': '<span class="mention">@' + esc(u.globalName || u.username) + '</span>',
+      '{user}': m(`@${u.globalName || u.username}`),
       '{user.name}': esc(u.globalName || u.username),
       '{user.tag}': esc(u.username),
       '{user.id}': esc(u.id),
+      '{user.avatar}': '',
       '{server}': esc(G.guild.name),
       '{server.name}': esc(G.guild.name),
       '{memberCount}': fmtNum(G.guild.members),
       '{date}': new Date().toLocaleDateString('es-ES'),
-      '{required}': '10', '{votes}': '7', '{connect}': esc(G.config.server.connectInfo || 'connect cfx.re/join/xxxx'),
-      '{staff}': '<span class="mention">@Staff</span>', '{role}': '<span class="mention">@Rol</span>',
-      '{from}': '<span class="mention">@Rol anterior</span>', '{to}': '<span class="mention">@Rol nuevo</span>', '{reason}': 'Motivo de ejemplo',
-      '{category}': 'Soporte', '{prize}': 'Premio', '{winners}': '1',
+      '{required}': '10',
+      '{votes}': '7',
+      '{connect}': esc(G.config.server.connectInfo || 'connect cfx.re/join/xxxx'),
+      '{staff}': m('@Staff'),
+      '{role}': m('@Rol'),
+      '{from}': m('@Rol anterior'),
+      '{to}': m('@Rol nuevo'),
+      '{reason}': 'Motivo de ejemplo',
+      '{category}': 'Soporte',
+      '{prize}': 'Premio',
+      '{winners}': '1',
     };
   }
 
-  /** Markdown básico de Discord sobre texto ya escapado. */
+  /** Markdown básico de Discord sobre texto escapado. */
   function md(text) {
     const vars = sampleVars();
     let s = esc(text);
-    s = s.replace(/\{[a-zA-Z.]+\}/g, (m) => vars[m] ?? m);
+    s = s.replace(/\{[a-zA-Z.]+\}/g, (x) => vars[x] ?? x);
     s = s.replace(/^### (.*)$/gm, '<b style="font-size:15px">$1</b>').replace(/^## (.*)$/gm, '<b style="font-size:17px">$1</b>').replace(/^# (.*)$/gm, '<b style="font-size:20px">$1</b>');
     s = s.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/__(.+?)__/g, '<u>$1</u>').replace(/\*(.+?)\*/g, '<i>$1</i>').replace(/`([^`]+)`/g, '<code>$1</code>');
     s = s.replace(/^&gt; (.*)$/gm, '<span style="border-left:4px solid #4e5058;padding-left:8px;display:inline-block">$1</span>');
@@ -691,11 +908,16 @@
       embed.append(h('div.days', days.map(([k, l]) => h('div', h('b', `📅 ${l}`), h('span', c[k] || 'Cerrado')))));
       if (c.notes) embed.append(h('div.d', { html: md(c.notes) }));
     }
-    if (p.thumbnail && c[p.thumbnail]) embed.append(h('img.thumb', { src: G.guild.icon || state.me.bot.avatar, alt: '' }));
+    if (p.thumbnail && c[p.thumbnail]) embed.append(imgOr(G.guild.icon || state.me.bot.avatar, '🏰', 'img.thumb'));
     const mode = p.card ? c[p.card] : null;
-    if (mode && mode.includes('card')) embed.append(h('div.card-ph', { html: `🖼️ Imagen generada<br><small>${md(c.cardTitle || '')}</small>` }));
+    const cardPh = () => h('div.card-ph', { html: `🖼️ Imagen generada<small>${md(c.cardTitle || '')}</small>` });
+    if (mode && mode.includes('card')) embed.append(cardPh());
     const img = get(p.image);
-    if (img && /^https:\/\//.test(img) && (!mode || mode === 'embed')) embed.append(h('img.img', { src: img, alt: '' }));
+    if (img && /^https:\/\//.test(img) && (!mode || mode === 'embed')) {
+      const im = h('img.img', { src: img, alt: '' });
+      im.addEventListener('error', () => im.remove());
+      embed.append(im);
+    }
     embed.append(h('div.f', G.config.general.footerText || G.guild.name));
 
     const extras = [];
@@ -710,12 +932,11 @@
         extras.push(h('div.dc-options', c[p.select].map((x) => h('div', `${x.emoji || ''} ${x.name}`, x.description ? h('small', x.description) : null))));
       }
     }
-    const isCardOnly = mode === 'card';
     box.replaceChildren(h('div.dc-msg',
-      h('img.avatar', { src: state.me.bot.avatar, alt: '' }),
+      imgOr(state.me.bot.avatar, '🤖'),
       h('div', { style: 'min-width:0;flex:1' },
         h('div', h('span.dc-name', state.me.bot.name), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 20:00')),
-        isCardOnly ? h('div.dc-embed', { style: 'border:0;padding:0;background:none' }, h('div.card-ph', { html: `🖼️ Imagen generada<br><small>${md(c.cardTitle || '')}</small>` })) : embed,
+        mode === 'card' ? h('div', { style: 'max-width:520px;display:grid' }, cardPh()) : embed,
         extras)));
   }
 
@@ -723,10 +944,13 @@
   const user = (users, id) => {
     if (!id) return h('span.muted', '—');
     const u = users[id] || { id, name: id };
-    return h('div.urow', h('img', { src: u.avatar || 'https://cdn.discordapp.com/embed/avatars/0.png', alt: '' }), h('div', u.name, h('small', u.tag ? `@${u.tag}` : id)));
+    return h('div.urow', imgOr(u.avatar || 'https://cdn.discordapp.com/embed/avatars/0.png', (u.name || '?')[0], 'img'), h('div', u.name, h('small', u.tag ? `@${u.tag}` : id)));
   };
   const badge = (text, kind = '') => h(`span.badge${kind ? `.${kind}` : ''}`, text);
-  const STATUS_KIND = { pendiente: 'warn', aprobada: 'ok', aceptada: 'info', proceso: 'info', completada: 'ok', rechazada: 'bad', denegada: 'bad', activa: 'ok', finalizada: '', open: 'ok', closed: '', valido: 'ok', retirado: 'bad', suspendido: 'warn', caducado: 'warn' };
+  const STATUS_KIND = { pendiente: 'warn', aprobada: 'ok', aceptada: 'info', proceso: 'info', completada: 'ok', rechazada: 'bad', denegada: 'bad', activa: 'ok', finalizada: '', valido: 'ok', retirado: 'bad', suspendido: 'warn', caducado: 'warn' };
+  const STATUS_TEXT = { pendiente: 'Pendiente', aprobada: 'Aprobada', aceptada: 'Aceptada', proceso: 'En proceso', completada: 'Completada', rechazada: 'Rechazada', denegada: 'Denegada', finalizada: 'Finalizada', valido: 'Válido', retirado: 'Retirado', suspendido: 'Suspendido', caducado: 'Caducado' };
+  const status = (s) => badge(STATUS_TEXT[s] || s, STATUS_KIND[s] || '');
+  const isoEs = (d) => (d ? d.split('-').reverse().join('/') : '—');
 
   const DATASETS = {
     sanctions: {
@@ -734,7 +958,7 @@
       columns: [
         ['ID', (r) => `#${r.id}`],
         ['Usuario', (r, u) => user(u, r.user_id)],
-        ['Tipo', (r) => h('div', r.type_name, h('div', badge(r.category === 'administrativa' ? 'Administrativa' : 'Normal', r.category === 'administrativa' ? 'warn' : '')))],
+        ['Tipo', (r) => h('div', r.type_name, h('div', { style: 'margin-top:4px' }, badge(r.category === 'administrativa' ? 'Administrativa' : 'Normal', r.category === 'administrativa' ? 'warn' : '')))],
         ['Motivo', (r) => h('div', { style: 'max-width:320px' }, r.reason)],
         ['Staff', (r, u) => user(u, r.moderator_id)],
         ['Fecha', (r) => fmtDate(r.created_at)],
@@ -750,14 +974,14 @@
     },
     blacklist: {
       title: 'Blacklist', icon: '🚫', search: ['user_id', 'username', 'reason'],
-      toolbar: (reload) => h('button.btn.small.danger', {
+      toolbar: (reload) => h('button.btn.danger', {
         onclick: () => {
-          const id = h('input.input', { placeholder: 'ID de Discord del usuario', maxlength: 21 });
-          const reason = h('textarea.input', { placeholder: 'Motivo', maxlength: 500 });
-          modal('Añadir a la blacklist', [h('div.field', h('label', 'ID de usuario'), id, h('div.help', 'Activa el modo desarrollador en Discord → clic derecho al usuario → Copiar ID.')), h('div.field', h('label', 'Motivo'), reason)],
+          const id = h('input.input', { placeholder: 'ID de Discord del usuario', maxlength: 21, inputmode: 'numeric' });
+          const reason = h('textarea.input', { placeholder: 'Motivo', maxlength: 500, style: 'min-height:90px' });
+          modal('Añadir a la blacklist', [h('div.field', h('label', 'ID de usuario'), id, h('div.help', 'Ajustes de Discord → Avanzado → Modo desarrollador. Luego mantén pulsado el usuario → Copiar ID.')), h('div.field', h('label', 'Motivo'), reason)],
             { okText: 'Añadir', danger: true, onOk: async () => { await act('blacklist-add', { userId: id.value.trim(), reason: reason.value }); reload(); } });
         },
-      }, '➕ Añadir a la blacklist'),
+      }, '＋ Añadir a la blacklist'),
       columns: [
         ['Usuario', (r, u) => user(u, r.user_id)],
         ['Nombre guardado', (r) => r.username || '—'],
@@ -775,13 +999,13 @@
     tickets: {
       title: 'Tickets', icon: '🎫', search: ['user_id', 'category', 'reason'],
       columns: [
-        ['Nº', (r) => `#${String(r.number).padStart(4, '0')}`],
+        ['Nº', (r) => h('b.mono', `#${String(r.number).padStart(4, '0')}`)],
         ['Usuario', (r, u) => user(u, r.user_id)],
         ['Categoría', (r) => { const c = state.guild.config.tickets.categories.find((x) => x.key === r.category); return c ? `${c.emoji} ${c.name}` : r.category; }],
         ['Prioridad', (r) => { const p = state.guild.priorities.find((x) => x.value === r.priority); return p ? `${p.emoji} ${p.label}` : r.priority; }],
         ['Reclamado', (r, u) => user(u, r.claimed_by)],
         ['Abierto', (r) => fmtDate(r.created_at)],
-        ['Estado', (r) => (r.status === 'open' ? badge('Abierto', 'ok') : h('div', badge('Cerrado'), r.close_reason ? h('div.muted', { style: 'font-size:12px' }, r.close_reason) : null))],
+        ['Estado', (r) => (r.status === 'open' ? badge('Abierto', 'ok') : h('div', badge('Cerrado'), r.close_reason ? h('div.muted', { style: 'font-size:12px;margin-top:4px' }, r.close_reason) : null))],
       ],
     },
     documents: {
@@ -791,18 +1015,18 @@
         ['Usuario', (r, u) => user(u, r.user_id)],
         ['Número', (r) => h('span.mono', r.number)],
         ['Titular', (r) => [r.data.nombre, r.data.apellidos].filter(Boolean).join(' ') || '—'],
-        ['Detalles', (r) => (r.type === 'carnet' ? `${(r.data.categorias || []).join(', ')} · ${r.data.puntos ?? '—'} pts` : r.type === 'armas' ? (r.data.tipo || '') : r.data.nacimiento ? `Nac. ${r.data.nacimiento.split('-').reverse().join('/')}` : '')],
-        ['Estado', (r) => badge(r.status, STATUS_KIND[r.status] || '')],
+        ['Detalles', (r) => (r.type === 'carnet' ? `${(r.data.categorias || []).join(', ')} · ${r.data.puntos ?? '—'} pts` : r.type === 'armas' ? (r.data.tipo || '') : r.data.nacimiento ? `Nac. ${isoEs(r.data.nacimiento)}` : '')],
+        ['Estado', (r) => status(r.status)],
         ['Expedido', (r) => fmtDate(r.created_at)],
         ['', (r, u, reload) => h('button.btn.small.danger', {
-          onclick: () => modal('Eliminar documento', h('p', `Se eliminará el ${r.type.toUpperCase()} ${r.number}. Esta acción no se puede deshacer.`), { okText: 'Eliminar', danger: true, onOk: async () => { await act('document-delete', { userId: r.user_id, type: r.type }); reload(); } }),
+          onclick: () => modal('Eliminar documento', h('p', `Se eliminará el ${r.type.toUpperCase()} ${r.number}. No se puede deshacer.`), { okText: 'Eliminar', danger: true, onOk: async () => { await act('document-delete', { userId: r.user_id, type: r.type }); reload(); } }),
         }, 'Eliminar')],
       ],
     },
     economy: {
       title: 'Economía', icon: '💰', search: ['user_id'],
       columns: [
-        ['#', (r, u, rl, i) => i + 1],
+        ['#', (r, u, rl, i) => h('b', i + 1)],
         ['Usuario', (r, u) => user(u, r.user_id)],
         ['Efectivo', (r) => `${fmtNum(r.cash)} ${state.guild.config.economy.currency}`],
         ['Banco', (r) => `${fmtNum(r.bank)} ${state.guild.config.economy.currency}`],
@@ -818,11 +1042,11 @@
     },
     ratings: {
       title: 'Valoraciones de staff', icon: '⭐', search: ['staff_id', 'user_id', 'comment'],
-      before: (data) => h('div.card', h('h3', '🏆 Ranking'), data.ranking.length ? h('div.table-wrap', h('table', h('tr', h('th', '#'), h('th', 'Staff'), h('th', 'Media'), h('th', 'Valoraciones')),
-        data.ranking.map((r, i) => h('tr', h('td', i + 1), h('td', user(data.users, r.staff_id)), h('td', `${'★'.repeat(Math.round(r.avg))}${'☆'.repeat(5 - Math.round(r.avg))} ${r.avg.toFixed(2)}`), h('td', r.count))))) : h('p.muted', 'Aún no hay valoraciones.')),
+      before: (data) => h('div.card', { style: 'margin-bottom:16px' }, h('div.card-head', tile('🏆', 'Staff', 'sm'), h('div.grow', h('h3', 'Ranking del staff'))), data.ranking.length ? h('div.table-wrap', h('table', h('thead', h('tr', h('th', '#'), h('th', 'Staff'), h('th', 'Media'), h('th', 'Valoraciones'))),
+        h('tbody', data.ranking.map((r, i) => h('tr', h('td', h('b', i + 1)), h('td', user(data.users, r.staff_id)), h('td', h('span', { style: 'color:#facc15' }, `${'★'.repeat(Math.round(r.avg))}${'☆'.repeat(5 - Math.round(r.avg))}`), ` ${Number(r.avg).toFixed(2)}`), h('td', r.count)))))) : h('p.muted', 'Aún no hay valoraciones.')),
       columns: [
         ['Staff', (r, u) => user(u, r.staff_id)],
-        ['Estrellas', (r) => h('span', { style: 'color:#facc15' }, '★'.repeat(r.stars) + '☆'.repeat(5 - r.stars))],
+        ['Estrellas', (r) => h('span', { style: 'color:#facc15;letter-spacing:1px' }, '★'.repeat(r.stars) + '☆'.repeat(5 - r.stars))],
         ['Comentario', (r) => h('div', { style: 'max-width:380px' }, r.comment || '—')],
         ['De', (r, u) => user(u, r.user_id)],
         ['Fecha', (r) => fmtDate(r.created_at)],
@@ -844,10 +1068,10 @@
       title: 'Inactividades', icon: '💤', search: ['user_id', 'reason', 'status'],
       columns: [
         ['Usuario', (r, u) => user(u, r.user_id)],
-        ['Desde', (r) => r.start_date.split('-').reverse().join('/')],
-        ['Hasta', (r) => r.end_date.split('-').reverse().join('/')],
+        ['Desde', (r) => isoEs(r.start_date)],
+        ['Hasta', (r) => isoEs(r.end_date)],
         ['Motivo', (r) => h('div', { style: 'max-width:320px' }, r.reason)],
-        ['Estado', (r) => badge(r.status, STATUS_KIND[r.status] || '')],
+        ['Estado', (r) => status(r.status)],
         ['Revisado por', (r, u) => user(u, r.reviewed_by)],
       ],
     },
@@ -875,13 +1099,13 @@
       ],
     },
     requests: {
-      title: 'Solicitudes de accesorios y texturas', icon: '🎨', search: ['user_id', 'type', 'status'],
+      title: 'Accesorios y texturas', icon: '🎨', search: ['user_id', 'type', 'status'],
       columns: [
         ['ID', (r) => `#${r.id}`],
         ['Tipo', (r) => (r.type === 'textura' ? '🎨 Textura' : '👓 Accesorio')],
         ['Usuario', (r, u) => user(u, r.user_id)],
         ['Detalles', (r) => h('div', { style: 'max-width:360px;font-size:12.5px' }, Object.entries(r.data).filter(([, v]) => v).map(([k, v]) => h('div', h('b', `${k}: `), String(v).slice(0, 140))))],
-        ['Estado', (r) => badge(r.status, STATUS_KIND[r.status] || '')],
+        ['Estado', (r) => status(r.status)],
         ['Fecha', (r) => fmtDate(r.created_at)],
       ],
     },
@@ -893,7 +1117,7 @@
         ['Acción', (r) => (r.action === 'add' ? badge('Dar', 'info') : badge('Quitar', 'warn'))],
         ['Rol', (r) => r.role_name],
         ['Motivo', (r) => h('div', { style: 'max-width:280px' }, r.reason || '—')],
-        ['Estado', (r) => badge(r.status, STATUS_KIND[r.status] || '')],
+        ['Estado', (r) => status(r.status)],
         ['Revisado por', (r, u) => user(u, r.reviewed_by)],
         ['Fecha', (r) => fmtDate(r.created_at)],
       ],
@@ -902,24 +1126,26 @@
 
   async function act(action, body) {
     const r = await api('POST', `/guilds/${state.guild.guild.id}/actions/${action}`, body);
-    toast(`✅ ${r.message || 'Hecho'}`);
+    toast(r.message || 'Hecho');
     return r;
   }
 
   async function renderData(main, key) {
     const def = DATASETS[key];
     if (!def) return renderOverview(main);
-    const body = h('div', h('div.loader', h('div.spinner')));
-    const search = h('input.input', { type: 'search', placeholder: '🔎 Buscar…' });
+    const body = h('div', h('div.skeleton', { style: 'min-height:240px' }));
+    const search = h('input.input', { type: 'search', placeholder: 'Buscar…' });
+    const count = h('span.muted');
     let data = null;
     const draw = () => {
       if (!data) return;
       const q = search.value.trim().toLowerCase();
       const rows = q ? data.rows.filter((r) => def.search.some((k) => String(r[k] ?? '').toLowerCase().includes(q)) || (data.users[r.user_id]?.name || '').toLowerCase().includes(q)) : data.rows;
+      count.textContent = `${rows.length} registro${rows.length === 1 ? '' : 's'}`;
       const table = rows.length
         ? h('div.table-wrap', h('table', h('thead', h('tr', def.columns.map(([t]) => h('th', t)))), h('tbody', rows.map((r, i) => h('tr', def.columns.map(([, fn]) => h('td', fn(r, data.users, load, i))))))))
         : h('div.card.empty-state', h('div.big', def.icon), h('p', q ? 'No hay resultados para esa búsqueda.' : 'Todavía no hay registros.'));
-      body.replaceChildren(def.before ? def.before(data) : '', def.before ? h('div', { style: 'height:16px' }) : '', table);
+      body.replaceChildren(def.before ? def.before(data) : '', table);
     };
     const load = async () => {
       try {
@@ -930,10 +1156,12 @@
       }
     };
     search.addEventListener('input', draw);
-    main.append(
-      h('div.mod-head', h('div.big-ico', def.icon), h('div', h('h2', def.title), h('p', 'Registros guardados por el bot en este servidor.'))),
-      h('div.toolbar', search, h('button.btn.small', { onclick: load }, '🔄 Recargar'), def.toolbar ? def.toolbar(load) : null),
-      body);
+    append(main, [
+      crumbs('Registros', def.title),
+      h('div.mod-hero', tile(def.icon, 'Datos', 'lg'), h('div.grow', h('h2', def.title), h('p', 'Registros que guarda el bot en este servidor.'))),
+      h('div.toolbar', h('div.search', search), count, h('div', { style: 'flex:1' }), def.toolbar ? def.toolbar(load) : null, h('button.btn', { onclick: (e) => busy(e.currentTarget, load) }, '↻ Recargar')),
+      body,
+    ]);
     return load();
   }
 

@@ -223,6 +223,15 @@ function startWeb(client) {
       config: cfg,
       schema: modules,
       commands: client.botCommands.map((c) => c.data.name).sort(),
+      commandList: client.botCommands.map((c) => {
+        const json = c.data.toJSON();
+        const subs = [];
+        for (const o of json.options || []) {
+          if (o.type === 1) subs.push(o.name);
+          if (o.type === 2) for (const s of o.options || []) subs.push(`${o.name} ${s.name}`);
+        }
+        return { name: json.name, description: json.description, subcommands: subs };
+      }).sort((a, b) => a.name.localeCompare(b.name)),
       priorities: PRIORITIES,
     });
   });
