@@ -101,7 +101,8 @@ async function hydrateGuild(guildId, { force = false } = {}) {
     return guild;
   })();
   guildLoads.set(guildId, { at: Date.now(), promise });
-  promise.catch(() => guildLoads.delete(guildId));
+  // Si falla o el bot aún no está en el servidor, no se guarda: así al invitarlo aparece al momento
+  promise.then((g) => { if (!g) guildLoads.delete(guildId); }, () => guildLoads.delete(guildId));
   if (guildLoads.size > 200) guildLoads.delete(guildLoads.keys().next().value);
   return promise;
 }
@@ -138,7 +139,7 @@ async function listBotGuilds() {
   const out = [];
   let after = '0';
   for (let i = 0; i < 10; i++) {
-    const page = await c.rest.get(Routes.userGuilds(), { query: new URLSearchParams({ limit: '200', after }) });
+    const page = await c.rest.get(Routes.userGuilds(), { query: new URLSearchParams({ limit: '200', after, with_counts: 'true' }) });
     out.push(...page);
     if (page.length < 200) break;
     after = page[page.length - 1].id;

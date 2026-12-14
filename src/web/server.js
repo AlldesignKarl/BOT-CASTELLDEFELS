@@ -185,6 +185,7 @@ function createApp() {
   }));
 
   // ───────── Autenticación ─────────
+  let botGuildsCache = { at: 0, list: [] }; // servidores donde está el bot (caché corta)
   const authLimit = rateLimit({ windowMs: 60_000, limit: 20 });
   app.get('/login', authLimit, async (req, res) => {
     if (!process.env.CLIENT_ID) await discord.ensureUser().catch(() => {});
@@ -199,6 +200,9 @@ function createApp() {
 
   app.get('/callback', authLimit, async (req, res) => {
     const { code, state } = req.query;
+    // Si se cancela en Discord (p. ej. al invitar el bot), volver al panel sin error
+    if (typeof req.query.error === 'string' && !code) return res.redirect('/');
+    const addedGuild = typeof req.query.guild_id === 'string' && /^\d{16,21}$/.test(req.query.guild_id) ? req.query.guild_id : null;
     const expected = req.session.oauthState;
     if (typeof code !== 'string' || typeof state !== 'string' || !expected || state.length !== expected.length
       || !crypto.timingSafeEqual(Buffer.from(state), Buffer.from(expected))) return res.redirect('/?error=state');
@@ -226,7 +230,12 @@ function createApp() {
         if (err) return res.redirect('/?error=session');
         req.session.user = { id: user.id, username: user.username, globalName: user.global_name, avatar: user.avatar };
         req.session.guilds = guilds.map((g) => ({ id: g.id, name: g.name, icon: g.icon, owner: g.owner, permissions: g.permissions }));
-        return req.session.save(() => res.redirect('/'));
+        if (addedGuild) {
+          // Recién invitado: olvidar la lista en caché para que salga ya como «Bot activo»
+          botGuildsCache = { at: 0, list: [] };
+          discord.invalidateGuild(addedGuild);
+        }
+        return req.session.save(() => res.redirect(addedGuild ? `/#/g/${addedGuild}` : '/'));
       });
     } catch (err) {
       console.error('[panel] OAuth', err.message);
@@ -247,7 +256,15 @@ function createApp() {
       params.set('guild_id', req.query.guild);
       params.set('disable_guild_select', 'true');
     }
-    res.redirect(`https://discord.com/oauth2/authorize?${params}`);
+    if (!clientSecret) return res.redirect(`https://discord.com/oauth2/authorize?${params}`);
+    // Al terminar de invitar, Discord nos devuelve al panel de ese servidor (y de paso inicia sesión)
+    const state = crypto.randomBytes(16).toString('hex');
+    req.session.oauthState = state;
+    params.set('scope', 'bot applications.commands identify guilds');
+    params.set('response_type', 'code');
+    params.set('redirect_uri', `${publicBaseUrl(req)}/callback`);
+    params.set('state', state);
+    return req.session.save(() => res.redirect(`https://discord.com/oauth2/authorize?${params}`));
   });
 
   // ───────── API ─────────
@@ -290,9 +307,8 @@ function createApp() {
     }
   }
 
-  let botGuildsCache = { at: 0, list: [] };
-  async function botGuilds() {
-    if (Date.now() - botGuildsCache.at < 60_000) return botGuildsCache.list;
+  async function botGuilds(force = false) {
+    if (Date.now() - botGuildsCache.at < (force ? 3_000 : 30_000)) return botGuildsCache.list;
     const list = await discord.listBotGuilds();
     botGuildsCache = { at: Date.now(), list };
     return list;
@@ -301,7 +317,7 @@ function createApp() {
   api.get('/me', async (req, res) => {
     try {
       const botUser = await discord.ensureUser();
-      const inBot = new Map((await botGuilds()).map((g) => [g.id, g]));
+      const inBot = new Map((await botGuilds(req.query.fresh === '1')).map((g) => [g.id, g]));
       const list = [];
       for (const g of req.session.guilds || []) {
         const perms = BigInt(g.permissions || 0);

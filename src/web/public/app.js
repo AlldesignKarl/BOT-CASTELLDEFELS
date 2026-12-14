@@ -289,13 +289,33 @@
         g.botIn
           ? h('button.btn.primary', { onclick: () => go(`#/g/${g.id}`) }, 'Abrir panel →')
           : h('a.btn', { href: `/invite?guild=${g.id}` }, '➕ Invitar el bot'))));
+    const refresh = async () => {
+      try {
+        state.me = await api('GET', '/me?fresh=1');
+        if (!location.hash.startsWith('#/g/')) renderServers();
+      } catch (e) { toast(e.message, 'error'); }
+    };
     $app.replaceChildren(topbar(), h('div.container',
-      h('h1.page-title', 'Tus servidores'),
+      h('div', { style: 'display:flex;align-items:center;gap:12px;flex-wrap:wrap' },
+        h('h1.page-title', { style: 'flex:1' }, 'Tus servidores'),
+        h('button.btn.small', { onclick: refresh, title: 'Volver a comprobar los servidores' }, '🔄 Actualizar')),
       h('p.page-sub', 'Servidores donde puedes administrar el bot. Si no ves el vuestro, añade el bot o pide un rol con acceso al panel.'),
       guilds.length
         ? h('div.guilds', cards)
         : h('div.card.empty-state', h('div.big', '🏝️'), h('p', 'No tienes servidores que puedas gestionar todavía.'), h('a.btn.primary', { href: '/invite' }, 'Añadir el bot a un servidor'))));
   }
+
+  // Al volver a la pestaña (p. ej. tras invitar el bot en otra), se actualiza la lista sola
+  let lastFocusRefresh = 0;
+  window.addEventListener('focus', async () => {
+    if (!state.me || state.guild || location.hash.startsWith('#/g/') || Date.now() - lastFocusRefresh < 5000) return;
+    if (!state.me.guilds.some((g) => !g.botIn) && state.me.guilds.length) return;
+    lastFocusRefresh = Date.now();
+    try {
+      state.me = await api('GET', '/me?fresh=1');
+      if (!state.guild && !location.hash.startsWith('#/g/')) renderServers();
+    } catch { /* sin conexión */ }
+  });
 
   // ───────────────────────── Panel del servidor ─────────────────────────
   const DATA_PAGES = [
