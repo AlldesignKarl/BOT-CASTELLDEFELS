@@ -290,7 +290,15 @@ CREATE TABLE IF NOT EXISTS requests (
 );
 `;
 
-const url = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL || '';
+// Si al conectar Neon en Vercel se puso un prefijo (p. ej. STORAGE_DATABASE_URL), también se detecta.
+function findDatabaseUrl(env = process.env) {
+  const direct = env.DATABASE_URL || env.POSTGRES_URL || env.POSTGRES_PRISMA_URL;
+  if (direct) return direct;
+  const keys = Object.keys(env).filter((k) => /^[A-Z0-9_]+_(DATABASE_URL|POSTGRES_URL)$/.test(k) && /^postgres(ql)?:\/\//.test(env[k] || ''));
+  keys.sort((a, b) => Number(b.endsWith('_DATABASE_URL')) - Number(a.endsWith('_DATABASE_URL')));
+  return keys.length ? env[keys[0]] : '';
+}
+const url = findDatabaseUrl();
 const dataDir = path.resolve(process.env.DATA_DIR && process.env.DATA_DIR !== ':memory:' ? process.env.DATA_DIR : path.join(__dirname, '..', '..', 'data'));
 const kind = url ? 'postgres' : 'pglite';
 
