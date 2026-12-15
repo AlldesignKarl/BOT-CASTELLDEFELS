@@ -24,7 +24,8 @@ async function getTextChannel(guild, id) {
   if (!id) return null;
   const ch = guild.channels.cache.get(id) || await guild.channels.fetch(id).catch(() => null);
   if (!ch) return null;
-  if (![ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.PublicThread, ChannelType.PrivateThread].includes(ch.type)) return null;
+  // También los de voz y escenario: tienen chat de texto propio
+  if (![ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildVoice, ChannelType.GuildStageVoice, ChannelType.PublicThread, ChannelType.PrivateThread, ChannelType.AnnouncementThread].includes(ch.type)) return null;
   return ch;
 }
 

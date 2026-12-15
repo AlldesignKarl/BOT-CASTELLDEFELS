@@ -859,9 +859,16 @@
       return out;
     }
     let group = null;
+    const ICONS = { text: '#', news: '📢', voice: '🔊', stage: '🎙️', forum: '💬', media: '🖼️' };
     for (const c of G.channels) {
-      if (c.type === 'category') group = c.name;
-      else out.push({ value: c.id, label: c.name, group, icon: h('span.hash', '#') });
+      if (c.type === 'category') { group = c.name; continue; }
+      const sendable = c.sendable !== false;
+      out.push({
+        value: c.id, label: c.name, group, icon: h('span.hash', ICONS[c.kind] || '#'),
+        disabled: !sendable,
+        note: !sendable ? (c.kind === 'forum' ? 'foro · no admite mensajes' : 'no admite mensajes')
+          : c.botAccess === false ? '⚠️ bot sin permiso' : null,
+      });
     }
     return out;
   }
@@ -912,7 +919,7 @@
         }
         visible.forEach((o, i) => {
           if (o.group !== undefined && o.group !== lastGroup && o.value !== null) { lastGroup = o.group; nodes.push(h('div.grp', o.group || 'Sin categoría')); }
-          nodes.push(h(`div.opt${i === hl ? '.hl' : ''}${o.value === current && o.value !== null ? '.sel' : ''}`, { onclick: () => pick(o.value) },
+          nodes.push(h(`div.opt${i === hl ? '.hl' : ''}${o.value === current && o.value !== null ? '.sel' : ''}${o.disabled ? '.off' : ''}`, { onclick: () => { if (!o.disabled) pick(o.value); } },
             o.value === null ? h('span.muted', `— ${placeholder} —`) : [o.icon ? o.icon.cloneNode(true) : null, h('span', o.label), o.note ? h('small', o.note) : null]));
         });
         list.replaceChildren(...(nodes.length ? nodes : [h('div.none', 'Sin resultados')]));
@@ -923,7 +930,7 @@
         q.addEventListener('keydown', (e) => {
           if (e.key === 'ArrowDown') { hl = Math.min(hl + 1, visible.length - 1); drawList(); e.preventDefault(); }
           if (e.key === 'ArrowUp') { hl = Math.max(hl - 1, 0); drawList(); e.preventDefault(); }
-          if (e.key === 'Enter' && visible[hl]) { pick(visible[hl].value); e.preventDefault(); }
+          if (e.key === 'Enter' && visible[hl] && !visible[hl].disabled) { pick(visible[hl].value); e.preventDefault(); }
           if (e.key === 'Escape') close();
         });
       }

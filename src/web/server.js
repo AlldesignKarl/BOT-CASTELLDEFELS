@@ -489,15 +489,32 @@ function createApp() {
     keepAlive(core.registerCommands(client, g.id).catch((e) => console.error('[comandos]', e.message)));
     keepAlive(core.maybeRunScheduledTasks(client).catch((e) => console.error('[tareas]', e.message)));
     const me = g.members.me;
-    // Canales ordenados como en Discord: primero los sueltos y luego cada categoría con sus canales
-    const all = [...g.channels.cache.values()];
-    const isText = (c) => [ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(c.type);
-    const byPos = (a, b) => a.rawPosition - b.rawPosition;
+    // TODOS los canales, ordenados como en Discord: primero los sueltos y luego cada categoría con los suyos
+    // (dentro de cada grupo, los de texto/foro antes que los de voz, y después por posición)
+    const all = [...g.channels.cache.values()].filter((c) => !c.isThread?.());
+    const KIND = {
+      [ChannelType.GuildText]: 'text', [ChannelType.GuildAnnouncement]: 'news', [ChannelType.GuildVoice]: 'voice',
+      [ChannelType.GuildStageVoice]: 'stage', [ChannelType.GuildForum]: 'forum', [ChannelType.GuildMedia]: 'media',
+    };
+    const isVoice = (c) => [ChannelType.GuildVoice, ChannelType.GuildStageVoice].includes(c.type);
+    const order = (a, b) => Number(isVoice(a)) - Number(isVoice(b)) || a.rawPosition - b.rawPosition || (BigInt(a.id) < BigInt(b.id) ? -1 : 1);
+    const info = (c, parent) => {
+      const kind = KIND[c.type] || 'other';
+      const perms = me ? c.permissionsFor(me) : null;
+      const canView = !perms || perms.has(PermissionFlagsBits.ViewChannel);
+      const canSend = !perms || perms.has(PermissionFlagsBits.SendMessages);
+      return {
+        id: c.id, name: c.name, type: 'text', kind, parent,
+        // En foros y canales multimedia no se pueden mandar mensajes normales
+        sendable: ['text', 'news', 'voice', 'stage'].includes(kind),
+        botAccess: canView && canSend,
+      };
+    };
     const channels = [];
-    for (const c of all.filter((x) => isText(x) && !x.parentId).sort(byPos)) channels.push({ id: c.id, name: c.name, type: 'text', parent: null });
-    for (const cat of all.filter((x) => x.type === ChannelType.GuildCategory).sort(byPos)) {
+    for (const c of all.filter((x) => x.type !== ChannelType.GuildCategory && !x.parentId).sort(order)) channels.push(info(c, null));
+    for (const cat of all.filter((x) => x.type === ChannelType.GuildCategory).sort((a, b) => a.rawPosition - b.rawPosition)) {
       channels.push({ id: cat.id, name: cat.name, type: 'category', parent: null });
-      for (const c of all.filter((x) => isText(x) && x.parentId === cat.id).sort(byPos)) channels.push({ id: c.id, name: c.name, type: 'text', parent: cat.name });
+      for (const c of all.filter((x) => x.parentId === cat.id).sort(order)) channels.push(info(c, cat.name));
     }
     const top = me?.roles.highest.position ?? 0;
     const roles = [...g.roles.cache.values()]
