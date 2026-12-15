@@ -6,7 +6,7 @@ const express = require('express');
 const session = require('express-session');
 const helmet = require('helmet');
 const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
-const { PermissionFlagsBits, PermissionsBitField, ChannelType } = require('discord.js');
+const { PermissionFlagsBits, PermissionsBitField, ChannelType, Routes } = require('discord.js');
 const db = require('../database');
 const { modules, getConfig, loadConfig, setModule } = require('../config');
 const { PRIORITIES } = require('../config/schema');
@@ -547,6 +547,11 @@ function createApp() {
       channels.push({ id: cat.id, name: cat.name, type: 'category', parent: null });
       for (const c of all.filter((x) => x.parentId === cat.id).sort(order)) channels.push(info(c, cat.name));
     }
+    // ¿Ve el bot algún canal privado? Con Administrador debería; si el servidor exige 2FA y no ve ninguno,
+    // casi seguro Discord no le está aplicando el Administrador (la cuenta dueña del bot no tiene 2FA)
+    const isAdmin = !!me?.permissions.has(PermissionFlagsBits.Administrator);
+    const privateSeen = all.some((c) => c.permissionOverwrites?.cache.get(g.id)?.deny.has(PermissionFlagsBits.ViewChannel));
+    const mfaSuspect = isAdmin && g.mfaLevel === 1 && !privateSeen;
     const top = me?.roles.highest.position ?? 0;
     const roles = [...g.roles.cache.values()]
       .filter((r) => r.id !== g.id)
@@ -562,7 +567,10 @@ function createApp() {
         // Rol propio del bot (el que crea Discord al invitarlo): es el que hay que hacer administrador
         managedRole: me?.roles.cache.find((r) => r.managed && r.tags?.botId === client.user.id)?.name || me?.roles.highest.name || client.user.username,
         permissions: {
-          admin: !!me?.permissions.has(PermissionFlagsBits.Administrator),
+          admin: isAdmin,
+          // true si el bot puede no estar viendo todos los canales (no es admin, o lo es pero Discord no se lo aplica)
+          limited: !isAdmin || mfaSuspect,
+          mfaSuspect,
           manageRoles: !!me?.permissions.has(PermissionFlagsBits.ManageRoles),
           manageChannels: !!me?.permissions.has(PermissionFlagsBits.ManageChannels),
         },
@@ -617,8 +625,111 @@ function createApp() {
       console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) ejecutó ${req.params.action} en ${req.guild.id}`);
       res.json({ ok: true, ...result });
     } catch (err) {
-      res.status(400).json({ error: err.message });
+      // Falta de permisos en Discord (o canal que el bot no ve): se dice exactamente qué pasa
+      const permErr = [50013, 50001].includes(err.code) || /no puede verlo|no tengo permiso/i.test(err.message);
+      if (!permErr) return res.status(400).json({ error: err.message });
+      const chId = /\/channels\/(\d{16,21})/.exec(err.url || '')?.[1] || null;
+      const report = await accessReport(req.guild, chId).catch(() => null);
+      const ch = report?.channel;
+      let msg = err.message;
+      if (ch?.missing?.length) msg = `En ${ch.name ? `#${ch.name}` : 'ese canal'} al bot le falta: ${ch.missing.join(', ')}.`;
+      else if ([50013, 50001].includes(err.code)) msg = 'Discord dice que el bot no tiene permiso para hacer eso.';
+      console.log(`[panel] ${req.params.action} sin permisos en ${req.guild.id}: ${err.code || ''} ${err.message} → ${report?.verdict}`);
+      return res.status(400).json({ error: msg, access: report });
     }
+  });
+
+  /**
+   * Diagnóstico de acceso a canales: pregunta a Discord en directo (sin cachés) qué roles tiene el bot,
+   * si alguno tiene Administrador, qué permisos le da Discord de verdad y cuántos canales le deja ver.
+   */
+  async function accessReport(g, channelId = null) {
+    const client = g.client;
+    const botId = client.user.id;
+    const [raw, me, eff, chans, chPerms] = await Promise.all([
+      client.rest.get(Routes.guild(g.id)).catch(() => null),
+      client.rest.get(Routes.guildMember(g.id, botId)).catch(() => null),
+      client.rest.get(`/guilds/${g.id}/permissions/member/${botId}`).catch((e) => ({ error: e.status || e.code || 'error' })),
+      client.rest.get(Routes.guildChannels(g.id)).catch(() => null),
+      channelId ? client.rest.get(`/channels/${channelId}/permissions/member/${botId}`).catch((e) => ({ error: e.status || e.code || 'error' })) : null,
+    ]);
+    if (!raw || !me) return { verdict: 'error', error: 'Discord no ha respondido. Prueba otra vez en unos segundos.' };
+    const has = (bits, flag) => (BigInt(bits || 0) & flag) === flag;
+    const ADMIN = PermissionFlagsBits.Administrator;
+    const everyone = raw.roles.find((r) => r.id === g.id);
+    const mine = raw.roles.filter((r) => me.roles.includes(r.id)).sort((a, b) => b.position - a.position);
+    const top = mine[0]?.position ?? 0;
+    const rolePerms = [everyone, ...mine].reduce((acc, r) => acc | BigInt(r?.permissions || 0), 0n);
+    const adminOnRole = has(rolePerms, ADMIN);
+    const effective = typeof eff?.permissions === 'string' ? eff.permissions : null;
+    const effectiveAdmin = effective === null ? null : has(effective, ADMIN);
+    const manageRoles = has(effective ?? rolePerms, PermissionFlagsBits.ManageRoles) || has(effective ?? rolePerms, ADMIN);
+    // Roles con Administrador que el bot NO tiene (p. ej. se activó en otro rol con nombre parecido)
+    const otherAdmin = raw.roles
+      .filter((r) => r.id !== g.id && !me.roles.includes(r.id) && has(r.permissions, ADMIN) && !r.managed)
+      .map((r) => ({ id: r.id, name: r.name, position: r.position, canSelfAssign: manageRoles && r.position < top }));
+    // Canales privados (con «Ver canal» quitado a @everyone) que Discord sí le pasa al bot
+    const privateSeen = Array.isArray(chans) ? chans.filter((c) => (c.permission_overwrites || []).some((o) => o.id === g.id && has(o.deny, PermissionFlagsBits.ViewChannel))).length : null;
+    let verdict;
+    // Administrador en el rol + servidor con 2FA obligatorio + ni un canal privado a la vista: Discord no se lo aplica
+    if (adminOnRole && raw.mfa_level === 1 && (effectiveAdmin === false || privateSeen === 0)) verdict = 'mfa';
+    else if (effectiveAdmin || (effectiveAdmin === null && adminOnRole)) verdict = 'ok';
+    else if (adminOnRole) verdict = 'blocked';
+    else verdict = 'no-admin';
+    // Permisos elevados (Gestionar canales/roles, Expulsar, Banear…) que Discord quita con el 2FA obligatorio
+    const ELEVATED = PermissionFlagsBits.KickMembers | PermissionFlagsBits.BanMembers | ADMIN | PermissionFlagsBits.ManageChannels
+      | PermissionFlagsBits.ManageGuild | PermissionFlagsBits.ManageMessages | PermissionFlagsBits.ManageRoles | PermissionFlagsBits.ManageWebhooks
+      | PermissionFlagsBits.ManageGuildExpressions | PermissionFlagsBits.ManageThreads;
+    const elevatedLost = effective !== null && raw.mfa_level === 1 && ((rolePerms & ELEVATED) & ~BigInt(effective)) !== 0n;
+    if (verdict !== 'mfa' && elevatedLost) verdict = 'mfa';
+    // Un canal concreto (el que ha fallado al publicar): qué le falta al bot ahí
+    let channel = null;
+    if (channelId) {
+      const info = Array.isArray(chans) ? chans.find((c) => c.id === channelId) : null;
+      const NEED = [['ViewChannel', 'Ver canal'], ['SendMessages', 'Enviar mensajes'], ['EmbedLinks', 'Insertar enlaces'], ['AttachFiles', 'Adjuntar archivos'], ['ReadMessageHistory', 'Leer el historial de mensajes']];
+      const bits = typeof chPerms?.permissions === 'string' ? chPerms.permissions : null;
+      channel = {
+        id: channelId,
+        name: info?.name || null,
+        visible: !!info,
+        missing: bits === null ? (info ? null : ['Ver canal']) : NEED.filter(([k]) => !has(bits, PermissionFlagsBits[k])).map(([, l]) => l),
+      };
+    }
+    const report = {
+      verdict, channel,
+      bot: { id: botId, name: client.user.username },
+      roles: mine.map((r) => ({ id: r.id, name: r.name, managed: !!r.managed, botRole: r.tags?.bot_id === botId, admin: has(r.permissions, ADMIN), position: r.position })),
+      adminOnRole, effectiveAdmin, effectiveError: eff?.error ?? null,
+      mfaRequired: raw.mfa_level === 1,
+      otherAdmin,
+      channelCount: Array.isArray(chans) ? chans.filter((c) => c.type !== ChannelType.GuildCategory).length : null,
+      privateSeen,
+      ownerIsBot: raw.owner_id === botId,
+    };
+    console.log(`[acceso] ${g.id} veredicto=${verdict} rolAdmin=${adminOnRole} discordAdmin=${effectiveAdmin} (${report.effectiveError || 'ok'}) 2FA=${report.mfaRequired} canales=${report.channelCount} privados=${privateSeen} roles=${report.roles.map((r) => `${r.name}${r.admin ? '*' : ''}`).join(',')} otrosAdmin=${otherAdmin.length}`);
+    return report;
+  }
+
+  api.get('/guilds/:guildId/access', guildAccess, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const report = await accessReport(req.guild);
+    if (report.verdict === 'ok') discord.invalidateGuild(req.guild.id);
+    res.json(report);
+  });
+
+  // Si alguien puso Administrador en otro rol (por debajo del bot), el bot puede ponérselo a sí mismo
+  api.post('/guilds/:guildId/access/self-role', writeLimit, guildAccess, async (req, res) => {
+    const roleId = String(req.body?.roleId || '');
+    const report = await accessReport(req.guild);
+    const target = report.otherAdmin?.find((r) => r.id === roleId && r.canSelfAssign);
+    if (!target) return res.status(400).json({ error: 'Ese rol no se puede asignar al bot.' });
+    try {
+      await req.guild.client.rest.put(Routes.guildMemberRole(req.guild.id, report.bot.id, roleId), { reason: `Panel: acceso a todos los canales (pedido por ${req.session.user.username})` });
+    } catch (err) {
+      return res.status(400).json({ error: `Discord no lo ha permitido (${err.message}). Hazlo a mano: dale el rol «${target.name}» al bot.` });
+    }
+    discord.invalidateGuild(req.guild.id);
+    return res.json(await accessReport(req.guild));
   });
 
   // Estado de las bienvenidas/despedidas automáticas (aviso cada minuto)

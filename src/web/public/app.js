@@ -62,6 +62,7 @@
     if (!res.ok) {
       const err = new Error(data.error || `Error ${res.status}`);
       err.status = res.status;
+      err.data = data;
       throw err;
     }
     return data;
@@ -233,10 +234,10 @@
       const qs = new URLSearchParams(location.search);
       if (qs.has('access')) {
         history.replaceState(null, '', `/${location.hash}`);
-        if (qs.get('access') === 'ok' || state.guild.bot?.permissions?.admin) {
+        if (!state.guild.bot?.permissions?.limited) {
           setTimeout(() => toast('Listo: el bot ya ve todos los canales', 'ok'), 300);
         } else {
-          setTimeout(() => adminHelp(qs.get('granted')), 300);
+          setTimeout(() => accessDiagnosis(), 300);
         }
       }
       return renderGuild();
@@ -588,14 +589,16 @@
             h('span.hchip', `🤖 Rol: ${G.bot.highestRole}`))),
         h('a.btn.small', { href: `/invite?guild=${G.guild.id}` }, '🔄 Reautorizar bot')),
       warnings.map((w) => h('div.alert.warn', '⚠️ ', w)),
-      G.bot.permissions.admin ? null : h('div.callout.warn',
+      !G.bot.permissions.limited ? null : h('div.callout.warn',
         h('div.callout-icon', '🔒'),
         h('div.grow',
           h('b', 'El bot no ve los canales privados'),
-          h('p', 'Discord no le enseña al bot los canales en los que no tiene permiso (por ejemplo, los de staff o sanciones), así que no salen en el panel. Pulsa el botón, elige «Autorizar» en Discord y volverás aquí con todos los canales.')),
+          G.bot.permissions.admin
+            ? h('p', 'El bot tiene Administrador, pero Discord no le está pasando ningún canal privado (staff, sanciones…). Pulsa «Ver qué pasa»: el panel lo comprueba con Discord y te dice la causa exacta y cómo arreglarlo.')
+            : h('p', 'Discord no le enseña al bot los canales en los que no tiene permiso (por ejemplo, los de staff o sanciones), así que no salen en el panel. Pulsa «Ver qué pasa»: el panel lo comprueba con Discord y te dice cómo arreglarlo.')),
         h('div.callout-actions',
-          h('a.btn.small.primary', { href: `/invite?guild=${G.guild.id}&full=1` }, '🔓 Dar acceso a todos los canales'),
-          h('button.btn.small', { onclick: () => adminHelp() }, '¿No funciona? Hacerlo a mano'),
+          h('button.btn.small.primary', { onclick: () => accessDiagnosis() }, '🩺 Ver qué pasa'),
+          G.bot.permissions.admin ? null : h('a.btn.small', { href: `/invite?guild=${G.guild.id}&full=1` }, '🔓 Dar acceso a todos los canales'),
           h('button.btn.small.ghost', { onclick: (e) => recheckAccess(e.currentTarget) }, '🔄 Comprobar'))),
       statsBox,
       h('div.two',
@@ -610,7 +613,7 @@
               try {
                 const r = await api('POST', `/guilds/${G.guild.id}/actions/${a.id}`, {});
                 toast(r.message || 'Hecho');
-              } catch (err) { toast(err.message, 'error'); }
+              } catch (err) { if (err.data?.access) accessDiagnosis(err.data.access, err.message); else toast(err.message, 'error'); }
             }),
           }, h('span', m.icon), h('span.qa', h('small', m.name), a.label)))))),
       h('div.card', { style: 'margin-top:16px' },
@@ -697,7 +700,7 @@
           try {
             const r = await api('POST', `/guilds/${G.guild.id}/actions/${a.id}`, {});
             toast(r.message || 'Hecho');
-          } catch (err) { toast(err.message, 'error'); }
+          } catch (err) { if (err.data?.access) accessDiagnosis(err.data.access, err.message); else toast(err.message, 'error'); }
         });
       },
     }, `▶ ${a.label}`));
@@ -932,33 +935,92 @@
     const run = async () => {
       state.guild = await api('GET', `/guilds/${G.guild.id}`);
       renderGuild();
-      if (state.guild.bot.permissions.admin) toast(`Listo: el bot ya ve todos los canales (${state.guild.channels.filter((c) => c.type !== 'category').length})`, 'ok');
-      else toast('Todavía no es administrador. Sigue los pasos de «Hacerlo a mano».', 'error');
+      if (!state.guild.bot.permissions.limited) toast(`Listo: el bot ya ve todos los canales (${state.guild.channels.filter((c) => c.type !== 'category').length})`, 'ok');
+      else accessDiagnosis();
     };
     return btn ? busy(btn, run) : run();
   }
 
-  /** Pasos a mano (siempre funcionan): activar «Administrador» en el rol del bot. */
-  function adminHelp(granted) {
+  /**
+   * Diagnóstico en directo: el panel le pregunta a Discord qué roles tiene el bot, si alguno es
+   * administrador, qué permisos le da Discord de verdad y cuántos canales le deja ver, y explica la causa.
+   */
+  async function accessDiagnosis(pre = null, headline = '') {
     const G = state.guild;
-    const role = G.bot.managedRole || G.bot.highestRole || 'el rol del bot';
-    // granted = permisos que Discord dice que tiene ahora el rol del bot (vacío si no lo dijo)
-    const known = /^\d+$/.test(String(granted ?? ''));
-    const hasAdmin = known && (BigInt(granted) & 8n) === 8n;
-    const intro = !known
-      ? 'Discord no le ha dado al bot el permiso de Administrador al volver a autorizarlo. Hazlo a mano, son 20 segundos:'
-      : hasAdmin
-        ? 'Discord dice que lo ha autorizado, pero todavía no se ha aplicado. Espera unos segundos y pulsa «Comprobar». Si sigue igual, hazlo a mano:'
-        : 'Discord ha vuelto sin el permiso de Administrador (se desmarcó la casilla, o tu cuenta no tiene ese permiso en el servidor). Hazlo a mano, son 20 segundos:';
-    modal('🔓 Dar acceso al bot a todos los canales', [
-      h('p.muted', intro),
-      h('ol.howto',
-        h('li', 'En Discord, entra en tu servidor → ', h('b', 'Ajustes del servidor'), ' → ', h('b', 'Roles'), '.'),
-        h('li', 'Pulsa el rol ', h('b', `«${role}»`), ' (es el del bot).'),
-        h('li', 'Ve a la pestaña ', h('b', 'Permisos'), ', baja hasta ', h('b', 'Administrador'), ' y actívalo.'),
-        h('li', 'Pulsa ', h('b', 'Guardar cambios'), ' y vuelve aquí.')),
-      h('p.muted', 'Si prefieres no hacerlo administrador: en cada canal privado → Editar canal → Permisos → añade ese rol con «Ver canal» y «Enviar mensajes».'),
-    ], { okText: '🔄 Ya está, comprobar', onOk: () => recheckAccess() });
+    const body = h('div.access-diag', h('p.muted', h('span.spin'), ' Comprobando con Discord…'));
+    const done = modal(pre ? '🩺 El bot no tiene permiso' : '🩺 ¿Por qué no salen todos los canales?', [body], { okText: '🔄 Comprobar otra vez', onOk: async () => { await recheckAccess(); } });
+    const botRole = (r) => r.roles.find((x) => x.botRole)?.name || G.bot.managedRole || 'el rol del bot';
+    const facts = (r) => h('details.diag-facts', h('summary', 'Datos que ha devuelto Discord'),
+      h('ul',
+        h('li', `Bot: ${r.bot.name} (${r.bot.id})`),
+        h('li', 'Roles del bot: ', r.roles.length ? r.roles.map((x, i) => [i ? ', ' : '', h('b', x.name), x.botRole ? ' (rol propio)' : '', x.admin ? ' ✅ Administrador' : '']) : 'ninguno'),
+        h('li', `¿Algún rol del bot con Administrador?: ${r.adminOnRole ? 'Sí' : 'No'}`),
+        h('li', `Permisos que Discord le da de verdad: ${r.effectiveAdmin === null ? `no se pudo consultar (${r.effectiveError})` : r.effectiveAdmin ? 'Administrador' : 'sin Administrador'}`),
+        h('li', `El servidor exige verificación en 2 pasos (2FA) para moderar: ${r.mfaRequired ? 'Sí' : 'No'}`),
+        h('li', `Canales que Discord le deja ver: ${r.channelCount ?? '?'} (privados: ${r.privateSeen ?? '?'})`)));
+    const perChannel = (r) => h('p.muted', 'Alternativa que siempre funciona (no necesita Administrador ni 2FA): en cada canal privado → ', h('b', 'Editar canal → Permisos → Añadir miembros o roles'), ' → elige ', h('b', `«${botRole(r)}»`), ' y activa ', h('b', 'Ver canal'), ' y ', h('b', 'Enviar mensajes'), '.');
+    let r = pre;
+    if (!r) {
+      try {
+        r = await api('GET', `/guilds/${G.guild.id}/access`);
+      } catch (e) {
+        body.replaceChildren(h('p', `No se pudo comprobar: ${e.message}`));
+        return done;
+      }
+    }
+    const out = [];
+    // Error al publicar en un canal concreto: qué le falta ahí y cómo dárselo
+    if (headline) out.push(h('div.alert.warn', '⚠️ ', headline));
+    if (r.channel?.missing?.length) {
+      const where = r.channel.name ? `#${r.channel.name}` : 'ese canal';
+      out.push(h('p.muted', 'Arreglo rápido: en Discord, ', h('b', `${where} → Editar canal → Permisos → Añadir miembros o roles`), ' → elige ', h('b', `«${botRole(r)}»`), ' y activa ', r.channel.missing.map((m, i) => [i ? ', ' : '', h('b', m)]), '. Guarda y vuelve a publicar.'));
+    }
+    if (r.verdict === 'error') out.push(h('p', r.error));
+    else if (r.verdict === 'ok' && headline) {
+      out.push(h('p.muted', 'El bot es administrador según Discord, así que debería poder. Espera unos segundos y vuelve a intentarlo; si sigue igual, mira los datos de abajo.'));
+    } else if (r.verdict === 'ok') {
+      out.push(h('p', h('b', '✅ Discord confirma que el bot es administrador'), ` y le deja ver ${r.channelCount} canales (${r.privateSeen} privados).`));
+      out.push(h('p.muted', 'Pulsa «Comprobar otra vez» para recargar la lista del panel.'));
+    } else if (r.verdict === 'mfa') {
+      out.push(h('p', h('b', '🔐 Causa: tu servidor exige verificación en dos pasos (2FA) para moderar.')));
+      out.push(h('p.muted', r.adminOnRole
+        ? `El rol «${botRole(r)}» sí tiene Administrador, pero cuando un servidor exige 2FA para moderar, Discord no deja usar Administrador (ni Gestionar canales, Gestionar roles, Expulsar, Banear…) a un bot si la cuenta que lo creó (la dueña de la aplicación en el Developer Portal) no tiene la 2FA activada. Por eso Discord ${r.effectiveAdmin === false ? 'no le aplica el Administrador' : 'no le pasa ningún canal privado'}.`
+        : `Cuando un servidor exige 2FA para moderar, Discord le quita al bot los permisos de moderación (Gestionar canales, Gestionar roles, Expulsar, Banear…) si la cuenta que lo creó (la dueña de la aplicación en el Developer Portal) no tiene la 2FA activada. Discord confirma que al bot le faltan esos permisos aunque su rol los tenga.`));
+      out.push(h('p', h('b', 'Arréglalo con cualquiera de estas:')));
+      out.push(h('ol.howto',
+        h('li', 'Activa la 2FA en la cuenta de Discord que creó el bot: ', h('b', 'Ajustes de usuario → Mi cuenta → Activar la autenticación en dos pasos'), '. Al momento el bot verá todos los canales.'),
+        h('li', 'O quita ese requisito del servidor (solo el dueño del servidor): ', h('b', 'Ajustes del servidor'), ', busca la opción de ', h('b', 'exigir 2FA para moderar'), ' y desactívala.'),
+        h('li', 'O sin Administrador: el paso de abajo, canal por canal.')));
+      out.push(perChannel(r));
+    } else if (r.verdict === 'blocked') {
+      out.push(h('p', h('b', '⚠️ El rol del bot tiene Administrador, pero Discord no se lo aplica.')));
+      out.push(h('p.muted', 'Mira abajo los datos exactos que ha devuelto Discord. Mientras tanto, esto funciona seguro:'));
+      out.push(perChannel(r));
+    } else {
+      out.push(h('p', h('b', '❌ Ninguno de los roles del bot tiene Administrador.')));
+      const self = r.otherAdmin.filter((x) => x.canSelfAssign);
+      if (r.otherAdmin.length) {
+        out.push(h('p.muted', 'Has activado Administrador en ', r.otherAdmin.map((x, i) => [i ? ', ' : '', h('b', `«${x.name}»`)]), ', pero el bot no tiene ese rol.'));
+        for (const x of self) {
+          const b = h('button.btn.small.primary', { type: 'button' }, `Darle «${x.name}» al bot`);
+          b.addEventListener('click', () => busy(b, async () => {
+            const nr = await api('POST', `/guilds/${G.guild.id}/access/self-role`, { roleId: x.id });
+            toast(nr.verdict === 'ok' ? 'Hecho: el bot ya tiene ese rol' : 'Rol puesto, comprobando…');
+            await recheckAccess();
+          }).catch((e) => toast(e.message, 'error')));
+          out.push(h('div.callout-actions', b));
+        }
+      }
+      out.push(h('ol.howto',
+        h('li', 'En Discord: ', h('b', 'Ajustes del servidor → Roles'), '.'),
+        h('li', 'Pulsa ', h('b', `«${botRole(r)}»`), ' (es el rol propio del bot; tiene el icono de bot).'),
+        h('li', h('b', 'Permisos'), ' → activa ', h('b', 'Administrador'), ' → ', h('b', 'Guardar cambios'), '.'),
+        h('li', 'Vuelve aquí y pulsa «Comprobar otra vez».')));
+      out.push(perChannel(r));
+    }
+    if (r.roles) out.push(facts(r));
+    body.replaceChildren(...out);
+    return done;
   }
 
   /**
@@ -967,12 +1029,12 @@
    */
   function hiddenChannelsHint() {
     const G = state.guild;
-    if (G.bot?.permissions?.admin) return null;
+    if (!G.bot?.permissions?.limited) return null;
     return h('div.pop-foot',
       h('div', h('b', '¿No sale algún canal?'), ' Discord no le enseña al bot los canales privados en los que no tiene permiso.'),
       h('div.callout-actions',
-        h('a.btn.small.primary', { href: `/invite?guild=${G.guild.id}&full=1`, onclick: (e) => e.stopPropagation() }, '🔓 Dar acceso a todos los canales'),
-        h('button.btn.small', { type: 'button', onclick: (e) => { e.stopPropagation(); closePickers(); adminHelp(); } }, 'Hacerlo a mano')));
+        G.bot.permissions.admin ? null : h('a.btn.small.primary', { href: `/invite?guild=${G.guild.id}&full=1`, onclick: (e) => e.stopPropagation() }, '🔓 Dar acceso a todos los canales'),
+        h('button.btn.small', { type: 'button', onclick: (e) => { e.stopPropagation(); closePickers(); accessDiagnosis(); } }, '🩺 Ver qué pasa')));
   }
 
   // Opciones de canales y roles para los selectores
@@ -1546,9 +1608,15 @@
   };
 
   async function act(action, body) {
-    const r = await api('POST', `/guilds/${state.guild.guild.id}/actions/${action}`, body);
-    toast(r.message || 'Hecho');
-    return r;
+    try {
+      const r = await api('POST', `/guilds/${state.guild.guild.id}/actions/${action}`, body);
+      toast(r.message || 'Hecho');
+      return r;
+    } catch (err) {
+      // Falta de permisos: se abre el diagnóstico con lo que ha dicho Discord
+      if (err.data?.access) accessDiagnosis(err.data.access, err.message);
+      throw err;
+    }
   }
 
   async function renderData(main, key) {
