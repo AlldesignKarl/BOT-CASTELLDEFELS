@@ -298,41 +298,59 @@
   }
 
   // ───────────────────────── Servidores ─────────────────────────
-  function renderServers() {
-    const { guilds } = state.me;
-    const cards = guilds.map((g) => h(`div.guild-card${g.botIn ? '' : '.off'}`,
+  function guildCard(g) {
+    return h(`div.guild-card${g.botIn ? '' : '.off'}`,
       h('div.banner', g.icon ? h('img', { src: `https://cdn.discordapp.com/icons/${g.id}/${g.icon}.png?size=128`, alt: '' }) : null),
       h('div.body',
         guildIcon(g),
-        h('div.name', g.name),
-        h('div.meta', g.botIn ? `🟢 Bot activo · ${fmtNum(g.members)} miembros` : '⚪ El bot no está en este servidor'),
+        h('div.info',
+          h('div.name', { title: g.name }, g.name),
+          h('div.meta', g.botIn
+            ? [h('span.badge.ok', '● Bot activo'), g.members ? h('span', `${fmtNum(g.members)} miembros`) : null]
+            : h('span.badge', 'Sin el bot'))),
         g.botIn
           ? h('button.btn.primary', { onclick: () => go(`#/g/${g.id}`) }, 'Abrir panel →')
-          : h('a.btn', { href: `/invite?guild=${g.id}` }, '➕ Invitar el bot'))));
+          : h('a.btn', { href: `/invite?guild=${g.id}` }, '➕ Invitar el bot')));
+  }
+
+  function renderServers() {
+    const { guilds, bot } = state.me;
+    const withBot = guilds.filter((g) => g.botIn);
+    const without = guilds.filter((g) => !g.botIn);
     const diagBox = h('div');
-    if (!guilds.some((g) => g.botIn) || state.me.bot?.mismatch) setTimeout(() => runDiag(diagBox), 0);
-    const refresh = async () => {
+    if (!withBot.length || bot?.mismatch) setTimeout(() => runDiag(diagBox, { auto: true }), 0);
+    const refresh = async (ev) => {
+      const btn = ev?.currentTarget;
+      if (btn) btn.disabled = true;
       try {
         state.me = await api('GET', '/me?fresh=1');
         if (!location.hash.startsWith('#/g/')) renderServers();
-      } catch (e) { toast(e.message, 'error'); }
+        toast('Lista de servidores actualizada', 'ok');
+      } catch (e) { toast(e.message, 'error'); } finally { if (btn) btn.disabled = false; }
     };
-    $app.replaceChildren(topbar(), h('div.container',
-      h('div', { style: 'display:flex;align-items:center;gap:12px;flex-wrap:wrap' },
-        h('h1.page-title', { style: 'flex:1' }, 'Tus servidores'),
-        h('button.btn.small', { onclick: () => runDiag(diagBox), title: 'Comprobar con Discord que todo está bien puesto' }, '🔍 Comprobar instalación'),
-        h('button.btn.small', { onclick: refresh, title: 'Volver a comprobar los servidores' }, '🔄 Actualizar')),
+    const section = (title, list) => (list.length ? [h('div.section-label', title, h('span', String(list.length))), h('div.guilds', list.map(guildCard))] : null);
+    $app.replaceChildren(topbar(), h('div.container.servers-page',
+      h('div.page-head',
+        h('div', h('h1.page-title', 'Tus servidores'), h('p.page-sub', 'Elige un servidor para configurar el bot. Solo salen los servidores que puedes administrar.')),
+        h('div.page-actions',
+          h('button.btn.small', { onclick: () => runDiag(diagBox), title: 'Comprobar con Discord que todo está bien puesto' }, '🔍 Comprobar'),
+          h('button.btn.small', { onclick: refresh, title: 'Volver a cargar la lista de servidores' }, '🔄 Actualizar'))),
+      bot ? h('div.bot-strip',
+        imgOr(bot.avatar, (bot.name || 'B')[0]),
+        h('div.grow', h('b', bot.name), h('small', h('span.live-dot'), withBot.length ? `En línea · en ${withBot.length} de tus servidores` : 'En línea · todavía no está en ninguno de tus servidores')),
+        h('a.btn.small', { href: '/invite' }, '➕ Añadir a otro servidor')) : null,
       diagBox,
-      h('p.page-sub', 'Servidores donde puedes administrar el bot. Si no ves el vuestro, añade el bot o pide un rol con acceso al panel.'),
-      state.me.bot ? h('p.muted', { style: 'margin:-6px 0 18px' }, `🤖 Bot conectado: ${state.me.bot.name}`) : null,
+      !withBot.length && guilds.length ? h('div.callout',
+        h('div.callout-icon', '👉'),
+        h('div', h('b', 'Falta un paso: meter el bot en vuestro servidor'), h('p', 'Pulsa «Invitar el bot» en el servidor de Castelldefels RP, elige «Autorizar» en Discord y volverás aquí con el panel abierto.'))) : null,
       guilds.length
-        ? h('div.guilds', cards)
+        ? [section('Con el bot', withBot), section('Puedes añadir el bot', without)]
         : h('div.card.empty-state', h('div.big', '🏝️'), h('p', 'No tienes servidores que puedas gestionar todavía.'), h('a.btn.primary', { href: '/invite' }, 'Añadir el bot a un servidor'))));
   }
 
-  /** Comprobación real de la instalación (pregunta a Discord) y en qué servidores está el bot. */
-  async function runDiag(box) {
-    box.replaceChildren(h('div.setup-card', { style: 'max-width:none;margin:0 0 20px' }, h('b', '🔍 Comprobando con Discord…')));
+  /** Comprobación real de la instalación (pregunta a Discord). */
+  async function runDiag(box, { auto = false } = {}) {
+    box.replaceChildren(h('div.diag', h('div.diag-head', h('span.spin-sm'), h('b', 'Comprobando con Discord…'))));
     let d;
     try {
       d = await api('GET', '/diag');
@@ -340,17 +358,19 @@
       box.replaceChildren(h('div.alert', h('div', '⚠️ ', e.message)));
       return;
     }
-    const bad = d.checks.filter((c) => !c.ok && !c.optional).length;
-    const rows = d.checks.map((c) => h(`li${c.ok ? '.ok' : ''}`, h('span.dot', c.ok ? '✔' : (c.optional ? '!' : '✖')),
-      h('div', h('b', c.label), c.help ? h('small', c.help) : null)));
-    const guildRows = (d.guilds || []).map((g) => h(`li${g.access === 'ok' ? '.ok' : ''}`, h('span.dot', g.access === 'ok' ? '✔' : '✖'),
-      h('div', h('b', g.name), h('small', g.access === 'ok' ? 'El bot está dentro ✔' : `El bot NO está dentro (Discord responde ${g.access}). Pulsa «Invitar el bot» en ese servidor.`))));
-    box.replaceChildren(h('div.setup-card', { style: 'max-width:none;margin:0 0 20px' },
-      h('b', bad ? `🔍 Comprobación: ${bad} cosa${bad > 1 ? 's' : ''} por arreglar` : '✅ Comprobación: la instalación está bien'),
-      d.app ? h('small.muted', `Aplicación del token: «${d.app.name}» · ID ${d.app.id} · el bot está en ${d.botGuildCount ?? '?'} servidor(es)`) : null,
-      h('ul', rows),
-      guildRows.length ? h('b', { style: 'margin-top:6px' }, 'Tus servidores') : null,
-      guildRows.length ? h('ul', guildRows) : null));
+    const bad = d.checks.filter((c) => !c.ok && !c.optional);
+    const warn = d.checks.filter((c) => !c.ok && c.optional);
+    const list = h('ul.diag-list', d.checks.map((c) => h(`li.${c.ok ? 'ok' : (c.optional ? 'warn' : 'bad')}`,
+      h('span.dot', c.ok ? '✔' : (c.optional ? '!' : '✖')), h('div', h('b', c.label), c.help ? h('small', c.help) : null))));
+    const open = bad.length > 0 || !auto;
+    const details = h('div.diag-body', { hidden: !open }, d.app ? h('small.muted', `Aplicación «${d.app.name}» · ID ${d.app.id}`) : null, list);
+    const toggle = h('button.btn.small.ghost', { onclick: () => { details.hidden = !details.hidden; toggle.textContent = details.hidden ? 'Ver detalles' : 'Ocultar'; } }, open ? 'Ocultar' : 'Ver detalles');
+    const title = bad.length
+      ? `${bad.length} cosa${bad.length > 1 ? 's' : ''} por arreglar en la instalación`
+      : (warn.length ? 'Instalación correcta (con un aviso)' : 'Instalación correcta: todo comprobado con Discord');
+    box.replaceChildren(h(`div.diag.${bad.length ? 'bad' : (warn.length ? 'warn' : 'ok')}`,
+      h('div.diag-head', h('span.diag-ico', bad.length ? '✖' : '✔'), h('b.grow', title), toggle),
+      details));
   }
 
   // Al volver a la pestaña (p. ej. tras invitar el bot en otra), se actualiza la lista sola
@@ -1147,7 +1167,7 @@
     ratings: {
       title: 'Valoraciones de staff', icon: '⭐', search: ['staff_id', 'user_id', 'comment'],
       before: (data) => h('div.card', { style: 'margin-bottom:16px' }, h('div.card-head', tile('🏆', 'Staff', 'sm'), h('div.grow', h('h3', 'Ranking del staff'))), data.ranking.length ? h('div.table-wrap', h('table', h('thead', h('tr', h('th', '#'), h('th', 'Staff'), h('th', 'Media'), h('th', 'Valoraciones'))),
-        h('tbody', data.ranking.map((r, i) => h('tr', h('td', h('b', i + 1)), h('td', user(data.users, r.staff_id)), h('td', h('span', { style: 'color:#facc15' }, `${'★'.repeat(Math.round(r.avg))}${'☆'.repeat(5 - Math.round(r.avg))}`), ` ${Number(r.avg).toFixed(2)}`), h('td', r.count)))))) : h('p.muted', 'Aún no hay valoraciones.')),
+        h('tbody', data.ranking.map((r, i) => h('tr', h('td', { 'data-label': '#' }, h('b', i + 1)), h('td', { 'data-label': 'Staff' }, user(data.users, r.staff_id)), h('td', { 'data-label': 'Media' }, h('span', { style: 'color:#facc15' }, `${'★'.repeat(Math.round(r.avg))}${'☆'.repeat(5 - Math.round(r.avg))}`), ` ${Number(r.avg).toFixed(2)}`), h('td', { 'data-label': 'Valoraciones' }, r.count)))))) : h('p.muted', 'Aún no hay valoraciones.')),
       columns: [
         ['Staff', (r, u) => user(u, r.staff_id)],
         ['Estrellas', (r) => h('span', { style: 'color:#facc15;letter-spacing:1px' }, '★'.repeat(r.stars) + '☆'.repeat(5 - r.stars))],
@@ -1247,7 +1267,7 @@
       const rows = q ? data.rows.filter((r) => def.search.some((k) => String(r[k] ?? '').toLowerCase().includes(q)) || (data.users[r.user_id]?.name || '').toLowerCase().includes(q)) : data.rows;
       count.textContent = `${rows.length} registro${rows.length === 1 ? '' : 's'}`;
       const table = rows.length
-        ? h('div.table-wrap', h('table', h('thead', h('tr', def.columns.map(([t]) => h('th', t)))), h('tbody', rows.map((r, i) => h('tr', def.columns.map(([, fn]) => h('td', fn(r, data.users, load, i))))))))
+        ? h('div.table-wrap', h('table', h('thead', h('tr', def.columns.map(([t]) => h('th', t)))), h('tbody', rows.map((r, i) => h('tr', def.columns.map(([t, fn]) => h('td', { 'data-label': t }, fn(r, data.users, load, i))))))))
         : h('div.card.empty-state', h('div.big', def.icon), h('p', q ? 'No hay resultados para esa búsqueda.' : 'Todavía no hay registros.'));
       body.replaceChildren(def.before ? def.before(data) : '', table);
     };
