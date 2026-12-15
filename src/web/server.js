@@ -149,6 +149,44 @@ function createApp() {
   });
   app.use(express.json({ limit: '512kb' }));
 
+  /**
+   * Comprueba la instalación de verdad, preguntando a Discord: token, que todas las claves sean de la
+   * misma aplicación, clave pública, URLs del portal y permisos especiales. Nunca devuelve secretos.
+   */
+  async function diagnose(req) {
+    const base = publicBaseUrl(req);
+    const checks = [];
+    const add = (id, ok, label, help, extra) => checks.push({ id, ok: !!ok, label, help: ok ? null : help, ...extra });
+    add('database', db.kind === 'postgres' || !process.env.VERCEL, 'Base de datos conectada', 'Vercel → Storage → Neon → Connect (y Redeploy).');
+    let bot = null;
+    let app = null;
+    try {
+      bot = await discord.ensureUser();
+      app = await discord.appInfo();
+    } catch (err) {
+      add('tokenValid', false, 'Discord acepta el DISCORD_TOKEN', `Discord rechaza el token (${err.status || err.message}). Portal de Discord → Bot → Reset Token y cámbialo en Vercel.`);
+      return { checks, base };
+    }
+    add('tokenValid', true, `Discord acepta el DISCORD_TOKEN (bot «${bot.globalName || bot.username}»)`);
+    const cid = (process.env.CLIENT_ID || '').trim();
+    add('sameApp', !cid || cid === app.id, 'CLIENT_ID es de la misma aplicación que el token',
+      `El token es de la aplicación «${app.name}» (ID ${app.id}) pero CLIENT_ID es ${cid}. Pon en CLIENT_ID el Application ID de la aplicación del token, o pon el token de la otra.`);
+    const pk = require('../discord/interactions').publicKeyHex();
+    add('publicKeyMatches', pk && pk.toLowerCase() === String(app.verify_key || '').toLowerCase(), 'La Public Key es la de esa aplicación',
+      `La Public Key de Vercel no coincide con la de «${app.name}». Cópiala de General Information de esa aplicación.`);
+    const wantInter = `${base}/interactions`;
+    add('interactionsUrl', (app.interactions_endpoint_url || '').replace(/\/+$/, '') === wantInter, 'Interactions Endpoint URL puesta en Discord',
+      `En el portal (General Information) pon: ${wantInter}${app.interactions_endpoint_url ? ` (ahora pone ${app.interactions_endpoint_url})` : ''}`);
+    const wantCb = `${base}/callback`;
+    const redirects = app.redirect_uris || [];
+    add('redirectUrl', redirects.includes(wantCb), 'Redirect de OAuth2 puesto en Discord', `En el portal (OAuth2 → Redirects) añade: ${wantCb}`);
+    add('noCodeGrant', !app.bot_require_code_grant, '«Requires OAuth2 Code Grant» desactivado', 'Portal → Bot → desactiva «Requires OAuth2 Code Grant» y guarda.');
+    const flags = Number(app.flags || 0);
+    add('membersIntent', (flags & (1 << 14)) || (flags & (1 << 15)), 'Intent «Server Members» activado',
+      'Portal → Bot → Privileged Gateway Intents → activa «Server Members Intent» y guarda.', { optional: true });
+    return { checks, base, bot: { id: bot.id, name: bot.globalName || bot.username }, app: { id: app.id, name: app.name } };
+  }
+
   // ───────── Tareas programadas (cron de Vercel o la pieza 24/7) ─────────
   app.get('/api/cron', rateLimit({ windowMs: 60_000, limit: 10 }), async (req, res) => {
     const secret = process.env.CRON_SECRET;
@@ -172,10 +210,9 @@ function createApp() {
     res.set('Cache-Control', 'no-store');
     const setup = setupStatus();
     if (setup.token) {
-      // ¿El token funciona y es del mismo bot que CLIENT_ID? (solo sí/no)
-      const bot = await Promise.race([discord.ensureUser(), new Promise((r) => setTimeout(() => r(null), 4000))]).catch(() => null);
-      setup.tokenValid = !!bot;
-      if (bot) setup.sameApp = !process.env.CLIENT_ID || process.env.CLIENT_ID.trim() === bot.id;
+      // Comprobación real contra Discord (solo sí/no, nunca valores)
+      const d = await Promise.race([diagnose(req), new Promise((r) => setTimeout(() => r(null), 6000))]).catch(() => null);
+      if (d) for (const c of d.checks) setup[c.id] = c.ok;
     }
     res.json({ ok: true, setup });
   });
@@ -227,8 +264,9 @@ function createApp() {
       if (!userRes.ok) throw new Error(`user ${userRes.status}`);
       const user = await userRes.json();
       const guilds = guildsRes.ok ? await guildsRes.json() : [];
-      // El token de Discord del usuario no se guarda: solo lo necesario para el panel
-      fetch(`${DISCORD_API}/oauth2/token/revoke`, {
+      // El token de Discord del usuario no se guarda: solo lo necesario para el panel.
+      // Si la autorización incluía invitar al bot, NO se revoca (podría sacar al bot del servidor).
+      if (!addedGuild) fetch(`${DISCORD_API}/oauth2/token/revoke`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ client_id: clientId(), client_secret: clientSecret, token: token.access_token, token_type_hint: 'access_token' }),
@@ -323,6 +361,35 @@ function createApp() {
     botGuildsCache = { at: Date.now(), list };
     return list;
   }
+
+  // Diagnóstico completo para el usuario con sesión: lo anterior + en qué servidores está el bot de verdad
+  api.get('/diag', async (req, res) => {
+    try {
+      const d = await diagnose(req);
+      if (d.bot) {
+        const list = await discord.listBotGuilds();
+        botGuildsCache = { at: Date.now(), list };
+        const inBot = new Set(list.map((g) => g.id));
+        d.botGuildCount = list.length;
+        d.guilds = [];
+        for (const g of (req.session.guilds || []).filter((x) => x.owner || (BigInt(x.permissions || 0) & 0x28n))) {
+          const entry = { id: g.id, name: g.name, inList: inBot.has(g.id) };
+          try {
+            await discord.getRestClient().rest.get(`/guilds/${g.id}`);
+            entry.access = 'ok';
+          } catch (err) {
+            entry.access = `${err.status || ''} ${err.code || ''}`.trim() || 'error';
+          }
+          d.guilds.push(entry);
+          if (d.guilds.length >= 15) break;
+        }
+      }
+      res.json(d);
+    } catch (err) {
+      console.error('[panel] diag', err);
+      res.status(500).json({ error: 'No se pudo hacer la comprobación' });
+    }
+  });
 
   api.get('/me', async (req, res) => {
     try {

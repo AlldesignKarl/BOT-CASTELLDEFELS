@@ -148,9 +148,20 @@ async function listBotGuilds() {
   return out;
 }
 
+/** Datos de la aplicación del bot según Discord (ID, clave pública, URLs configuradas...). Caché 30 s. */
+let appCache = { at: 0, promise: null };
+function appInfo({ force = false } = {}) {
+  if (!force && appCache.promise && Date.now() - appCache.at < 30_000) return appCache.promise;
+  const c = getRestClient();
+  const promise = c.rest.get(Routes.currentApplication());
+  appCache = { at: Date.now(), promise };
+  promise.catch(() => { appCache = { at: 0, promise: null }; });
+  return promise;
+}
+
 /** Olvida los datos en caché de un servidor (p. ej. tras guardar cambios). */
 function invalidateGuild(guildId) {
   guildLoads.delete(guildId);
 }
 
-module.exports = { getRestClient, ensureUser, hydrateGuild, fetchAllMembers, listBotGuilds, invalidateGuild };
+module.exports = { getRestClient, ensureUser, hydrateGuild, fetchAllMembers, listBotGuilds, invalidateGuild, appInfo };
