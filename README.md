@@ -6,10 +6,10 @@ Funciona de **dos formas** (podéis usar una o las dos):
 
 | | Qué hace | Dónde |
 |---|---|---|
-| **Vercel** (recomendado) | Panel web + todos los comandos `/`, botones y formularios | Gratis en Vercel, sin ordenador encendido |
-| **Pieza 24/7** (opcional) | Bienvenidas/despedidas, autoroles, blacklist al entrar, sorteos y sanciones a su hora exacta | Cualquier sitio que esté encendido siempre |
+| **Vercel** (recomendado) | Panel web, todos los comandos `/`, botones y formularios, **y bienvenidas/despedidas 24/7** (con el aviso de cada minuto, paso 9) | Gratis en Vercel, sin ordenador encendido |
+| **Pieza 24/7** (opcional) | Lo mismo pero al instante, más autoroles, blacklist al entrar, sorteos y sanciones a su hora exacta | Cualquier sitio que esté encendido siempre |
 
-> Sin la pieza 24/7 todo funciona menos los mensajes de bienvenida/despedida y los autoroles al entrar. Los sorteos, encuestas y sanciones temporales se cierran igualmente cuando alguien usa el bot o el panel (y como mínimo una vez al día).
+> Solo con Vercel + el aviso de cada minuto, las bienvenidas y despedidas llegan en menos de un minuto. Los sorteos, encuestas y sanciones temporales se cierran como mínimo cada hora (y al momento cuando alguien usa el bot o el panel). Si además tenéis la pieza 24/7 encendida, el aviso se queda callado para no repetir mensajes.
 
 ---
 
@@ -59,9 +59,20 @@ En Discord → Ajustes del servidor → **Roles**, arrastra el rol del bot **por
 ### 8. Configurar desde el panel
 Cada módulo tiene vista previa en directo y botones para publicar los paneles (verificación, normativa, tickets…). En **Resumen** tienes una lista de *Puesta en marcha* con lo que falta.
 
+### 9. 🕐 Bienvenidas y despedidas 24/7 (gratis, 5 minutos)
+Discord no avisa a Vercel cuando alguien entra o sale, así que un servicio gratuito llama al bot **cada minuto** y él compara la lista de miembros.
+1. **Discord Developer Portal** → tu aplicación → **Bot** → *Privileged Gateway Intents* → activa **SERVER MEMBERS INTENT** → **Save Changes**.
+2. *(Recomendado)* **Vercel** → *Settings* → *Environment Variables* → añade `CRON_SECRET` con una contraseña larga que te inventes → **Save** → *Deployments* → **Redeploy**.
+3. Crea una cuenta gratis en https://cron-job.org → **Create cronjob**:
+   - **URL**: `https://TU-PROYECTO.vercel.app/api/cron?key=TU_CRON_SECRET` (sin `?key=…` si no pusiste `CRON_SECRET`).
+   - **Execution schedule**: *Every 1 minute* → **Create**.
+4. En el panel → **Bienvenida** y **Despedida** → elige el canal → **Guardar**. El recuadro de abajo pasa a **«Activas · se revisa cada minuto»** (puedes pulsar *Revisar ahora*).
+
+> La revisión de cada minuto no toca la base de datos salvo cuando entra o sale alguien (y una vez por hora), así que no gasta las horas gratis de Neon.
+
 ---
 
-## 🤝 Pieza 24/7 (bienvenidas, despedidas y autoroles) — opcional
+## 🤝 Pieza 24/7 (al instante + autoroles) — opcional
 
 Es el mismo código arrancado en modo compañero, conectado a la **misma base de datos**. Sirve cualquier equipo que esté siempre encendido (un PC, una Raspberry, un VPS o un hosting de bots de Discord que ejecute Node.js 20 o superior).
 
@@ -135,7 +146,7 @@ Escribe `/ayuda` en Discord para ver la lista con explicaciones.
 - **No salen los comandos `/`** → entra al servidor desde el panel (los registra) y recarga Discord.
 - **«No puedo dar ese rol»** → el rol del bot está por debajo (paso 7).
 - **No puedo iniciar sesión en el panel** → revisa `CLIENT_SECRET` y que el Redirect sea exactamente `https://TU-PROYECTO.vercel.app/callback`.
-- **No llegan las bienvenidas** → necesitan la pieza 24/7 y el intent *SERVER MEMBERS*.
+- **No llegan las bienvenidas** → mira el recuadro de *Bienvenida* en el panel: dice si falta el canal, el intent *SERVER MEMBERS* o el aviso de cada minuto (paso 9).
 
 ---
 

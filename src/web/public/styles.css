@@ -663,3 +663,11 @@ body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-i
 .quick .btn { gap: 10px; align-items: center; }
 .quick .btn .qa { display: flex; flex-direction: column; line-height: 1.25; }
 .quick .btn .qa small { font-size: 10.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+
+/* Bienvenidas automáticas */
+.callout.mw { align-items: center; margin-bottom: 16px; }
+.callout.mw.warn { border-color: rgba(245,158,11,.45); background: rgba(245,158,11,.08); }
+.callout.mw .help { margin-top: 4px; }
+.mw-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+.mw-url { font-family: ui-monospace, monospace; font-size: 12.5px; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); word-break: break-all; flex: 1 1 260px; }
+@media (max-width: 700px) { .callout.mw { flex-wrap: wrap; } .callout.mw > .btn { width: 100%; } }

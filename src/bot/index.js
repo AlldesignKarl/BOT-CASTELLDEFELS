@@ -14,6 +14,11 @@ const staff = require('./modules/staff');
 const tickets = require('./modules/tickets');
 
 function startScheduler(client) {
+  // Latido: avisa a Vercel de que la pieza 24/7 está encendida (así no se duplican bienvenidas)
+  const { HEARTBEAT_KEY } = require('./modules/memberWatch');
+  const beat = () => require('../database').kvSet(HEARTBEAT_KEY, Date.now(), 5 * 60_000).catch(() => {});
+  setInterval(beat, 60_000);
+  beat();
   const tick = () => core.runScheduledTasks(client).catch((err) => console.error('[tareas]', err?.message || err));
   setInterval(tick, 30_000);
   setTimeout(tick, 5_000);

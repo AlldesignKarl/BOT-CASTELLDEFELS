@@ -100,6 +100,7 @@ function createApp() {
   const actions = require('./actions');
   const core = require('../bot/core');
   const discord = require('../discord/client');
+  const memberWatch = require('../bot/modules/memberWatch');
   const { handleRequest } = require('../discord/interactions');
   const secure = publicBaseUrl().startsWith('https://') || !!process.env.VERCEL;
   // El ID de la aplicación coincide con el del bot: si falta CLIENT_ID se usa el del bot
@@ -188,18 +189,43 @@ function createApp() {
   }
 
   // ───────── Tareas programadas (cron de Vercel o la pieza 24/7) ─────────
+  // También lo llama un aviso externo cada minuto (cron-job.org) para las bienvenidas y despedidas.
+  // La clave se puede mandar como «Authorization: Bearer ...» o como ?key=... en la dirección.
+  const sameSecret = (given, secret) => {
+    const a = Buffer.from(String(given || ''));
+    const b = Buffer.from(String(secret));
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  };
   app.get('/api/cron', rateLimit({ windowMs: 60_000, limit: 10 }), async (req, res) => {
+    res.set('Cache-Control', 'no-store');
     const secret = process.env.CRON_SECRET;
-    const auth = req.get('authorization') || '';
-    const expected = `Bearer ${secret}`;
-    if (secret && (auth.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(auth), Buffer.from(expected)))) {
-      return res.status(401).json({ error: 'No autorizado' });
+    if (secret) {
+      const bearer = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
+      const key = typeof req.query.key === 'string' ? req.query.key : '';
+      if (!sameSecret(bearer, secret) && !sameSecret(key, secret)) return res.status(401).json({ error: 'No autorizado' });
     }
     try {
       const client = discord.getRestClient();
       await discord.ensureUser();
-      const ran = await core.runScheduledTasks(client);
-      return res.json({ ok: true, ran });
+      // En una revisión normal no se toca la base de datos (para que la gratuita pueda dormir):
+      // las tareas programadas van como mucho una vez por hora y los miembros se comparan en memoria.
+      const work = (async () => {
+        const members = await memberWatch.watchAll(client, {
+          listBotGuilds: discord.listBotGuilds,
+          hydrateGuild: discord.hydrateGuild,
+          runTasks: () => core.runScheduledTasks(client),
+        });
+        return { ran: members.tasks, members };
+      })();
+      // Responde como mucho en 20 s (los avisos externos cortan a los 30 s) y sigue trabajando en segundo plano
+      const result = await Promise.race([work, new Promise((r) => { setTimeout(() => r(null), 20_000); })]);
+      if (!result) {
+        keepAlive(work);
+        return res.json({ ok: true, background: true });
+      }
+      const summary = {};
+      for (const [id, r] of Object.entries(result.members?.guilds || {})) summary[id] = r;
+      return res.json({ ok: true, tasks: result.ran, members: summary });
     } catch (err) {
       console.error('[cron]', err);
       return res.status(500).json({ error: 'Error ejecutando las tareas' });
@@ -506,6 +532,24 @@ function createApp() {
       const result = await actions.run(req.params.action, { guild: req.guild, userId: req.session.user.id, body: req.body || {} });
       console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) ejecutó ${req.params.action} en ${req.guild.id}`);
       res.json({ ok: true, ...result });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  // Estado de las bienvenidas/despedidas automáticas (aviso cada minuto)
+  api.get('/guilds/:guildId/memberwatch', guildAccess, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const st = await memberWatch.watchStatus(req.guild.id);
+    res.json({ ...st, cronUrl: `${publicBaseUrl(req)}/api/cron`, hasSecret: !!process.env.CRON_SECRET, vercel: !!process.env.VERCEL });
+  });
+  api.post('/guilds/:guildId/memberwatch/run', writeLimit, guildAccess, async (req, res) => {
+    try {
+      const client = discord.getRestClient();
+      await discord.ensureUser();
+      const r = await memberWatch.watchGuild(client, req.guild.id, { hydrateGuild: discord.hydrateGuild });
+      await memberWatch.persistStatus([req.guild.id]);
+      res.json({ ok: true, result: r, status: await memberWatch.watchStatus(req.guild.id) });
     } catch (err) {
       res.status(400).json({ error: err.message });
     }

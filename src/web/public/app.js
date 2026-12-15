@@ -667,6 +667,7 @@
       crumbs(mod.group, mod.name),
       h('div.mod-hero', tile(mod.icon, mod.group, 'lg'), h('div.grow', h('h2', mod.name), h('p', mod.description || '')), enable),
       actions.length ? h('div.actions-bar', actions) : null,
+      ['welcome', 'goodbye'].includes(mod.key) ? memberWatchBox(G.guild.id, G.config[mod.key], mod.key) : null,
     ]);
     if (mod.preview) {
       preview = h('div.dc');
@@ -677,6 +678,63 @@
     } else {
       append(main, [cards]);
     }
+  }
+
+  // ───────── Bienvenidas automáticas: estado del aviso cada minuto ─────────
+  function memberWatchBox(guildId, modCfg = {}, key = 'welcome') {
+    const box = h('div.callout.mw', h('div.callout-icon', '⏳'), h('div.grow', h('b', 'Comprobando las bienvenidas automáticas…')));
+    const ago = (t) => {
+      const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+      return s < 60 ? `hace ${s} s` : s < 3600 ? `hace ${Math.round(s / 60)} min` : `hace ${Math.round(s / 3600)} h`;
+    };
+    const draw = (st) => {
+      box.innerHTML = '';
+      box.className = 'callout mw';
+      const g = st.guild;
+      let icon = '✅';
+      let title;
+      let text;
+      const what = key === 'goodbye' ? 'despedidas' : 'bienvenidas';
+      if (!(modCfg.enabled && modCfg.channel)) {
+        icon = 'ℹ️'; box.classList.add('warn');
+        title = `Falta elegir el canal de ${what}`;
+        text = `Activa el módulo, elige el canal abajo y pulsa «Guardar». ${st.active || st.companion ? 'El aviso de cada minuto ya funciona: en cuanto guardes, empezarán a salir solas.' : 'Después falta el aviso de cada minuto (te explico abajo cómo).'}`;
+      } else if (st.companion) {
+        title = 'Activas al instante (pieza 24/7 encendida)';
+        text = 'La pieza 24/7 está conectada y da la bienvenida y la despedida en el momento.';
+      } else if (st.active && g?.reason === 'intent') {
+        icon = '⚠️'; box.classList.add('warn');
+        title = 'Falta activar «Server Members Intent»';
+        text = 'Discord no deja ver la lista de miembros. Portal de desarrolladores → tu app → Bot → Privileged Gateway Intents → activa «Server Members Intent» y guarda.';
+      } else if (st.active) {
+        title = 'Activas · se revisa cada minuto';
+        text = `Aviso de cada minuto recibido ${ago(st.lastTick)}${g?.members ? ` · ${g.members} miembros vigilados` : ''}. Cuando alguien entre o salga, el mensaje saldrá en menos de 1 minuto.`;
+      } else {
+        icon = '🕒'; box.classList.add('warn');
+        title = st.lastTick ? `Paradas · última revisión ${ago(st.lastTick)}` : 'Aún sin activar';
+        text = 'Falta el aviso de cada minuto. Crea una tarea gratis en cron-job.org que abra esta dirección cada minuto:';
+      }
+      const parts = [h('b', title), h('div.help', text)];
+      if (!st.companion && !st.active) {
+        const url = `${st.cronUrl}${st.hasSecret ? '?key=TU_CRON_SECRET' : ''}`;
+        const code = h('code.mw-url', url);
+        parts.push(h('div.mw-row', code, h('button.btn.small', { onclick: () => { navigator.clipboard?.writeText(url); toast('Dirección copiada'); } }, '📋 Copiar')));
+        if (st.hasSecret) parts.push(h('div.help', 'Cambia TU_CRON_SECRET por el valor que pusiste en Vercel en la variable CRON_SECRET.'));
+      }
+      const run = h('button.btn.small', {
+        onclick: (e) => busy(e.currentTarget, async () => {
+          try {
+            const r = await api('POST', `/guilds/${guildId}/memberwatch/run`, {});
+            const x = r.result || {};
+            toast(x.skipped === 'sin-intent' ? 'Falta activar «Server Members Intent» en Discord' : x.skipped === 'sin-modulos' ? 'Activa la bienvenida o la despedida y elige su canal' : `Lista de miembros leída: ${x.members ?? '?'} miembros`, x.skipped === 'sin-intent' ? 'error' : undefined);
+            draw({ ...st, ...r.status, guild: r.status?.guild });
+          } catch (err) { toast(err.message, 'error'); }
+        }),
+      }, '🔄 Revisar ahora');
+      append(box, [h('div.callout-icon', icon), h('div.grow', parts), run]);
+    };
+    api('GET', `/guilds/${guildId}/memberwatch`).then(draw).catch(() => { box.remove(); });
+    return box;
   }
 
   // ───────── Campos ─────────
