@@ -1404,10 +1404,13 @@
     embed.append(h('div.f', G.config.general.footerText || G.guild.name));
 
     const extras = [];
+    const btns = [];
     if (p.button) {
       const label = p.button in c ? c[p.button] : p.button;
-      if (label) extras.push(h('div.dc-buttons', h('span.dc-button', label)));
+      if (label) btns.push(h('span.dc-button', label));
     }
+    for (const [toggle, labelKey, emoji] of p.toggleButtons || []) if (c[toggle]) btns.push(h('span.dc-button.grey', `${emoji} ${c[labelKey] || ''}`));
+    if (btns.length) extras.push(h('div.dc-buttons', btns));
     if (p.select && Array.isArray(c[p.select])) {
       if (c.panelStyle === 'buttons') extras.push(h('div.dc-buttons', c[p.select].map((x) => h('span.dc-button.grey', `${x.emoji || ''} ${x.name}`))));
       else {
