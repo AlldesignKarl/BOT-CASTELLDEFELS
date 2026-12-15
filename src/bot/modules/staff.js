@@ -7,6 +7,7 @@ const { fetchGuild, fetchAllMembers } = require('../utils/guilds');
 const { getTextChannel, dm, sendLog, button, row, buildModal, getModalValue, debounce } = require('../utils/helpers');
 const { canUse, isStaff, botCanManageRole, hasAnyRole } = require('../utils/permissions');
 const { ts, isoToEs, todayIn } = require('../utils/time');
+const { withBanner, keepBanner } = require('../utils/premium');
 
 const stars = (n) => '⭐'.repeat(n) + '☆'.repeat(5 - n);
 
@@ -122,13 +123,13 @@ async function publishStaffTeams(guild, channelId) {
     const ch = await getTextChannel(guild, saved.channelId);
     const msg = ch ? await ch.messages.fetch(saved.messageId).catch(() => null) : null;
     if (msg) {
-      await msg.edit(staffTeamsPayload(guild));
+      await msg.edit(keepBanner(msg, staffTeamsPayload(guild)));
       return ch;
     }
   }
   const channel = await getTextChannel(guild, targetId);
   if (!channel) throw new Error('No hay canal de equipos de staff configurado.');
-  const msg = await channel.send(staffTeamsPayload(guild));
+  const msg = await channel.send(await withBanner(guild, staffTeamsPayload(guild), { kind: 'staff', subtitle: 'Conoce al equipo que cuida del servidor' }));
   await setState(guild.id, 'staffTeamsMessage', { channelId: channel.id, messageId: msg.id });
   return channel;
 }
@@ -140,7 +141,7 @@ async function refreshStaffTeams(guild) {
   if (!saved) return;
   const ch = await getTextChannel(guild, saved.channelId);
   const msg = ch ? await ch.messages.fetch(saved.messageId).catch(() => null) : null;
-  if (msg) await msg.edit(staffTeamsPayload(guild)).catch(() => {});
+  if (msg) await msg.edit(keepBanner(msg, staffTeamsPayload(guild))).catch(() => {});
 }
 
 /** Al cambiar roles de alguien, se actualiza el panel si afecta a algún equipo. */

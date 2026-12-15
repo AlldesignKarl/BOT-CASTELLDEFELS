@@ -7,6 +7,7 @@ const { makeEmbed, fill, userVars, reply, truncate } = require('../utils/embeds'
 const { getTextChannel, dm, sendLog, button, linkButton, row, buildModal, getModalValue } = require('../utils/helpers');
 const { canUse, botCanManageRole } = require('../utils/permissions');
 const { ts } = require('../utils/time');
+const { withBanner, keepBanner } = require('../utils/premium');
 
 // ═════════════════════════ SOLICITUD DE ROLES ═════════════════════════
 const getRoleRequest = async (id) => (await db.get('SELECT * FROM role_requests WHERE id = ?', id)) || null;
@@ -260,7 +261,7 @@ async function publishDonations(guild, channelId) {
   const cfg = getConfig(guild.id);
   const channel = await getTextChannel(guild, channelId || cfg.donations.channel);
   if (!channel) throw new Error('No hay canal de donaciones configurado.');
-  await channel.send(donationsPayload(guild));
+  await channel.send(await withBanner(guild, donationsPayload(guild), { kind: 'donations', subtitle: 'Gracias por apoyar al servidor' }));
   return channel;
 }
 
@@ -319,7 +320,7 @@ async function publishSchedule(guild, channelId) {
   const cfg = getConfig(guild.id);
   const channel = await getTextChannel(guild, channelId || cfg.schedule.channel);
   if (!channel) throw new Error('No hay canal de horarios configurado.');
-  await channel.send(schedulePayload(guild));
+  await channel.send(await withBanner(guild, schedulePayload(guild), { kind: 'schedule', subtitle: 'Consulta cuándo está abierto el servidor' }));
   return channel;
 }
 

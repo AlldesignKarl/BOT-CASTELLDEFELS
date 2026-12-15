@@ -3,6 +3,7 @@ const { getConfig } = require('../../config');
 const { makeEmbed, fill, userVars, chunkText, reply } = require('../utils/embeds');
 const { getTextChannel, button, linkButton, row } = require('../utils/helpers');
 const { botCanManageRole } = require('../utils/permissions');
+const { withBanner } = require('../utils/premium');
 
 /** Mensajes de la normativa (se divide en varios si es muy larga). */
 function rulesMessages(guild, { attachment } = {}) {
@@ -37,7 +38,9 @@ async function publishRules(guild, channelId, opts = {}) {
   const cfg = getConfig(guild.id);
   const channel = await getTextChannel(guild, channelId || cfg.rules.channel);
   if (!channel) throw new Error('No hay canal de normativa configurado o el bot no puede verlo.');
-  for (const msg of rulesMessages(guild, opts)) await channel.send(msg);
+  const msgs = rulesMessages(guild, opts);
+  if (msgs.length) msgs[0] = await withBanner(guild, msgs[0], { kind: 'rules', subtitle: 'Léela antes de empezar a rolear' });
+  for (const msg of msgs) await channel.send(msg);
   return channel;
 }
 

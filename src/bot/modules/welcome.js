@@ -2,7 +2,7 @@ const { AttachmentBuilder } = require('discord.js');
 const { getConfig } = require('../../config');
 const { makeEmbed, fill, userVars } = require('../utils/embeds');
 const { getTextChannel, dm, sendLog } = require('../utils/helpers');
-const { welcomeCard } = require('../utils/images');
+const { memberCard } = require('../utils/premium');
 const { botCanManageRole } = require('../utils/permissions');
 const moderation = require('./moderation');
 
@@ -16,14 +16,19 @@ async function buildMemberMessage(member, kind) {
   let image = c.image || null;
 
   if (c.mode !== 'embed' && !c.image) {
-    const buf = await welcomeCard({
+    const buf = await memberCard({
+      kind,
       avatarUrl: user.displayAvatarURL({ extension: 'png', size: 256 }),
       title: fill(c.cardTitle, vars),
       name: vars['user.name'],
       subtitle: fill(c.cardSubtitle, vars),
       background: c.cardBackground,
       accent: c.color,
-    }).catch(() => null);
+      serverName: vars.server || member.guild.name,
+      serverIcon: member.guild.iconURL?.({ extension: 'png', size: 256 }),
+      memberCount: member.guild.memberCount,
+      date: vars.date,
+    }).catch((e) => { console.error('[tarjeta]', e?.message || e); return null; });
     if (buf) {
       const name = kind === 'welcome' ? 'bienvenida.png' : 'despedida.png';
       files.push(new AttachmentBuilder(buf, { name }));

@@ -8,6 +8,7 @@ const { fetchGuild, fetchAllMembers } = require('../utils/guilds');
 const { getTextChannel, button, linkButton, row, debounce, disableComponents, buildModal, getModalValue } = require('../utils/helpers');
 const { canUse } = require('../utils/permissions');
 const { ts } = require('../utils/time');
+const { withBanner, keepBanner } = require('../utils/premium');
 
 async function fetchMessage(guild, channelId, messageId) {
   const ch = await getTextChannel(guild, channelId);
@@ -332,7 +333,8 @@ async function announceStatus(guild, status, { extraContent, channelId } = {}) {
   const components = def.connect && c.connectUrl ? [row(linkButton(c.connectUrl, 'Conectarse', '🎮'))] : [];
   const mention = serverMention(cfg);
   const content = [mention.content, extraContent].filter(Boolean).join('\n') || undefined;
-  await channel.send({ content: content?.slice(0, 2000), embeds: [embed], components, allowedMentions: { ...mention.allowedMentions, users: extraContent ? undefined : [] } });
+  const SUBS = { open: '¡Ya puedes entrar a rolear!', closed: 'Volvemos pronto. ¡Gracias por jugar!', restart: 'El servidor se está reiniciando', maintenance: 'Estamos mejorando el servidor' };
+  await channel.send(await withBanner(guild, { content: content?.slice(0, 2000), embeds: [embed], components, allowedMentions: { ...mention.allowedMentions, users: extraContent ? undefined : [] } }, { kind: def.prefix, subtitle: SUBS[def.prefix] }));
   if (c.statusChannel) {
     const sc = guild.channels.cache.get(c.statusChannel);
     if (sc) sc.setName(def.channelName).catch(() => {});
@@ -373,7 +375,7 @@ async function refreshVote(guild, id) {
   const v = await getVote(id);
   if (!v) return;
   const msg = await fetchMessage(guild, v.channel_id, v.message_id);
-  if (msg) await msg.edit(await votePayload(getConfig(guild.id), guild, v)).catch(() => {});
+  if (msg) await msg.edit(keepBanner(msg, await votePayload(getConfig(guild.id), guild, v))).catch(() => {});
 }
 
 async function startVote(guild, creator, { required, durationMinutes, channelId } = {}) {
@@ -387,7 +389,7 @@ async function startVote(guild, creator, { required, durationMinutes, channelId 
   const info = (await db.run('INSERT INTO server_votes (guild_id, channel_id, required, ends_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id', guild.id, channel.id, required || c.voteRequired, now + (durationMinutes || c.voteDurationMinutes) * 60_000, creator.id, now));
   const v = await getVote(info.lastId);
   const mention = serverMention(cfg);
-  const msg = await channel.send({ ...mention, ...await votePayload(cfg, guild, v) });
+  const msg = await channel.send(await withBanner(guild, { ...mention, ...await votePayload(cfg, guild, v) }, { kind: 'vote', subtitle: '¡Vota para abrir el servidor!' }));
   (await db.run('UPDATE server_votes SET message_id = ? WHERE id = ?', msg.id, v.id));
   return channel;
 }

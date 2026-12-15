@@ -6,6 +6,7 @@ const { fetchGuild, fetchAllMembers } = require('../utils/guilds');
 const { sendLog, getTextChannel, dm } = require('../utils/helpers');
 const { botCanManageRole, isAdmin, hasAnyRole, canUse } = require('../utils/permissions');
 const { formatDuration, ts } = require('../utils/time');
+const { withBanner, keepBanner } = require('../utils/premium');
 
 const MAX_TIMEOUT = 28 * 86_400_000;
 
@@ -188,7 +189,7 @@ async function publishSanctionsInfo(guild, channelId) {
   const cfg = getConfig(guild.id);
   const channel = await getTextChannel(guild, channelId || cfg.sanctions.infoChannel);
   if (!channel) throw new Error('No hay canal de información de sanciones configurado.');
-  await channel.send(sanctionsInfoPayload(guild));
+  await channel.send(await withBanner(guild, sanctionsInfoPayload(guild), { kind: 'sanctions', subtitle: 'Conoce las sanciones y cómo se aplican' }));
   return channel;
 }
 

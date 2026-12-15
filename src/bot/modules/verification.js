@@ -7,6 +7,7 @@ const { getTextChannel, buildModal, getModalValue, button, row, sendLog } = requ
 const { captchaImage, randomCode } = require('../utils/images');
 const { botCanManageRole } = require('../utils/permissions');
 const { ts } = require('../utils/time');
+const { withBanner, keepBanner } = require('../utils/premium');
 
 // Captchas pendientes y bloqueos: se guardan en la base de datos (válido con varias instancias en Vercel)
 const CAPTCHA_TTL = 5 * 60_000;
@@ -39,7 +40,7 @@ async function publishPanel(guild, channelId) {
   const cfg = getConfig(guild.id);
   const channel = await getTextChannel(guild, channelId || cfg.verification.channel);
   if (!channel) throw new Error('No hay canal de verificación configurado o el bot no puede verlo.');
-  await channel.send(panelPayload(guild));
+  await channel.send(await withBanner(guild, panelPayload(guild), { kind: 'verify', subtitle: 'Pulsa el botón para acceder al servidor' }));
   return channel;
 }
 

@@ -10,6 +10,7 @@ const { getTextChannel, dm, sendLog, button, row, buildModal, getModalValue, saf
 const { hasAnyRole, isOwner, hasAdminPerm } = require('../utils/permissions');
 const { createTranscript } = require('../utils/transcript');
 const { formatDuration, ts } = require('../utils/time');
+const { withBanner, keepBanner } = require('../utils/premium');
 
 const STAFF_PERMS = [
   PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory,
@@ -102,7 +103,7 @@ async function publishPanel(guild, channelId) {
   const cfg = getConfig(guild.id);
   const channel = await getTextChannel(guild, channelId || cfg.tickets.panelChannel);
   if (!channel) throw new Error('No hay canal del panel de tickets configurado o el bot no puede verlo.');
-  await channel.send(panelPayload(guild));
+  await channel.send(await withBanner(guild, panelPayload(guild), { kind: 'tickets', subtitle: 'Elige una categoría y abre tu ticket' }));
   return channel;
 }
 
