@@ -1,11 +1,13 @@
 const crypto = require('crypto');
 const { AttachmentBuilder, ButtonStyle, MessageFlags } = require('discord.js');
 const db = require('../../database');
-const { getConfig } = require('../../config');
+const { getConfig, modules } = require('../../config');
 const { makeEmbed, fill, userVars, reply, respond } = require('../utils/embeds');
-const { getTextChannel, buildModal, getModalValue, button, row, sendLog } = require('../utils/helpers');
+const {
+  getTextChannel, buildModal, getModalValue, button, linkButton, row, sendLog, dm,
+} = require('../utils/helpers');
 const { captchaImage, randomCode } = require('../utils/images');
-const { botCanManageRole } = require('../utils/permissions');
+const { botCanManageRole, canUse } = require('../utils/permissions');
 const { ts } = require('../utils/time');
 const { withBanner, keepBanner } = require('../utils/premium');
 
@@ -26,9 +28,14 @@ function panelPayload(guild) {
   const cfg = getConfig(guild.id);
   const c = cfg.verification;
   const vars = userVars(null, guild, cfg);
+  // Con el modo de preguntas, si no se ha cambiado el texto por defecto (que habla del captcha), se explica el proceso real
+  const defDesc = modules.find((m) => m.key === 'verification').fields.find((f) => f.key === 'description').default;
+  const desc = c.captcha === 'questions' && c.description === defDesc
+    ? 'Para acceder a **{server}** tienes que pasar una pequeña entrevista.\n\n**1.** Pulsa el botón **' + (c.buttonLabel || 'Verificarme') + '**.\n**2.** Te llegarán unas preguntas por mensaje privado.\n**3.** El staff revisará tus respuestas y te avisaremos por privado.\n\n🔒 Solo el staff verá tus respuestas.'
+    : c.description;
   const embed = makeEmbed(cfg, {
     title: fill(c.title, vars),
-    description: fill(c.description, vars),
+    description: fill(desc, vars),
     color: c.color,
     image: c.image,
     thumbnail: guild.iconURL({ size: 256 }),
@@ -133,6 +140,7 @@ async function handle(interaction, action) {
       await logVerification(interaction.guild, `⛔ <@${member.id}> intentó verificarse con una cuenta demasiado nueva (creada ${ts(member.user.createdAt, 'R')}).`, '#EF4444');
       return reply.error(interaction, `Tu cuenta de Discord es demasiado nueva. Debe tener al menos **${c.minAccountAgeDays} días** para verificarte. Si crees que es un error, contacta con el staff.`);
     }
+    if (c.captcha === 'questions') return startQuestions(interaction, cfg);
     if (c.captcha === 'button') return completeVerification(interaction, cfg);
     if (c.captcha === 'math') return sendMathCaptcha(interaction, key, cfg);
     return sendImageCaptcha(interaction, key, cfg);
@@ -173,4 +181,276 @@ async function handle(interaction, action) {
   return null;
 }
 
-module.exports = { publishPanel, panelPayload, components: { verify: handle }, MessageFlags };
+
+// ═════════════════════════ PREGUNTAS + REVISIÓN DEL STAFF ═════════════════════════
+const PER_PAGE = 5; // Discord admite 5 casillas por formulario
+const DRAFT_TTL = 60 * 60_000;
+const APP_TTL = 60 * 86_400_000;
+const appKey = (gid, uid) => `vapp:${gid}:${uid}`;
+const draftKey = (gid, uid) => `vqdraft:${gid}:${uid}`;
+const coolKey = (gid, uid) => `vqcool:${gid}:${uid}`;
+
+function questionList(c) {
+  return (c.questions || []).filter((q) => q && String(q.label || '').trim()).slice(0, 15);
+}
+function pagesOf(c) {
+  const qs = questionList(c);
+  const pages = [];
+  for (let i = 0; i < qs.length; i += PER_PAGE) pages.push(qs.slice(i, i + PER_PAGE).map((q, j) => ({ ...q, index: i + j })));
+  return pages;
+}
+
+function introPayload(guild, cfg) {
+  const c = cfg.verification;
+  const total = questionList(c).length;
+  const pages = Math.ceil(total / PER_PAGE);
+  const embed = makeEmbed(cfg, {
+    title: `📝 Solicitud de acceso · ${guild.name}`,
+    description: `Para entrar en **${guild.name}** tienes que responder **${total} pregunta${total === 1 ? '' : 's'}**`
+      + `${pages > 1 ? ` (en ${pages} partes)` : ''}.\n\n`
+      + '**1.** Pulsa **Empezar** y responde con calma.\n**2.** Al terminar, el staff revisará tus respuestas.\n**3.** Te avisaremos por aquí cuando la acepten o la rechacen.\n\n'
+      + '⏱️ Tienes **1 hora** para terminarlas. 🔒 Solo el staff verá tus respuestas.',
+    color: c.color,
+    thumbnail: guild.iconURL({ size: 256 }),
+    footer: false,
+  });
+  return { embeds: [embed], components: [row(button(`vq:begin:${guild.id}`, 'Empezar', ButtonStyle.Primary, '📝'))] };
+}
+
+/** Pulsa «Verificarme» con el modo de preguntas: se le mandan por privado (o aquí si tiene los MD cerrados). */
+async function startQuestions(interaction, cfg) {
+  const c = cfg.verification;
+  const { guild, user } = interaction;
+  if (!c.reviewChannel) return reply.error(interaction, 'El staff aún no ha elegido el canal donde llegan las solicitudes. Avisa a un administrador.');
+  if (!questionList(c).length) return reply.error(interaction, 'No hay preguntas configuradas. Avisa a un administrador.');
+  const blocked = await applicationBlock(guild.id, user.id);
+  if (blocked) return reply.info(interaction, blocked);
+  const intro = introPayload(guild, cfg);
+  if (c.dmQuestions) {
+    const sent = await user.send(intro).catch(() => null);
+    if (sent) {
+      return respond(interaction, {
+        embeds: [makeEmbed(cfg, { title: '📩 Mira tus mensajes privados', description: 'Te he enviado las preguntas por privado. Cuando las termines, el staff las revisará.', color: '#22C55E', footer: false })],
+        components: [row(linkButton(`https://discord.com/channels/@me/${sent.channelId}`, 'Ir a las preguntas', '📨'))],
+      });
+    }
+    return respond(interaction, { ...intro, content: '🔒 Tienes los **mensajes privados cerrados**, así que puedes responder aquí mismo (solo lo ves tú):' });
+  }
+  return respond(interaction, intro);
+}
+
+/** Motivo por el que no puede enviar otra solicitud ahora (o null). */
+async function applicationBlock(gid, uid) {
+  const app = await db.kvGet(appKey(gid, uid));
+  if (app?.status === 'pending') return '📨 Tu solicitud ya está enviada y el staff la está revisando. Te avisaremos por privado.';
+  const cool = await db.kvGet(coolKey(gid, uid));
+  if (cool && cool > Date.now()) return `Tu última solicitud fue rechazada. Podrás enviar otra ${ts(cool, 'R')}.`;
+  return null;
+}
+
+function pageModal(guild, c, n, draft) {
+  const pages = pagesOf(c);
+  const page = pages[n];
+  const title = pages.length > 1 ? `Solicitud · parte ${n + 1} de ${pages.length}` : 'Solicitud de acceso';
+  return buildModal(`vq:page:${guild.id}:${n}`, title, page.map((q) => ({
+    id: `q${q.index}`,
+    label: q.label,
+    placeholder: q.placeholder || undefined,
+    style: q.long ? 'paragraph' : 'short',
+    required: q.required !== false,
+    max: q.long ? 1500 : 200,
+    value: draft?.answers?.[q.index] || undefined,
+  })));
+}
+
+function clip(text, max) {
+  const t = String(text || '').trim();
+  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+}
+
+/** Mensaje que ve el staff con todas las respuestas. */
+function reviewPayload(cfg, app, extra = {}) {
+  const c = cfg.verification;
+  const n = app.questions.length;
+  const per = Math.max(150, Math.min(1024, Math.floor(4200 / Math.max(1, n))));
+  let truncated = false;
+  const fields = app.questions.map((q, i) => {
+    const a = String(app.answers[i] || '').trim();
+    if (a.length > per) truncated = true;
+    return { name: clip(`${i + 1}. ${q}`, 256), value: clip(a, per) || '*Sin respuesta*' };
+  });
+  const st = {
+    pending: { color: c.color || '#3B82F6', text: '🕐 **Pendiente de revisión**' },
+    accepted: { color: '#22C55E', text: `✅ **Aceptada** por <@${app.reviewer}> ${app.reviewedAt ? ts(app.reviewedAt, 'R') : ''}` },
+    rejected: { color: '#EF4444', text: `❌ **Rechazada** por <@${app.reviewer}> ${app.reviewedAt ? ts(app.reviewedAt, 'R') : ''}${app.reason ? `\n**Motivo:** ${clip(app.reason, 500)}` : ''}` },
+    left: { color: '#64748B', text: '🚪 **Ya no está en el servidor**' },
+  }[app.status] || { color: c.color, text: '' };
+  const embed = makeEmbed(cfg, {
+    title: '📝 Solicitud de verificación',
+    description: `<@${app.userId}> · \`${app.tag}\`\n🗓️ Cuenta creada ${ts(app.createdAt, 'R')} · 📥 Entró ${app.joinedAt ? ts(app.joinedAt, 'R') : '—'}\n\n${st.text}`,
+    color: st.color,
+    thumbnail: app.avatar || undefined,
+    fields,
+    footer: truncated ? 'Algunas respuestas están recortadas: el texto completo va en el archivo adjunto.' : undefined,
+  });
+  const components = app.status === 'pending'
+    ? [row(button(`vq:accept:${app.userId}`, 'Aceptar', ButtonStyle.Success, '✅'), button(`vq:reject:${app.userId}`, 'Rechazar', ButtonStyle.Danger, '✖️'))]
+    : [];
+  const payload = { embeds: [embed], components, ...extra };
+  if (truncated && extra.withFile) {
+    const txt = app.questions.map((q, i) => `${i + 1}. ${q}\n${app.answers[i] || '(sin respuesta)'}\n`).join('\n');
+    payload.files = [new AttachmentBuilder(Buffer.from(txt, 'utf8'), { name: `respuestas-${app.userId}.txt` })];
+  }
+  delete payload.withFile;
+  return payload;
+}
+
+async function setRole(guild, member, roleId, add, why) {
+  if (!roleId || !member) return null;
+  if (add === member.roles.cache.has(roleId)) return null;
+  if (!botCanManageRole(guild, roleId)) return `No puedo ${add ? 'dar' : 'quitar'} el rol <@&${roleId}> (mi rol debe estar por encima).`;
+  return (add ? member.roles.add(roleId, why) : member.roles.remove(roleId, why)).then(() => null).catch((e) => e.message);
+}
+
+async function submitApplication(interaction, cfg, guild, member, draft) {
+  const c = cfg.verification;
+  const qs = questionList(c);
+  const channel = await getTextChannel(guild, c.reviewChannel);
+  if (!channel) return reply.error(interaction, 'No encuentro el canal de solicitudes. Avisa a un administrador.');
+  const user = member.user;
+  const app = {
+    status: 'pending',
+    userId: user.id,
+    tag: user.tag,
+    avatar: user.displayAvatarURL({ size: 128 }),
+    createdAt: user.createdTimestamp,
+    joinedAt: member.joinedTimestamp || null,
+    questions: qs.map((q) => q.label),
+    answers: qs.map((q, i) => String(draft.answers?.[i] || '').slice(0, 1500)),
+    at: Date.now(),
+  };
+  const ping = c.mentionReviewers && c.reviewRoles.length ? c.reviewRoles.map((r) => `<@&${r}>`).join(' ') : undefined;
+  const msg = await channel.send({ ...reviewPayload(cfg, app, { withFile: true }), content: ping, allowedMentions: { roles: c.reviewRoles } }).catch((e) => {
+    console.error('[verificacion] solicitud', e.message);
+    return null;
+  });
+  if (!msg) return reply.error(interaction, 'No he podido enviar tu solicitud al staff (no puedo escribir en su canal). Avisa a un administrador.');
+  app.channelId = msg.channelId;
+  app.messageId = msg.id;
+  await db.kvSet(appKey(guild.id, user.id), app, APP_TTL);
+  await db.kvDel(draftKey(guild.id, user.id));
+  const err = await setRole(guild, member, c.pendingRole, true, 'Solicitud de verificación enviada');
+  if (err) console.error('[verificacion]', err);
+  await logVerification(guild, `📨 <@${user.id}> (\`${user.tag}\`) ha enviado su solicitud de verificación → ${msg.url}`, '#3B82F6');
+  const done = {
+    embeds: [makeEmbed(cfg, { title: '📨 ¡Solicitud enviada!', description: `Tus respuestas ya están en manos del staff de **${guild.name}**. Te avisaremos por privado en cuanto la revisen. 🙌`, color: '#22C55E', footer: false })],
+    components: [],
+  };
+  return interaction.isFromMessage?.() ? interaction.update(done) : respond(interaction, done);
+}
+
+/** Botones y formularios de las preguntas (en privado o en el servidor) y la revisión del staff. */
+async function handleQuestions(interaction, action, args, ctx = {}) {
+  const guild = interaction.guild || ctx.guild;
+  if (!guild) return null;
+  const cfg = getConfig(guild.id);
+  const c = cfg.verification;
+  const uid = interaction.user.id;
+
+  // ── Lado del usuario ──
+  if (['begin', 'next', 'page'].includes(action)) {
+    if (!c.enabled || c.captcha !== 'questions') return reply.error(interaction, 'Este formulario ya no está activo. Vuelve a pulsar **Verificarme** en el servidor.');
+    const member = interaction.member || await guild.members.fetch(uid).catch(() => null);
+    if (!member) return reply.error(interaction, `Ya no estás en **${guild.name}**.`);
+    if (isVerified(member, cfg)) return reply.info(interaction, 'Ya estás verificado/a. 😉');
+    const blocked = await applicationBlock(guild.id, uid);
+    if (blocked) return reply.info(interaction, blocked);
+    const pages = pagesOf(c);
+    const draft = (await db.kvGet(draftKey(guild.id, uid))) || { answers: {} };
+
+    if (action === 'begin' || action === 'next') {
+      const n = action === 'begin' ? 0 : Math.max(0, Math.min(pages.length - 1, Number(args[1]) || 0));
+      return interaction.showModal(pageModal(guild, c, n, draft));
+    }
+    // Formulario enviado
+    const n = Number(args[1]) || 0;
+    for (const q of pages[n] || []) draft.answers[q.index] = clip(getModalValue(interaction, `q${q.index}`), q.long ? 1500 : 200);
+    if (n + 1 < pages.length) {
+      await db.kvSet(draftKey(guild.id, uid), draft, DRAFT_TTL);
+      const next = {
+        embeds: [makeEmbed(cfg, { title: `✅ Parte ${n + 1} de ${pages.length} guardada`, description: 'Pulsa **Continuar** para seguir con las preguntas.', color: c.color, footer: false })],
+        components: [row(button(`vq:next:${guild.id}:${n + 1}`, `Continuar (${n + 2}/${pages.length})`, ButtonStyle.Primary, '➡️'))],
+      };
+      return interaction.isFromMessage?.() ? interaction.update(next) : respond(interaction, next);
+    }
+    return submitApplication(interaction, cfg, guild, member, draft);
+  }
+
+  // ── Lado del staff ──
+  if (!['accept', 'reject', 'rejectmodal'].includes(action)) return null;
+  if (!canUse(interaction.member, cfg, c.reviewRoles, 'staff')) return reply.error(interaction, 'No tienes permiso para revisar solicitudes de verificación.');
+  const target = /^\d{16,21}$/.test(args[0] || '') ? args[0] : null;
+  const app = target ? await db.kvGet(appKey(guild.id, target)) : null;
+  if (!app) return reply.error(interaction, 'No encuentro esta solicitud (puede que sea muy antigua).');
+  if (app.status !== 'pending') return reply.info(interaction, 'Esta solicitud ya fue revisada.');
+
+  if (action === 'reject') {
+    return interaction.showModal(buildModal(`vq:rejectmodal:${target}`, 'Rechazar solicitud', [
+      { id: 'reason', label: 'Motivo (se le enviará por privado)', style: 'paragraph', required: false, max: 500, placeholder: 'Ej: Respuestas muy cortas sobre MG y PG' },
+    ]));
+  }
+  // Que dos personas del staff no la revisen a la vez
+  if (!(await db.lock(`vqreview:${guild.id}:${target}`, 30_000))) return reply.info(interaction, 'Otra persona del staff la está revisando ahora mismo.');
+  try {
+    const member = await guild.members.fetch({ user: target, force: true }).catch(() => null);
+    const user = member?.user || await interaction.client.users.fetch(target).catch(() => null);
+    const vars = userVars(member, guild, cfg);
+    app.reviewer = interaction.user.id;
+    app.reviewedAt = Date.now();
+    const errors = [];
+
+    if (action === 'accept') {
+      if (!member) {
+        app.status = 'left';
+      } else {
+        app.status = 'accepted';
+        for (const e of [
+          await setRole(guild, member, c.verifiedRole, true, `Solicitud aceptada por ${interaction.user.tag}`),
+          await setRole(guild, member, c.unverifiedRole, false, 'Verificación completada'),
+          await setRole(guild, member, c.pendingRole, false, 'Solicitud revisada'),
+        ]) if (e) errors.push(e);
+        if (user) await dm(user, { embeds: [makeEmbed(cfg, { title: '✅ Solicitud aceptada', description: fill(c.acceptMessage, vars), color: '#22C55E', thumbnail: guild.iconURL({ size: 128 }) })] });
+        await logVerification(guild, `✅ Solicitud de <@${target}> **aceptada** por <@${interaction.user.id}>.`, '#22C55E');
+      }
+    } else {
+      app.status = 'rejected';
+      app.reason = getModalValue(interaction, 'reason') || '';
+      const e = await setRole(guild, member, c.pendingRole, false, 'Solicitud rechazada');
+      if (e) errors.push(e);
+      const until = c.retryHours > 0 ? Date.now() + c.retryHours * 3_600_000 : 0;
+      if (until) await db.kvSet(coolKey(guild.id, target), until, c.retryHours * 3_600_000);
+      if (user && member) {
+        await dm(user, { embeds: [makeEmbed(cfg, {
+          title: '❌ Solicitud rechazada',
+          description: `${fill(c.rejectMessage, vars)}${app.reason ? `\n\n**Motivo:** ${app.reason}` : ''}\n\n${until ? `Podrás volver a intentarlo ${ts(until, 'R')} pulsando **${c.buttonLabel || 'Verificarme'}** en el servidor.` : `Puedes volver a intentarlo cuando quieras pulsando **${c.buttonLabel || 'Verificarme'}** en el servidor.`}`,
+          color: '#EF4444',
+          thumbnail: guild.iconURL({ size: 128 }),
+        })] });
+      }
+      await logVerification(guild, `❌ Solicitud de <@${target}> **rechazada** por <@${interaction.user.id}>.${app.reason ? `\n**Motivo:** ${clip(app.reason, 300)}` : ''}`, '#EF4444');
+    }
+    await db.kvSet(appKey(guild.id, target), app, APP_TTL);
+    const updated = reviewPayload(cfg, app);
+    if (interaction.isFromMessage?.() || interaction.isButton()) await interaction.update(updated);
+    else await respond(interaction, updated);
+    if (errors.length) {
+      console.error('[verificacion]', errors.join(' | '));
+      await interaction.followUp({ content: `⚠️ ${errors[0]}`, flags: MessageFlags.Ephemeral }).catch(() => {});
+    }
+  } finally {
+    await db.kvDel(`vqreview:${guild.id}:${target}`).catch(() => {});
+  }
+  return null;
+}
+
+module.exports = { publishPanel, panelPayload, components: { verify: handle, vq: handleQuestions }, handleQuestions, MessageFlags };

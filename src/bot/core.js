@@ -90,6 +90,17 @@ async function registerCommands(client, guildId, { force = false } = {}) {
 // ───────────────────────── Enrutador de interacciones ─────────────────────────
 async function handleInteraction(interaction) {
   if (!interaction.inGuild() || !interaction.guild) {
+    // Preguntas de verificación por privado (modo 24/7): el servidor va en el propio botón
+    const m = (interaction.isMessageComponent() || interaction.isModalSubmit())
+      && /^vq:(begin|next|page):(\d{16,21})(?::(\d+))?$/.exec(interaction.customId);
+    if (m) {
+      const guild = interaction.client.guilds.cache.get(m[2]) || await interaction.client.guilds.fetch(m[2]).catch(() => null);
+      if (guild) {
+        await loadConfig(guild.id, 3000);
+        await verification.handleQuestions(interaction, m[1], [m[2], m[3]], { guild });
+        return;
+      }
+    }
     if (interaction.isRepliable()) await interaction.reply({ content: 'Este bot solo funciona dentro de un servidor.', flags: MessageFlags.Ephemeral }).catch(() => {});
     return;
   }

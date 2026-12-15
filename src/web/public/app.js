@@ -1144,7 +1144,11 @@
     const embed = h('div.dc-embed', { style: `border-left-color:${color}` });
     const title = get(p.title);
     if (title) embed.append(h('div.t', { html: md(title) }));
-    const desc = get(p.description);
+    let desc = get(p.description);
+    // Verificación por preguntas con el texto por defecto: se publica el texto que explica la entrevista (igual que el bot)
+    if (mod.key === 'verification' && c.captcha === 'questions' && desc === mod.fields.find((f) => f.key === 'description')?.default) {
+      desc = `Para acceder a **{server}** tienes que pasar una pequeña entrevista.\n\n**1.** Pulsa el botón **${c.buttonLabel || 'Verificarme'}**.\n**2.** Te llegarán unas preguntas por mensaje privado.\n**3.** El staff revisará tus respuestas y te avisaremos por privado.\n\n🔒 Solo el staff verá tus respuestas.`;
+    }
     if (desc) embed.append(h('div.d', { html: md(String(desc).slice(0, 4096)) }));
     if (p.days) {
       const days = [['lunes', 'Lunes'], ['martes', 'Martes'], ['miercoles', 'Miércoles'], ['jueves', 'Jueves'], ['viernes', 'Viernes'], ['sabado', 'Sábado'], ['domingo', 'Domingo']];

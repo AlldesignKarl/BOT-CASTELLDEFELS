@@ -244,6 +244,13 @@ async function resolveReopen(raw) {
   return { raw: { ...orig, id: raw.id, token: raw.token, member: raw.member, app_permissions: raw.app_permissions } };
 }
 
+/** En un mensaje privado: servidor al que pertenecen los botones/formularios de las preguntas de verificación. */
+function dmGuildId(r) {
+  if (r.guild_id) return r.guild_id;
+  if (![InteractionType.MessageComponent, InteractionType.ModalSubmit].includes(r.type)) return null;
+  return /^vq:(?:begin|next|page):(\d{16,21})(?::|$)/.exec(r.data?.custom_id || '')?.[1] || null;
+}
+
 /** Crea el objeto de interacción de discord.js a partir de los datos crudos. */
 function buildInteraction(client, raw) {
   let created = null;
@@ -306,28 +313,41 @@ async function handleRequest({ rawBody, headers, respond, keepAlive, run, onGuil
   const work = (async () => {
     try {
       await ensureUser();
-      if (!raw.guild_id) {
-        ctl.sendHttp({ type: InteractionResponseType.ChannelMessageWithSource, data: { content: 'Este bot solo funciona dentro de un servidor.', flags: MessageFlags.Ephemeral } });
-        return;
-      }
-      const guild = await hydrateGuild(raw.guild_id);
-      if (!guild) {
-        ctl.sendHttp({ type: InteractionResponseType.ChannelMessageWithSource, data: { content: 'No tengo acceso a este servidor.', flags: MessageFlags.Ephemeral } });
-        return;
-      }
-      readyGuild = guild;
-      if (pre) await pre;
+      // Botón «Abrir formulario»: se repite la interacción original con el id/token del botón
       const re = await resolveReopen(raw);
       if (re.expired) {
         ctl.sendHttp({ type: InteractionResponseType.UpdateMessage, data: { content: '⌛ Este botón ha caducado. Vuelve a usar el comando o el botón de antes.', components: [] } });
         return;
       }
-      const interaction = buildInteraction(client, re.raw);
+      let ir = re.raw;
+      // Mensajes privados: solo las preguntas de verificación, que llevan el servidor en el propio botón
+      const gid = ir.guild_id || dmGuildId(ir);
+      if (!gid) {
+        ctl.sendHttp({ type: InteractionResponseType.ChannelMessageWithSource, data: { content: 'Este bot solo funciona dentro de un servidor.', flags: MessageFlags.Ephemeral } });
+        return;
+      }
+      const guild = await hydrateGuild(gid);
+      if (!guild) {
+        ctl.sendHttp({ type: InteractionResponseType.ChannelMessageWithSource, data: { content: 'No tengo acceso a este servidor.', flags: MessageFlags.Ephemeral } });
+        return;
+      }
+      if (!ir.guild_id) {
+        const uid = ir.user?.id;
+        const member = uid ? await client.rest.get(Routes.guildMember(gid, uid)).catch(() => null) : null;
+        if (!member) {
+          ctl.sendHttp({ type: InteractionResponseType.ChannelMessageWithSource, data: { content: `Ya no estás en **${guild.name}**. Vuelve a entrar para continuar.` } });
+          return;
+        }
+        ir = { ...ir, guild_id: gid, member };
+      }
+      readyGuild = guild;
+      if (pre) await pre;
+      const interaction = buildInteraction(client, ir);
       if (!interaction) {
         ctl.finish();
         return;
       }
-      pending.set(re.raw.id, ctl);
+      pending.set(ir.id, ctl);
       await run(interaction);
     } catch (err) {
       console.error('[interacciones]', err);
