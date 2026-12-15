@@ -166,8 +166,12 @@
           }
           state.me = await api('GET', '/me?fresh=1').catch(() => state.me);
         } catch (e) {
-          toast(e.message, 'error');
           state.guild = null;
+          if (e.status === 404) {
+            // El bot ya no está: se recarga la lista de verdad y se explica qué ha pasado
+            state.botGone = parts[1];
+            state.me = await api('GET', '/me?fresh=1').catch(() => state.me);
+          } else toast(e.message, 'error');
           location.hash = '#/';
           return null;
         }
@@ -328,6 +332,10 @@
         toast('Lista de servidores actualizada', 'ok');
       } catch (e) { toast(e.message, 'error'); } finally { if (btn) btn.disabled = false; }
     };
+    const gone = state.botGone || new URLSearchParams(location.search).get('botgone');
+    if (new URLSearchParams(location.search).has('botgone')) history.replaceState(null, '', `/${location.hash}`);
+    state.botGone = null;
+    const goneName = gone ? (guilds.find((g) => g.id === gone)?.name || 'ese servidor') : null;
     const section = (title, list) => (list.length ? [h('div.section-label', title, h('span', String(list.length))), h('div.guilds', list.map(guildCard))] : null);
     $app.replaceChildren(topbar(), h('div.container.servers-page',
       h('div.page-head',
@@ -339,8 +347,14 @@
         imgOr(bot.avatar, (bot.name || 'B')[0]),
         h('div.grow', h('b', bot.name), h('small', h('span.live-dot'), withBot.length ? `En línea · en ${withBot.length} de tus servidores` : 'En línea · todavía no está en ninguno de tus servidores')),
         h('a.btn.small', { href: '/invite' }, '➕ Añadir a otro servidor')) : null,
+      gone ? h('div.callout.danger',
+        h('div.callout-icon', '⚠️'),
+        h('div',
+          h('b', `El bot ha entrado en ${goneName}, pero ya no está dentro`),
+          h('p', 'Discord confirmó la invitación, pero al comprobarlo justo después el bot ya había salido. El bot no se va solo: alguien o algo lo ha expulsado. Para saber quién, en Discord abre Ajustes del servidor → Registro de auditoría y mira las últimas entradas de «Expulsar» o «Añadir bot».'),
+          h('p', 'Si es un bot de seguridad (anti-raid / anti-nuke), añade «Castelldefels RP BOT» a su lista blanca o pide al dueño del servidor que lo invite él, y vuelve a pulsar «Invitar el bot».'))) : null,
       diagBox,
-      !withBot.length && guilds.length ? h('div.callout',
+      !withBot.length && guilds.length && !gone ? h('div.callout',
         h('div.callout-icon', '👉'),
         h('div', h('b', 'Falta un paso: meter el bot en vuestro servidor'), h('p', 'Pulsa «Invitar el bot» en el servidor de Castelldefels RP, elige «Autorizar» en Discord y volverás aquí con el panel abierto.'))) : null,
       guilds.length

@@ -571,3 +571,6 @@ tbody tr:hover td { background: rgba(255, 255, 255, .02); }
 @media (max-width: 600px) {
   .hero .cta .btn { flex: 1 1 100%; justify-content: center; }
 }
+.callout.danger { background: rgba(244, 63, 94, .08); border-color: rgba(244, 63, 94, .45); }
+.callout.danger p { color: #fecdd3; }
+.callout p + p { margin-top: 8px; }

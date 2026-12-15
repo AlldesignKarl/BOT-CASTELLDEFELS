@@ -271,6 +271,16 @@ function createApp() {
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ client_id: clientId(), client_secret: clientSecret, token: token.access_token, token_type_hint: 'access_token' }),
       }).catch(() => {});
+      // Tras invitar: comprobar de verdad que el bot sigue dentro (algún bot de seguridad puede expulsarlo al momento)
+      let botStayed = true;
+      if (addedGuild) {
+        discord.invalidateGuild(addedGuild);
+        botStayed = false;
+        for (let i = 0; i < 3 && !botStayed; i++) {
+          if (i) await new Promise((r) => setTimeout(r, 1200));
+          botStayed = !!(await discord.hydrateGuild(addedGuild, { force: true }).catch(() => null));
+        }
+      }
       req.session.regenerate((err) => {
         if (err) return res.redirect('/?error=session');
         req.session.user = { id: user.id, username: user.username, globalName: user.global_name, avatar: user.avatar };
@@ -280,6 +290,7 @@ function createApp() {
           botGuildsCache = { at: 0, list: [] };
           discord.invalidateGuild(addedGuild);
         }
+        if (addedGuild && !botStayed) return req.session.save(() => res.redirect(`/?botgone=${addedGuild}#/`));
         return req.session.save(() => res.redirect(addedGuild ? `/#/g/${addedGuild}` : '/'));
       });
     } catch (err) {
@@ -344,7 +355,10 @@ function createApp() {
     try {
       if (!/^\d{16,21}$/.test(req.params.guildId)) return res.status(400).json({ error: 'Servidor no válido' });
       const guild = await discord.hydrateGuild(req.params.guildId, { force: req.method === 'GET' && /^\/guilds\/\d+$/.test(req.path) });
-      if (!guild) return res.status(404).json({ error: 'El bot no está en ese servidor' });
+      if (!guild) {
+        botGuildsCache = { at: 0, list: [] }; // la lista estaba desfasada: se vuelve a pedir
+        return res.status(404).json({ error: 'El bot no está en ese servidor' });
+      }
       await loadConfig(guild.id);
       if (!(await canManageGuild(req.session.user.id, guild))) return res.status(403).json({ error: 'No tienes permiso para gestionar este servidor' });
       req.guild = guild;
