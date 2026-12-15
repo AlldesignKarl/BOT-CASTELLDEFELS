@@ -334,7 +334,10 @@ function createApp() {
     const inviteId = bot?.id || clientId();
     if (!inviteId) return res.status(500).send('Falta DISCORD_TOKEN o CLIENT_ID en la configuración.');
     const sameApp = !!bot && (!process.env.CLIENT_ID || process.env.CLIENT_ID.trim() === bot.id);
-    const params = new URLSearchParams({ client_id: inviteId, scope: 'bot applications.commands', permissions: BOT_PERMISSIONS });
+    // ?full=1 → Administrador: Discord oculta al bot los canales privados que no puede ver (desde el 16-11-2026)
+    // y un administrador no se ve afectado por los permisos de cada canal, así los ve todos
+    const perms = req.query.full === '1' ? '8' : BOT_PERMISSIONS;
+    const params = new URLSearchParams({ client_id: inviteId, scope: 'bot applications.commands', permissions: perms });
     if (typeof req.query.guild === 'string' && /^\d{16,21}$/.test(req.query.guild)) {
       params.set('guild_id', req.query.guild);
       params.set('disable_guild_select', 'true');

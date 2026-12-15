@@ -547,6 +547,12 @@
             h('span.hchip', `🤖 Rol: ${G.bot.highestRole}`))),
         h('a.btn.small', { href: `/invite?guild=${G.guild.id}` }, '🔄 Reautorizar bot')),
       warnings.map((w) => h('div.alert.warn', '⚠️ ', w)),
+      G.bot.permissions.admin ? null : h('div.callout.warn',
+        h('div.callout-icon', '🔒'),
+        h('div.grow',
+          h('b', 'El bot no ve los canales privados'),
+          h('p', 'Discord no le enseña al bot los canales en los que no tiene permiso (por ejemplo, los de staff o sanciones), así que no salen en el panel. Pulsa el botón, elige «Autorizar» en Discord y volverás aquí con todos los canales.')),
+        h('a.btn.small.primary', { href: `/invite?guild=${G.guild.id}&full=1` }, '🔓 Dar acceso a todos los canales')),
       statsBox,
       h('div.two',
         h('div.card',
@@ -815,7 +821,7 @@
         return wrap;
       case 'channel':
       case 'category':
-        add(label, picker({ options: channelOptions(f.type === 'category' ? 'category' : 'text'), value: val, placeholder: 'Ninguno', clearable: true, search: true, onPick: (v) => set(v || null) }), help);
+        add(label, picker({ options: channelOptions(f.type === 'category' ? 'category' : 'text'), value: val, placeholder: 'Ninguno', clearable: true, search: true, footer: hiddenChannelsHint, onPick: (v) => set(v || null) }), help);
         return wrap;
       case 'role':
         add(label, picker({ options: roleOptions(), value: val, placeholder: 'Ninguno', clearable: true, search: true, onPick: (v) => set(v || null) }), help);
@@ -848,6 +854,18 @@
         input.dispatchEvent(new Event('input'));
       },
     }, v)));
+  }
+
+  /**
+   * Desde el 16-11-2026 Discord no le pasa al bot los canales privados que no puede ver.
+   * Si el bot no es administrador, se explica al pie de la lista y se ofrece arreglarlo en un clic.
+   */
+  function hiddenChannelsHint() {
+    const G = state.guild;
+    if (G.bot?.permissions?.admin) return null;
+    return h('div.pop-foot',
+      h('div', h('b', '¿No sale algún canal?'), ' Discord no le enseña al bot los canales privados en los que no tiene permiso.'),
+      h('a.btn.small.primary', { href: `/invite?guild=${G.guild.id}&full=1`, onclick: (e) => e.stopPropagation() }, '🔓 Dar acceso a todos los canales'));
   }
 
   // Opciones de canales y roles para los selectores
@@ -886,7 +904,7 @@
   function closePickers() { if (openPicker) openPicker(); }
   document.addEventListener('click', (e) => { if (openPicker && !e.target.closest('.picker.open')) closePickers(); });
 
-  function picker({ options, value, placeholder = 'Selecciona…', clearable = false, search = false, exclude = [], onPick, resetAfter = false }) {
+  function picker({ options, value, placeholder = 'Selecciona…', clearable = false, search = false, exclude = [], onPick, resetAfter = false, footer = null }) {
     const box = h('div.picker');
     const btn = h('button.picker-btn', { type: 'button' });
     let current = value;
@@ -934,7 +952,7 @@
           if (e.key === 'Escape') close();
         });
       }
-      append(pop, [q, list]);
+      append(pop, [q, list, typeof footer === 'function' ? footer() : footer]);
       box.append(pop);
       const r = pop.getBoundingClientRect();
       if (r.bottom > window.innerHeight - 10 && box.getBoundingClientRect().top > r.height + 20) pop.classList.add('up');
@@ -965,6 +983,7 @@
       }
       const add = picker({
         options: type === 'roles' ? roleOptions() : channelOptions('text'),
+        footer: type === 'roles' ? null : hiddenChannelsHint,
         value: null,
         placeholder: type === 'roles' ? '➕ Añadir rol…' : '➕ Añadir canal…',
         search: true,
