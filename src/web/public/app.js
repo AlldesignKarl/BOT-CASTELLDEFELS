@@ -455,9 +455,19 @@
     ]);
 
     const main = h('main.main');
+    const openSide = () => { sidebar.classList.add('open'); overlay.classList.add('show'); };
+    const isMod = state.page !== 'overview' && state.page !== 'cmdlist' && !state.page.startsWith('d-');
+    const tab = (icon, label, active, onclick) => h(`button.tab${active ? '.active' : ''}`, { onclick, 'aria-label': label }, h('span.ti', icon), h('span.tl', label));
+    const tabbar = h('nav.tabbar',
+      tab('🏠', 'Inicio', state.page === 'overview', () => go(`#/g/${G.guild.id}`)),
+      tab('🧩', 'Módulos', isMod, openSide),
+      tab('📋', 'Registros', state.page.startsWith('d-'), () => go(`#/g/${G.guild.id}/d-sanctions`)),
+      tab('⌘', 'Comandos', state.page === 'cmdlist', () => go(`#/g/${G.guild.id}/cmdlist`)),
+      tab('🏰', 'Servidores', false, () => go('#/')));
     $app.replaceChildren(
       topbar(h('button.btn.icon.menu-toggle', { onclick: () => { sidebar.classList.toggle('open'); overlay.classList.toggle('show'); }, 'aria-label': 'Menú' }, '☰')),
-      h('div.layout', sidebar, overlay, main));
+      h('div.layout', sidebar, overlay, main),
+      tabbar);
 
     removeSavebar();
     if (state.page === 'overview') return renderOverview(main);
@@ -492,19 +502,31 @@
       ['sanctions', 'Canal de registros de sanciones', !!cfg.sanctions.logChannel],
     ];
     const done = checks.filter((c) => c[2]).length;
+    const modsAll = G.schema.filter((m) => 'enabled' in cfg[m.key]).length;
+    const modsOn = G.schema.filter((m) => cfg[m.key]?.enabled).length;
+    const pct = Math.round((done / checks.length) * 100);
     const quick = [];
     for (const m of G.schema) for (const a of m.actions || []) quick.push({ m, a });
 
     append(main, [
       h('div.welcome-banner',
         guildIcon({ id: G.guild.id, name: G.guild.name, icon: G.guild.icon }),
-        h('div.grow', h('h2', `Hola, ${state.me.user.globalName || state.me.user.username} 👋`), h('p', `Estás gestionando ${G.guild.name}. Rol más alto del bot: «${G.bot.highestRole}».`)),
-        h('a.btn', { href: `/invite?guild=${G.guild.id}` }, '🔄 Reautorizar bot')),
+        h('div.grow',
+          h('small.eyebrow', 'Panel de control'),
+          h('h2', `Hola, ${state.me.user.globalName || state.me.user.username} 👋`),
+          h('p', `Estás gestionando ${G.guild.name}.`),
+          h('div.hchips',
+            h('span.hchip', h('i.live-dot'), 'Bot en línea'),
+            h('span.hchip', `👥 ${fmtNum(G.guild.members)} miembros`),
+            h('span.hchip', `🧩 ${modsOn}/${modsAll} módulos activos`),
+            h('span.hchip', `🤖 Rol: ${G.bot.highestRole}`))),
+        h('a.btn.small', { href: `/invite?guild=${G.guild.id}` }, '🔄 Reautorizar bot')),
       warnings.map((w) => h('div.alert.warn', '⚠️ ', w)),
       statsBox,
       h('div.two',
         h('div.card',
-          h('div.card-head', tile('🚀', 'Configuración'), h('div.grow', h('h3', 'Puesta en marcha'), h('p', `${done} de ${checks.length} pasos completados`))),
+          h('div.card-head', tile('🚀', 'Configuración'), h('div.grow', h('h3', 'Puesta en marcha'), h('p', `${done} de ${checks.length} pasos completados`)), h('b.pct', `${pct}%`)),
+          h('div.progress', h('i', { style: `width:${pct}%` })),
           h('ul.checklist', checks.map(([k, label, ok]) => h(`li${ok ? '.done' : ''}`, { onclick: () => goMod(k) }, h('span.ck', ok ? '✓' : ''), h('span', label))))),
         h('div.card',
           h('div.card-head', tile('⚡', 'Eventos'), h('div.grow', h('h3', 'Acciones rápidas'), h('p', 'Publica paneles y anuncios al momento'))),
@@ -515,7 +537,7 @@
                 toast(r.message || 'Hecho');
               } catch (err) { toast(err.message, 'error'); }
             }),
-          }, `${m.icon} ${a.label}`))))),
+          }, h('span', m.icon), h('span.qa', h('small', m.name), a.label)))))),
       h('div.card', { style: 'margin-top:16px' },
         h('div.card-head', tile('🧩', 'Configuración'), h('div.grow', h('h3', 'Módulos'), h('p', 'Activa o desactiva cada sistema con un toque'))),
         h('div.mods', G.schema.filter((m) => 'enabled' in cfg[m.key]).map((m) => {
@@ -533,7 +555,7 @@
     ]);
     try {
       const s = await api('GET', `/guilds/${G.guild.id}/data/stats`);
-      const stat = (e, g, n, l, sub) => h('div.stat', tile(e, g), h('div.l', l), h('div.n', n), sub ? h('div.s', sub) : null);
+      const stat = (e, g, n, l, sub) => h('div.stat', { class: slugGroup(g) }, tile(e, g), h('div.l', l), h('div.n', n), sub ? h('div.s', sub) : null);
       statsBox.replaceChildren(
         stat('👥', 'Comunidad', fmtNum(s.members), 'Miembros'),
         stat('🎫', 'Soporte', fmtNum(s.ticketsOpen), 'Tickets abiertos', `${fmtNum(s.ticketsTotal)} en total`),

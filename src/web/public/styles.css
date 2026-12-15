@@ -574,3 +574,92 @@ tbody tr:hover td { background: rgba(255, 255, 255, .02); }
 .callout.danger { background: rgba(244, 63, 94, .08); border-color: rgba(244, 63, 94, .45); }
 .callout.danger p { color: #fecdd3; }
 .callout p + p { margin-top: 8px; }
+
+/* ═══════════════ Diseño premium v4 ═══════════════ */
+/* Fondo negro con brillos muy suaves (como la portada) */
+.layout, .servers-page { position: relative; }
+body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 0; background:
+  radial-gradient(900px 500px at 85% -10%, rgba(56, 189, 248, .07), transparent 60%),
+  radial-gradient(800px 500px at -10% 110%, rgba(255, 95, 31, .07), transparent 60%); }
+#app { position: relative; z-index: 1; }
+.main > * { animation: rise .45s var(--ease) both; }
+.main > *:nth-child(2) { animation-delay: .04s; } .main > *:nth-child(3) { animation-delay: .08s; } .main > *:nth-child(4) { animation-delay: .12s; } .main > *:nth-child(5) { animation-delay: .16s; }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .main > * { animation: none; } }
+
+/* Tarjetas con borde de luz */
+.card, .stat, .mod-hero, .welcome-banner, .guild-card { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04); }
+.card { background: linear-gradient(180deg, #111114, #0c0c0e); }
+
+/* Cabecera del resumen */
+.welcome-banner { padding: 26px 28px; border-color: rgba(255, 255, 255, .1); }
+.welcome-banner::before { background: radial-gradient(700px 300px at 0% 0%, rgba(255, 95, 31, .32), transparent 62%), radial-gradient(600px 300px at 100% 100%, rgba(56, 189, 248, .22), transparent 62%); }
+.welcome-banner::after { content: ''; position: absolute; inset: 0; background-image: linear-gradient(rgba(255, 255, 255, .035) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, .035) 1px, transparent 1px); background-size: 28px 28px; mask-image: linear-gradient(90deg, transparent, #000 60%); -webkit-mask-image: linear-gradient(90deg, transparent, #000 60%); pointer-events: none; }
+.welcome-banner .btn { align-self: flex-start; }
+.eyebrow { display: block; font-size: 11px; font-weight: 800; letter-spacing: 1.4px; text-transform: uppercase; color: #ffb27a; margin-bottom: 4px; }
+.hchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.hchip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 99px; background: rgba(0, 0, 0, .35); border: 1px solid rgba(255, 255, 255, .1); font-size: 12px; font-weight: 700; color: #e4e4ea; backdrop-filter: blur(6px); }
+.hchip .live-dot { width: 7px; height: 7px; }
+
+/* Estadísticas con color por categoría */
+.stat { --c: 255, 122, 26; background: linear-gradient(160deg, rgba(var(--c), .09), transparent 55%), var(--card); transition: .2s var(--ease); }
+.stat::before { content: ''; position: absolute; left: 0; top: 0; right: 0; height: 2px; background: linear-gradient(90deg, rgba(var(--c), .9), transparent); }
+.stat:hover { transform: translateY(-2px); border-color: rgba(var(--c), .35); }
+.stat.g-comunidad { --c: 34, 197, 94; } .stat.g-moderacion { --c: 244, 63, 94; } .stat.g-staff { --c: 168, 85, 247; }
+.stat.g-soporte { --c: 56, 189, 248; } .stat.g-roleplay { --c: 255, 176, 32; } .stat.g-eventos { --c: 236, 72, 153; }
+.stat .n { font-size: 30px; }
+
+/* Progreso de la puesta en marcha */
+.pct { font-size: 20px; font-weight: 800; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.progress { height: 8px; border-radius: 99px; background: var(--card-3); overflow: hidden; margin: -6px 0 16px; }
+.progress i { display: block; height: 100%; border-radius: 99px; background: var(--grad); box-shadow: 0 0 16px rgba(255, 122, 26, .6); transition: width .6s var(--ease); }
+
+/* Módulos */
+.mod-card { background: linear-gradient(180deg, #121215, #0d0d10); }
+.mod-card:hover { transform: translateY(-1px); }
+
+/* Barra de pestañas (solo móvil/tablet) */
+.tabbar { display: none; }
+@media (max-width: 900px) {
+  .tabbar { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 38; padding: 6px; border-radius: 20px; background: rgba(14, 14, 17, .88); border: 1px solid var(--line-2); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); box-shadow: 0 20px 50px rgba(0, 0, 0, .8); }
+  .tab { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px 7px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 10.5px; font-weight: 700; border-radius: 14px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .tab .ti { font-size: 18px; line-height: 1; filter: grayscale(.7); opacity: .8; transition: .2s; }
+  .tab.active { color: var(--text); background: linear-gradient(180deg, rgba(255, 122, 26, .2), rgba(255, 122, 26, .06)); box-shadow: inset 0 0 0 1px rgba(255, 122, 26, .35); }
+  .tab.active .ti { filter: none; opacity: 1; transform: translateY(-1px); }
+  .main { padding-bottom: 170px; }
+  .savebar { bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .menu-toggle { display: none !important; }
+  .sidebar { bottom: 0; z-index: 39; }
+  .overlay.show { z-index: 38; }
+}
+
+/* Móvil: cabeceras compactas y acciones en carrusel */
+@media (max-width: 600px) {
+  .main { padding: 16px 12px 170px; }
+  .welcome-banner { padding: 18px; }
+  .welcome-banner .btn { width: auto; }
+  .stat .n { font-size: 23px; }
+  .two { gap: 12px; }
+  .card { padding: 16px; border-radius: 18px; }
+  .card-head { margin-bottom: 14px; }
+  .quick { display: flex; overflow-x: auto; gap: 8px; margin: 0 -16px; padding: 2px 16px 6px; scroll-snap-type: x mandatory; scrollbar-width: none; }
+  .quick::-webkit-scrollbar { display: none; }
+  .quick .btn { flex: 0 0 auto; max-width: 210px; scroll-snap-align: start; white-space: nowrap; }
+  .mods { grid-template-columns: 1fr; gap: 8px; }
+  .mod-hero { display: grid; grid-template-columns: 48px 1fr; gap: 12px 14px; padding: 16px; border-radius: 18px; }
+  .mod-hero .tile.lg { width: 48px; height: 48px; font-size: 24px; border-radius: 14px; }
+  .mod-hero h2 { font-size: 20px; }
+  .mod-hero p { font-size: 13px; }
+  .mod-hero .grow { min-width: 0; }
+  .mod-hero .enable { grid-column: 1 / -1; justify-content: space-between; }
+  .crumbs { font-size: 12px; margin-bottom: 10px; }
+}
+.two > *, .grid2 > *, .layout > * { min-width: 0; }
+@media (max-width: 600px) {
+  .welcome-banner > .guild-icon { display: none; }
+  .welcome-banner .grow { flex-basis: 100%; }
+  .hchip { font-size: 11.5px; padding: 4px 10px; }
+}
+.quick .btn { gap: 10px; align-items: center; }
+.quick .btn .qa { display: flex; flex-direction: column; line-height: 1.25; }
+.quick .btn .qa small { font-size: 10.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
