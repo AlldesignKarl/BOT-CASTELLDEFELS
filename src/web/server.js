@@ -225,7 +225,7 @@ function createApp() {
     saveUninitialized: false,
     rolling: true,
     proxy: true,
-    cookie: { httpOnly: true, sameSite: 'lax', secure, path: '/', maxAge: 7 * 86_400_000 },
+    cookie: { httpOnly: true, sameSite: 'lax', secure, path: '/', maxAge: 30 * 86_400_000 },
   }));
 
   // ───────── Autenticación ─────────
@@ -239,6 +239,8 @@ function createApp() {
     const params = new URLSearchParams({
       client_id: clientId(), redirect_uri: `${publicBaseUrl(req)}/callback`, response_type: 'code', scope: 'identify guilds', state,
     });
+    // Entrada automática: si ya aceptaste antes, Discord no vuelve a enseñar la pantalla de permisos
+    if (req.query.auto === '1') params.set('prompt', 'none');
     return req.session.save(() => res.redirect(`https://discord.com/oauth2/authorize?${params}`));
   });
 
@@ -264,13 +266,7 @@ function createApp() {
       if (!userRes.ok) throw new Error(`user ${userRes.status}`);
       const user = await userRes.json();
       const guilds = guildsRes.ok ? await guildsRes.json() : [];
-      // El token de Discord del usuario no se guarda: solo lo necesario para el panel.
-      // Si la autorización incluía invitar al bot, NO se revoca (podría sacar al bot del servidor).
-      if (!addedGuild) fetch(`${DISCORD_API}/oauth2/token/revoke`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ client_id: clientId(), client_secret: clientSecret, token: token.access_token, token_type_hint: 'access_token' }),
-      }).catch(() => {});
+      // El token de Discord del usuario no se guarda (caduca solo). No se revoca: así Discord no vuelve a pedir permiso en cada inicio de sesión.
       // Tras invitar: comprobar de verdad que el bot sigue dentro (algún bot de seguridad puede expulsarlo al momento)
       let botStayed = true;
       if (addedGuild) {

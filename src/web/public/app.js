@@ -145,11 +145,31 @@
     if (!state.me) {
       try {
         state.me = await api('GET', '/me');
+        localStorage.setItem('castell:auto', '1'); // ya inició sesión alguna vez en este dispositivo
+        sessionStorage.removeItem('castell:tried');
       } catch (e) {
-        if (e.status === 401) return renderLanding();
+        if (e.status === 401) {
+          // Si ya habías entrado antes (y no pulsaste «Salir»), se vuelve a entrar solo, sin pantallas de Discord
+          const err = new URLSearchParams(location.search).get('error');
+          if (!err && localStorage.getItem('castell:auto') === '1' && !sessionStorage.getItem('castell:tried')) {
+            sessionStorage.setItem('castell:tried', '1');
+            location.href = '/login?auto=1';
+            return $app.replaceChildren(h('div.loader', h('div.spinner'), 'Entrando…'));
+          }
+          return renderLanding();
+        }
         return renderError(e.message);
       }
     }
+    // Al abrir la web sin elegir nada: directo al último servidor que usaste (o al único que tienes)
+    if (!parts.length && !state.openedOnce) {
+      state.openedOnce = true;
+      const withBot = state.me.guilds.filter((g) => g.botIn);
+      const last = localStorage.getItem('castell:lastGuild');
+      const target = withBot.find((g) => g.id === last) || (withBot.length === 1 ? withBot[0] : null);
+      if (target) { location.hash = `#/g/${target.id}`; return null; }
+    }
+    state.openedOnce = true;
     if (parts[0] === 'g' && parts[1]) {
       if (!state.guild || state.guild.guild.id !== parts[1]) {
         $app.replaceChildren(topbar(), h('div.loader', h('div.spinner'), 'Cargando servidor…'));
@@ -177,6 +197,7 @@
         }
       }
       state.page = parts[2] || 'overview';
+      localStorage.setItem('castell:lastGuild', parts[1]);
       return renderGuild();
     }
     state.guild = null;
@@ -298,7 +319,7 @@
       extra,
       h('div.brand', { onclick: () => go('#/') }, emblem(), h('div', h('span.name-full', 'Castelldefels RP'), h('small', 'Panel del bot'))),
       h('div.spacer'),
-      u ? h('div.user-chip', imgOr(userAvatar(u), (u.globalName || u.username)[0]), h('span.uname', u.globalName || u.username), h('a.btn.small.ghost', { href: '/logout', title: 'Cerrar sesión' }, 'Salir')) : null);
+      u ? h('div.user-chip', imgOr(userAvatar(u), (u.globalName || u.username)[0]), h('span.uname', u.globalName || u.username), h('a.btn.small.ghost', { href: '/logout', title: 'Cerrar sesión', onclick: () => { localStorage.removeItem('castell:auto'); localStorage.removeItem('castell:lastGuild'); } }, 'Salir')) : null);
   }
 
   // ───────────────────────── Servidores ─────────────────────────
