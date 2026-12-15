@@ -1,16 +1,18 @@
 /** Sistema de tickets: categorías, prioridad, reclamación, Fundación restringida y transcripciones. */
 const {
   ButtonStyle, ChannelType, PermissionFlagsBits, StringSelectMenuBuilder, AttachmentBuilder, MessageFlags,
+  ContainerBuilder, TextDisplayBuilder, MediaGalleryBuilder, SeparatorSpacingSize,
 } = require('discord.js');
 const db = require('../../database');
 const { getConfig, nextCounter, slugify } = require('../../config');
 const { PRIORITIES } = require('../../config/schema');
-const { makeEmbed, fill, userVars, reply, truncate } = require('../utils/embeds');
+const { makeEmbed, fill, userVars, reply, truncate, toColor } = require('../utils/embeds');
 const { getTextChannel, dm, sendLog, button, row, buildModal, getModalValue, safeEmoji } = require('../utils/helpers');
 const { hasAnyRole, isOwner, hasAdminPerm } = require('../utils/permissions');
 const { createTranscript } = require('../utils/transcript');
 const { formatDuration, ts } = require('../utils/time');
-const { withBanner, keepBanner } = require('../utils/premium');
+const { withBanner, keepBanner, bannerImage } = require('../utils/premium');
+const { storeImage } = require('../utils/storedImages');
 
 const STAFF_PERMS = [
   PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory,
@@ -67,43 +69,124 @@ function channelName(cfg, cat, number, priority) {
 }
 
 // ───────────────────────── PANEL ─────────────────────────
-function panelPayload(guild) {
-  const cfg = getConfig(guild.id);
+/** Menú (o botones) para abrir un ticket. */
+function panelControls(c, cats) {
+  if (!cats.length) return [];
+  if (c.panelStyle === 'buttons') {
+    const buttons = cats.map((cat) => button(`ticket:openbtn:${cat.key}`, cat.name.slice(0, 80), ButtonStyle.Secondary, safeEmoji(cat.emoji)));
+    const rows = [];
+    for (let i = 0; i < buttons.length; i += 5) rows.push(row(...buttons.slice(i, i + 5)));
+    return rows;
+  }
+  const select = new StringSelectMenuBuilder()
+    .setCustomId('ticket:open')
+    .setPlaceholder((c.panelPlaceholder || '📩 Selecciona el tipo de ticket que deseas abrir...').slice(0, 150))
+    .addOptions(cats.map((cat) => {
+      const opt = { label: cat.name.slice(0, 100), value: cat.key, description: (cat.description || 'Abrir un ticket').slice(0, 100) };
+      const em = safeEmoji(cat.emoji);
+      if (em) opt.emoji = em;
+      return opt;
+    }));
+  return [row(select)];
+}
+
+/** Textos del panel con las variables ya puestas. */
+function panelTexts(guild, cfg) {
   const c = cfg.tickets;
-  const vars = userVars(null, guild, cfg);
-  const cats = c.categories.slice(0, 25);
-  const embed = makeEmbed(cfg, {
+  const vars = { ...userVars(null, guild, cfg), max: c.maxOpenPerUser };
+  const lines = (t) => fill(t || '', vars).split('\n').map((l) => l.trim()).filter(Boolean);
+  return {
     title: fill(c.panelTitle, vars),
-    description: `${fill(c.panelDescription, vars)}\n\n${cats.map((cat) => `${cat.emoji || '🎫'} **${cat.name}**${cat.description ? ` — ${cat.description}` : ''}`).join('\n')}`,
+    description: fill(c.panelDescription, vars).trim(),
+    rules: lines(c.panelRules),
+    notes: lines(c.panelNotes),
+  };
+}
+
+/** Panel clásico (embed). */
+function classicPanel(guild, cfg) {
+  const c = cfg.tickets;
+  const cats = c.categories.slice(0, 25);
+  const t = panelTexts(guild, cfg);
+  const parts = [t.description, cats.map((cat) => `${cat.emoji || '🎫'} **${cat.name}**${cat.description ? ` — ${cat.description}` : ''}`).join('\n')];
+  if (t.rules.length) parts.push(t.rules.map((l) => `> ${l}`).join('\n'));
+  if (t.notes.length) parts.push(t.notes.map((l) => `-# ${l}`).join('\n'));
+  const embed = makeEmbed(cfg, {
+    title: t.title,
+    description: parts.filter(Boolean).join('\n\n'),
     color: c.panelColor,
     image: c.panelImage,
     thumbnail: guild.iconURL({ size: 256 }),
   });
-  let components = [];
-  if (!cats.length) components = [];
-  else if (c.panelStyle === 'buttons') {
-    const buttons = cats.map((cat) => button(`ticket:openbtn:${cat.key}`, cat.name.slice(0, 80), ButtonStyle.Secondary, safeEmoji(cat.emoji)));
-    for (let i = 0; i < buttons.length; i += 5) components.push(row(...buttons.slice(i, i + 5)));
-  } else {
-    const select = new StringSelectMenuBuilder()
-      .setCustomId('ticket:open')
-      .setPlaceholder('📂 Selecciona la categoría de tu ticket')
-      .addOptions(cats.map((cat) => {
-        const opt = { label: cat.name.slice(0, 100), value: cat.key, description: (cat.description || 'Abrir un ticket').slice(0, 100) };
-        const em = safeEmoji(cat.emoji);
-        if (em) opt.emoji = em;
-        return opt;
-      }));
-    components = [row(select)];
+  return { embeds: [embed], components: panelControls(c, cats) };
+}
+
+/** Imagen grande del panel moderno: la que se haya puesto o una cabecera generada (guardada con enlace fijo). */
+async function panelImage(guild, cfg, title) {
+  const c = cfg.tickets;
+  if (c.panelImage) return { url: c.panelImage };
+  const buf = await bannerImage({
+    kind: 'tickets', title, subtitle: 'Elige una categoría y abre tu ticket', accent: c.panelColor,
+    serverName: guild.name, serverIcon: guild.iconURL?.({ extension: 'png', size: 256 }),
+  }).catch(() => null);
+  if (!buf) return null;
+  const stored = await storeImage(guild.id, buf).catch(() => null);
+  if (stored?.url) return { url: stored.url };
+  // Sin web pública (bot en local): va adjunta al mensaje
+  return { url: 'attachment://tickets.png', file: new AttachmentBuilder(buf, { name: 'tickets.png' }) };
+}
+
+/** Panel moderno: como un mensaje fijado, con barra de color, normas, menú e imagen grande. */
+async function modernPanel(guild, cfg) {
+  const c = cfg.tickets;
+  const cats = c.categories.slice(0, 25);
+  const t = panelTexts(guild, cfg);
+  const box = new ContainerBuilder().setAccentColor(toColor(c.panelColor, 0x5865f2));
+  // Discord admite 4000 caracteres de texto en total entre todos los bloques
+  let budget = 3900;
+  const text = (str) => {
+    const v = truncate(str, Math.max(0, budget));
+    budget -= v.length;
+    return new TextDisplayBuilder().setContent(v || '\u200b');
+  };
+  const img = await panelImage(guild, cfg, t.title);
+  const gallery = img ? new MediaGalleryBuilder().addItems((it) => it.setURL(img.url).setDescription(truncate(t.title, 1000))) : null;
+  if (gallery && c.panelImagePosition === 'top') box.addMediaGalleryComponents(gallery);
+
+  const head = `## ${t.title}${t.description ? `\n${t.description}` : ''}`;
+  const icon = guild.iconURL?.({ extension: 'png', size: 256 });
+  if (icon) box.addSectionComponents((sec) => sec.addTextDisplayComponents(text(head)).setThumbnailAccessory((th) => th.setURL(icon)));
+  else box.addTextDisplayComponents(text(head));
+
+  if (cats.length) {
+    box.addSeparatorComponents((sep) => sep.setDivider(true).setSpacing(SeparatorSpacingSize.Small));
+    box.addTextDisplayComponents(text(`### 📂 Categorías\n${cats.map((cat) => `${cat.emoji || '🎫'} **${cat.name}**${cat.description ? ` · ${cat.description}` : ''}`).join('\n')}`));
   }
-  return { embeds: [embed], components };
+  if (t.rules.length) box.addTextDisplayComponents(text(t.rules.map((l) => `> ${l}`).join('\n')));
+  if (t.notes.length) box.addTextDisplayComponents(text(t.notes.map((l) => `-# ${l}`).join('\n')));
+  const controls = panelControls(c, cats);
+  if (controls.length) {
+    box.addSeparatorComponents((sep) => sep.setDivider(true).setSpacing(SeparatorSpacingSize.Small));
+    box.addActionRowComponents(...controls);
+  }
+  if (gallery && c.panelImagePosition !== 'top') box.addMediaGalleryComponents(gallery);
+  return { flags: MessageFlags.IsComponentsV2, components: [box], files: img?.file ? [img.file] : [], allowedMentions: { parse: [] } };
+}
+
+/** Mensaje del panel de tickets según el diseño elegido en el panel web. */
+async function panelPayload(guild) {
+  const cfg = getConfig(guild.id);
+  if (cfg.tickets.panelLayout === 'classic') {
+    return withBanner(guild, classicPanel(guild, cfg), { kind: 'tickets', subtitle: 'Elige una categoría y abre tu ticket' });
+  }
+  return modernPanel(guild, cfg);
 }
 
 async function publishPanel(guild, channelId) {
   const cfg = getConfig(guild.id);
   const channel = await getTextChannel(guild, channelId || cfg.tickets.panelChannel);
   if (!channel) throw new Error('No hay canal del panel de tickets configurado o el bot no puede verlo.');
-  await channel.send(await withBanner(guild, panelPayload(guild), { kind: 'tickets', subtitle: 'Elige una categoría y abre tu ticket' }));
+  await channel.send(await panelPayload(guild));
   return channel;
 }
 
@@ -164,7 +247,17 @@ async function startOpen(interaction, key) {
     ]));
   }
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  resetPanel(interaction);
   return createTicket(interaction, cat, null);
+}
+
+/** Restablece el menú del panel para que se pueda volver a elegir la misma opción. */
+function resetPanel(interaction) {
+  const msg = interaction.message;
+  if (!msg?.editable) return;
+  // Panel moderno con la imagen adjunta (bot en local): no se toca para no perder la imagen
+  if (msg.flags?.has(MessageFlags.IsComponentsV2) && msg.attachments?.size) return;
+  msg.edit({ components: msg.components }).catch(() => {});
 }
 
 async function createTicket(interaction, cat, reason) {
@@ -328,8 +421,7 @@ async function handle(interaction, action, args) {
     const cat = getCategory(cfg, args[0]);
     if (!cat) return reply.error(interaction, 'Esa categoría ya no existe.');
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-    // Restablece el menú del panel para que se pueda volver a elegir la misma opción
-    if (interaction.message?.editable) interaction.message.edit({ components: interaction.message.components }).catch(() => {});
+    resetPanel(interaction);
     return createTicket(interaction, cat, getModalValue(interaction, 'reason'));
   }
 

@@ -11,6 +11,7 @@ const db = require('../database');
 const { modules, getConfig, loadConfig, setModule } = require('../config');
 const { PRIORITIES } = require('../config/schema');
 const { hasAnyRole } = require('../bot/utils/permissions');
+const storedImages = require('../bot/utils/storedImages');
 
 const DISCORD_API = 'https://discord.com/api/v10';
 
@@ -149,7 +150,11 @@ function createApp() {
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
     next();
   });
-  app.use(express.json({ limit: '512kb' }));
+  // Subida de imágenes: su propio límite (más grande); el resto de la API sigue con 512 KB
+  const jsonSmall = express.json({ limit: '512kb' });
+  const isUpload = (req) => req.method === 'POST' && /^\/api\/guilds\/\d{16,21}\/images$/.test(req.path);
+  const jsonBig = express.json({ limit: '4.4mb' });
+  app.use((req, res, next) => (isUpload(req) ? jsonBig(req, res, next) : jsonSmall(req, res, next)));
 
   /**
    * Comprueba la instalación de verdad, preguntando a Discord: token, que todas las claves sean de la
@@ -593,6 +598,19 @@ function createApp() {
     }
   });
 
+  // Subir una imagen (banner, imagen del panel...): se guarda y se devuelve su enlace fijo
+  const uploadLimit = rateLimit({ windowMs: 60 * 60_000, limit: 30, keyGenerator: (req) => req.session.user?.id || ipKeyGenerator(req.ip) });
+  api.post('/guilds/:guildId/images', uploadLimit, guildAccess, async (req, res) => {
+    const m = /^data:image\/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(req.body?.data || ''));
+    if (!m) return res.status(400).json({ error: 'Imagen no válida: usa PNG, JPG, GIF o WEBP' });
+    try {
+      const out = await storedImages.storeImage(req.guild.id, Buffer.from(m[2], 'base64'));
+      return res.json({ url: out.url || `${publicBaseUrl(req)}/img/${req.guild.id}/${out.file}` });
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+  });
+
   api.post('/guilds/:guildId/actions/:action', writeLimit, guildAccess, async (req, res) => {
     try {
       const result = await actions.run(req.params.action, { guild: req.guild, userId: req.session.user.id, body: req.body || {} });
@@ -634,6 +652,13 @@ function createApp() {
   // ───────── Archivos estáticos (SPA) ─────────
   const pub = path.join(__dirname, 'public');
   app.use('/fonts', express.static(path.join(__dirname, '..', '..', 'assets', 'fonts'), { maxAge: '30d' }));
+  // Imágenes guardadas (subidas desde el panel o generadas): enlace fijo que no caduca
+  app.get('/img/:guildId/:file', rateLimit({ windowMs: 60_000, limit: 120 }), async (req, res) => {
+    const img = await storedImages.loadImage(req.params.guildId, req.params.file).catch(() => null);
+    if (!img) return res.status(404).end();
+    res.set({ 'Content-Type': img.mime, 'Cache-Control': 'public, max-age=31536000, immutable', 'Cross-Origin-Resource-Policy': 'cross-origin', 'Content-Security-Policy': "default-src 'none'" });
+    return res.end(img.buf);
+  });
   app.get('/logo.png', (req, res) => {
     const logo = path.join(__dirname, '..', '..', 'assets', 'logo.png');
     if (fs.existsSync(logo)) return res.sendFile(logo, { maxAge: '1h' });
@@ -661,8 +686,9 @@ function createApp() {
   app.get(/^\/(?!api\/|interactions).*/, sendIndex);
 
   app.use((err, req, res, next) => {
-    console.error('[panel]', err);
     if (res.headersSent) return next(err);
+    if (err.type === 'entity.too.large') return res.status(413).json({ error: isUpload(req) ? 'La imagen pesa demasiado (máximo 3 MB)' : 'Petición demasiado grande' });
+    console.error('[panel]', err);
     return res.status(err.status && err.status < 500 ? err.status : 500).json({ error: err.status && err.status < 500 ? 'Petición no válida' : 'Error interno' });
   });
 

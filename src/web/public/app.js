@@ -67,6 +67,37 @@
     return data;
   }
 
+  /**
+   * Sube una imagen al servidor del bot. Las grandes se reducen antes (máx. 1920 px) para que carguen
+   * rápido en Discord; los GIF se suben tal cual para no perder la animación.
+   */
+  async function uploadImage(file) {
+    if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) throw new Error('Formato no admitido: usa PNG, JPG, GIF o WEBP');
+    const readUrl = (blob) => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => ko(new Error('No se pudo leer la imagen')); r.readAsDataURL(blob); });
+    const LIMIT = 3 * 1024 * 1024;
+    let data;
+    if (file.type === 'image/gif') {
+      if (file.size > LIMIT) throw new Error('El GIF pesa demasiado (máximo 3 MB)');
+      data = await readUrl(file);
+    } else {
+      const bmp = await createImageBitmap(file).catch(() => { throw new Error('No se pudo abrir la imagen'); });
+      const scale = Math.min(1, 1920 / Math.max(bmp.width, bmp.height));
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(bmp.width * scale);
+      cv.height = Math.round(bmp.height * scale);
+      cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+      const toBlob = (type, q) => new Promise((ok) => cv.toBlob(ok, type, q));
+      // PNG si era PNG (conserva la transparencia) y cabe; si no, JPG de buena calidad
+      let blob = scale === 1 && file.size <= LIMIT ? file : (file.type === 'image/png' ? await toBlob('image/png') : null);
+      if (!blob || blob.size > LIMIT) blob = await toBlob('image/jpeg', 0.9);
+      if (blob.size > LIMIT) blob = await toBlob('image/jpeg', 0.75);
+      if (!blob || blob.size > LIMIT) throw new Error('La imagen pesa demasiado (máximo 3 MB)');
+      data = await readUrl(blob);
+    }
+    const out = await api('POST', `/guilds/${state.guild.guild.id}/images`, { data });
+    return out.url;
+  }
+
   /** Pone un botón en modo "cargando" mientras dura la promesa. */
   async function busy(btn, fn) {
     const old = [...btn.childNodes];
@@ -826,6 +857,32 @@
         img.addEventListener('error', () => img.classList.add('hidden'));
         input.addEventListener('input', () => { set(input.value.trim()); showImg(); });
         showImg();
+        // Campos de imagen: también se puede subir desde el ordenador o el móvil (enlace fijo que no caduca)
+        if (/(image|background|icon)$|^watermark/i.test(f.key) && state.guild) {
+          const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp', hidden: true });
+          const upBtn = h('button.btn.small', { type: 'button' }, '📤 Subir imagen');
+          const clear = h('button.btn.small.ghost', { type: 'button' }, 'Quitar');
+          const sync = () => clear.classList.toggle('hidden', !input.value.trim());
+          upBtn.addEventListener('click', () => file.click());
+          clear.addEventListener('click', () => { input.value = ''; set(''); showImg(); sync(); });
+          input.addEventListener('input', sync);
+          file.addEventListener('change', () => {
+            const picked = file.files?.[0];
+            file.value = '';
+            if (!picked) return;
+            busy(upBtn, async () => {
+              const url = await uploadImage(picked);
+              input.value = url;
+              set(url);
+              showImg();
+              sync();
+              toast('Imagen subida. Recuerda guardar los cambios.');
+            }).catch((e) => toast(e.message, 'error'));
+          });
+          sync();
+          add(label, input, h('div.url-actions', upBtn, clear, file), help, img);
+          return wrap;
+        }
         add(label, input, help, img);
         return wrap;
       }
@@ -1207,14 +1264,55 @@
     s = s.replace(/\{[a-zA-Z.]+\}/g, (x) => vars[x] ?? x);
     s = s.replace(/^### (.*)$/gm, '<b style="font-size:15px">$1</b>').replace(/^## (.*)$/gm, '<b style="font-size:17px">$1</b>').replace(/^# (.*)$/gm, '<b style="font-size:20px">$1</b>');
     s = s.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/__(.+?)__/g, '<u>$1</u>').replace(/\*(.+?)\*/g, '<i>$1</i>').replace(/`([^`]+)`/g, '<code>$1</code>');
+    s = s.replace(/^-# (.*)$/gm, '<small style="color:#949ba4;font-size:12px">$1</small>');
     s = s.replace(/^&gt; (.*)$/gm, '<span style="border-left:4px solid #4e5058;padding-left:8px;display:inline-block">$1</span>');
     s = s.replace(/&lt;#\d+&gt;/g, '<span class="mention">#canal</span>').replace(/&lt;@&amp;\d+&gt;/g, '<span class="mention">@rol</span>').replace(/&lt;a?:(\w+):\d+&gt;/g, ':$1:');
     return s;
   }
 
+  /** Vista previa del diseño moderno (contenedor de Discord con barra de color e imagen grande). */
+  function modernPreview(c) {
+    const G = state.guild;
+    const color = c.panelColor || '#5865F2';
+    const lines = (t) => String(t || '').replace(/\{max\}/g, c.maxOpenPerUser ?? 2).split('\n').map((l) => l.trim()).filter(Boolean);
+    const cats = Array.isArray(c.categories) ? c.categories : [];
+    const imgBox = () => {
+      if (c.panelImage && /^https?:\/\//.test(c.panelImage)) {
+        const im = h('img.dc-media', { src: c.panelImage, alt: '' });
+        im.addEventListener('error', () => im.replaceWith(h('div.card-ph.dc-media', { html: '🖼️ No se puede cargar la imagen' })));
+        return im;
+      }
+      return h('div.card-ph.dc-media', { html: `🖼️ Imagen generada<small>${md(c.panelTitle || '')}</small>` });
+    };
+    const top = c.panelImagePosition === 'top';
+    const controls = c.panelStyle === 'buttons'
+      ? h('div.dc-buttons', cats.map((x) => h('span.dc-button.grey', `${x.emoji || ''} ${x.name}`)))
+      : h('div.dc-select', h('span', c.panelPlaceholder || 'Selecciona el tipo de ticket…'), h('span', '⌄'));
+    return h('div.dc-box', { style: `border-left-color:${color}` },
+      top ? imgBox() : null,
+      h('div.dc-head',
+        h('div', h('div.dc-h2', { html: md(c.panelTitle || '') }), c.panelDescription ? h('div.d', { html: md(c.panelDescription) }) : null),
+        imgOr(G.guild.icon || state.me.bot.avatar, '🏰', 'img.thumb')),
+      cats.length ? h('hr.dc-sep') : null,
+      cats.length ? h('div.d', h('b', '📂 Categorías'), cats.map((x) => h('div', { html: md(`${x.emoji || '🎫'} **${x.name}**${x.description ? ` · ${x.description}` : ''}`) }))) : null,
+      lines(c.panelRules).length ? h('div.dc-quote', lines(c.panelRules).map((l) => h('div', { html: md(l) }))) : null,
+      lines(c.panelNotes).length ? h('div.dc-notes', lines(c.panelNotes).map((l) => h('div', { html: md(l) }))) : null,
+      cats.length ? h('hr.dc-sep') : null,
+      cats.length ? controls : null,
+      top ? null : imgBox());
+  }
+
   function renderPreview(box, mod, c) {
     const G = state.guild;
     const p = mod.preview;
+    if (p.layout && c[p.layout] === 'modern') {
+      box.replaceChildren(h('div.dc-msg',
+        imgOr(state.me.bot.avatar, '🤖'),
+        h('div', { style: 'min-width:0;flex:1' },
+          h('div', h('span.dc-name', state.me.bot.name), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 20:00')),
+          modernPreview(c))));
+      return;
+    }
     const get = (k) => (k && k in c ? c[k] : null);
     const color = get(p.color) || G.config.general.embedColor || '#5865F2';
     const embed = h('div.dc-embed', { style: `border-left-color:${color}` });

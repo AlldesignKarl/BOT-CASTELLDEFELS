@@ -689,3 +689,19 @@ body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-i
 @media (max-width: 700px) { .callout.warn > .callout-actions { max-width: none; width: 100%; } .callout.warn > .callout-actions .btn { flex: 1 1 auto; justify-content: center; } }
 .modal ol.howto { margin: 12px 0; padding-left: 22px; display: grid; gap: 8px; line-height: 1.5; }
 .modal ol.howto b { color: #fff; }
+
+/* Vista previa del diseño moderno de Discord (contenedor con barra de color) */
+.dc-box { margin-top: 6px; background: #2b2d31; border: 1px solid #3f4147; border-left: 4px solid #5865f2; border-radius: 8px; padding: 14px 16px; max-width: 560px; display: grid; gap: 10px; font-size: 14px; }
+.dc-box .d { white-space: pre-wrap; word-break: break-word; }
+.dc-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: start; }
+.dc-head .thumb { width: 72px; height: 72px; border-radius: 8px; object-fit: cover; }
+.dc-h2 { font-size: 19px; font-weight: 800; color: #f2f3f5; margin-bottom: 4px; }
+.dc-h2 b { font-size: inherit !important; }
+.dc-sep { border: 0; border-top: 1px solid #3f4147; margin: 2px 0; }
+.dc-quote { border-left: 4px solid #4e5058; padding-left: 10px; display: grid; gap: 2px; }
+.dc-notes { display: grid; gap: 2px; font-size: 12px; color: #949ba4; }
+.dc-box .dc-select, .dc-box .dc-buttons { margin-top: 0; }
+.dc-media { width: 100%; max-width: 100%; border-radius: 8px; display: block; }
+.dc-box .card-ph.dc-media { aspect-ratio: 1200 / 380; background: radial-gradient(circle at 30% 40%, rgba(255, 122, 26, .55), transparent 55%), radial-gradient(circle at 80% 70%, rgba(56, 189, 248, .5), transparent 55%), #15151a; display: grid; place-items: center; align-content: center; color: #fff; font-weight: 800; text-align: center; padding: 12px; }
+.dc-box .card-ph small { display: block; font-weight: 600; opacity: .8; margin-top: 4px; }
+.url-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
