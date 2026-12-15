@@ -121,6 +121,7 @@ img { display: block; }
 .brand small { display: block; font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: .3px; }
 .emblem { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font-size: 19px; background: var(--grad); box-shadow: 0 8px 24px -8px rgba(255, 122, 26, .8); overflow: hidden; flex: none; }
 .emblem img { width: 100%; height: 100%; object-fit: cover; }
+.emblem.has-img { background: #000; box-shadow: 0 0 0 1px rgba(96, 140, 255, .35), 0 8px 24px -8px rgba(60, 110, 255, .75); }
 
 /* ───────── Barra superior ───────── */
 .topbar { height: 64px; display: flex; align-items: center; gap: 14px; padding: 0 20px; border-bottom: 1px solid var(--line); background: rgba(0, 0, 0, .78); backdrop-filter: saturate(160%) blur(14px); -webkit-backdrop-filter: saturate(160%) blur(14px); position: sticky; top: 0; z-index: 30; }

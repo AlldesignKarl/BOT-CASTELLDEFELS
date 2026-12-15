@@ -15,6 +15,12 @@ const storedImages = require('../bot/utils/storedImages');
 
 const DISCORD_API = 'https://discord.com/api/v10';
 
+// Foto de perfil del bot que enseña la web (si existe assets/bot-avatar.png). Lleva versión para que el navegador la cachee.
+const BOT_AVATAR_FILE = (() => { const f = path.join(__dirname, '..', '..', 'assets', 'bot-avatar.png'); return fs.existsSync(f) ? f : null; })();
+const BOT_AVATAR = BOT_AVATAR_FILE
+  ? `/bot-avatar.png?v=${crypto.createHash('sha256').update(fs.readFileSync(BOT_AVATAR_FILE)).digest('hex').slice(0, 10)}`
+  : null;
+
 // ───────────────────────── Sesiones en la base de datos ─────────────────────────
 class DbStore extends session.Store {
   get(sid, cb) {
@@ -503,7 +509,7 @@ function createApp() {
       res.json({ user: req.session.user, guilds: list, botGuildCount: inBot.size, bot: {
         id: botUser.id,
         name: botUser.globalName || botUser.username,
-        avatar: botUser.displayAvatarURL({ size: 128 }),
+        avatar: BOT_AVATAR || botUser.displayAvatarURL({ size: 128 }),
         // true si DISCORD_TOKEN es de otra aplicación distinta a CLIENT_ID (error típico al copiar claves)
         mismatch: !!process.env.CLIENT_ID && process.env.CLIENT_ID.trim() !== botUser.id,
       } });
@@ -562,7 +568,7 @@ function createApp() {
       guild: { id: g.id, name: g.name, icon: g.iconURL({ size: 128 }), members: g.memberCount },
       bot: {
         name: client.user.username,
-        avatar: client.user.displayAvatarURL({ size: 128 }),
+        avatar: BOT_AVATAR || client.user.displayAvatarURL({ size: 128 }),
         highestRole: me?.roles.highest.name || '—',
         // Rol propio del bot (el que crea Discord al invitarlo): es el que hay que hacer administrador
         managedRole: me?.roles.cache.find((r) => r.managed && r.tags?.botId === client.user.id)?.name || me?.roles.highest.name || client.user.username,
@@ -769,6 +775,11 @@ function createApp() {
     if (!img) return res.status(404).end();
     res.set({ 'Content-Type': img.mime, 'Cache-Control': 'public, max-age=31536000, immutable', 'Cross-Origin-Resource-Policy': 'cross-origin', 'Content-Security-Policy': "default-src 'none'" });
     return res.end(img.buf);
+  });
+  // Foto de perfil del bot en la web (assets/bot-avatar.png). Va aparte de logo.png, que es la marca de agua del DNI.
+  app.get('/bot-avatar.png', (req, res) => {
+    if (!BOT_AVATAR_FILE) return res.status(404).end();
+    return res.sendFile(BOT_AVATAR_FILE, { maxAge: req.query.v ? '365d' : '1h', immutable: !!req.query.v });
   });
   app.get('/logo.png', (req, res) => {
     const logo = path.join(__dirname, '..', '..', 'assets', 'logo.png');

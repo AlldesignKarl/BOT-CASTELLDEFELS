@@ -146,12 +146,12 @@
     return img;
   }
 
-  /** Emblema de la marca: usa /logo.png si existe. */
-  function emblem() {
-    const box = h('div.emblem', '🏰');
+  /** Emblema de la marca: la foto de perfil del bot (/bot-avatar.png); si no hay, 🏰. */
+  function emblem(attrs) {
+    const box = h('div.emblem', attrs || {}, '🏰');
     const img = new Image();
-    img.onload = () => box.replaceChildren(img);
-    img.src = '/logo.png';
+    img.onload = () => { box.replaceChildren(img); box.classList.add('has-img'); };
+    img.src = state.me?.bot?.avatar?.startsWith('/bot-avatar.png') ? state.me.bot.avatar : '/bot-avatar.png';
     img.alt = '';
     return box;
   }
@@ -267,7 +267,7 @@
       config: 'Falta configurar el panel (CLIENT_SECRET). Mira la guía.',
     };
     const demoEmbed = h('div.dc', h('div.dc-msg',
-      h('div.emblem', { style: 'width:40px;height:40px;border-radius:50%' }, '🏰'),
+      emblem({ style: 'width:40px;height:40px;border-radius:50%' }),
       h('div', { style: 'flex:1;min-width:0' },
         h('div', h('span.dc-name', 'Castelldefels RP'), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 21:00')),
         h('div.dc-embed', { style: 'border-left-color:#22C55E' },
