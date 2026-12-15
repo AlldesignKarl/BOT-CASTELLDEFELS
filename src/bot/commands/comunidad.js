@@ -108,8 +108,9 @@ module.exports = [
     category: 'Comunidad',
     data: new SlashCommandBuilder().setName('panel').setDescription('Enlace al panel web de configuración del bot'),
     async execute(interaction, { cfg }) {
-      const url = process.env.DASHBOARD_URL;
-      if (!url) return reply.error(interaction, 'El panel web no está configurado (falta `DASHBOARD_URL` en el archivo .env).');
+      const raw = process.env.DASHBOARD_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '');
+      const url = raw.replace(/\/+$/, '');
+      if (!url) return reply.error(interaction, 'El panel web no está configurado: añade la variable `DASHBOARD_URL` con la dirección de la web.');
       return interaction.reply({
         embeds: [makeEmbed(cfg, { title: '🖥️ Panel de configuración', description: 'Desde el panel puedes configurar y diseñar todos los módulos del bot.\nInicia sesión con Discord (necesitas **Gestionar servidor** o un rol con acceso al panel).', color: cfg.general.embedColor })],
         components: [row(linkButton(url, 'Abrir panel', '🖥️'))],

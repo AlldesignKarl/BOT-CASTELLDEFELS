@@ -122,8 +122,9 @@ function chunkText(text, size = 4000) {
 }
 
 function money(cfg, amount) {
-  const n = Number(amount) || 0;
-  return `${n.toLocaleString('es-ES')} ${cfg.economy.currency}`.trim();
+  const n = Math.round(Number(amount) || 0);
+  const s = String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${n < 0 ? '-' : ''}${s} ${cfg.economy.currency}`.trim();
 }
 
 module.exports = {

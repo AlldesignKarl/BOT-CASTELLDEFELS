@@ -28,6 +28,7 @@ async function buildMemberMessage(member, kind) {
       serverIcon: member.guild.iconURL?.({ extension: 'png', size: 256 }),
       memberCount: member.guild.memberCount,
       date: vars.date,
+      userId: user.id,
     }).catch((e) => { console.error('[tarjeta]', e?.message || e); return null; });
     if (buf) {
       const name = kind === 'welcome' ? 'bienvenida.png' : 'despedida.png';

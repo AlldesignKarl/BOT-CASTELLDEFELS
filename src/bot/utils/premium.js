@@ -224,133 +224,332 @@ function drawGlyph(ctx, kind, cx, cy, s, color) {
 }
 
 // ───────────────────────── Bienvenida / despedida ─────────────────────────
+/** Texto con espaciado entre letras (canvas no lo trae en todas las versiones). */
+function spacedText(ctx, text, x, y, spacing, align = 'left') {
+  const chars = [...text];
+  const widths = chars.map((c) => ctx.measureText(c).width);
+  const total = widths.reduce((a, b) => a + b, 0) + spacing * Math.max(0, chars.length - 1);
+  let cx = align === 'center' ? x - total / 2 : align === 'right' ? x - total : x;
+  const prev = ctx.textAlign;
+  ctx.textAlign = 'left';
+  chars.forEach((c, i) => { ctx.fillText(c, cx, y); cx += widths[i] + spacing; });
+  ctx.textAlign = prev;
+  return total;
+}
+
+/** Ajusta el tamaño y, si aun así no cabe, recorta con «…». Devuelve el texto final. */
+function fitLine(ctx, text, font, size, maxW, min) {
+  fitText(ctx, text, font, size, maxW, min);
+  let t = text;
+  while (t.length > 1 && ctx.measureText(t).width > maxW) t = t.slice(0, -1);
+  return t === text ? t : `${t.trimEnd().slice(0, -1)}…`;
+}
+
+/** Código de barras decorativo (siempre igual para el mismo texto). */
+function barcode(ctx, x, y, w, h, seed, color) {
+  let hsh = 2166136261;
+  for (const ch of String(seed)) { hsh ^= ch.charCodeAt(0); hsh = Math.imul(hsh, 16777619) >>> 0; }
+  const rnd = () => { hsh ^= hsh << 13; hsh >>>= 0; hsh ^= hsh >> 17; hsh ^= hsh << 5; hsh >>>= 0; return hsh / 4294967296; };
+  ctx.fillStyle = color;
+  let cx = x;
+  while (cx < x + w) {
+    const bw = 2 + Math.floor(rnd() * 4);
+    if (rnd() > 0.32) ctx.fillRect(cx, y, Math.min(bw, x + w - cx), h);
+    cx += bw + 2 + Math.floor(rnd() * 3);
+  }
+}
+
+/** Fondo a partir de una foto difuminada (como el perfil de Discord). */
+function photoBackdrop(ctx, img, W, H, accent, { gray = false } = {}) {
+  ctx.fillStyle = '#060608';
+  ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  ctx.globalAlpha = 0.6;
+  ctx.filter = `blur(46px) saturate(1.5)${gray ? ' grayscale(1)' : ''}`;
+  drawCover(ctx, img, -80, -80, W + 160, H + 160);
+  ctx.restore();
+  ctx.fillStyle = 'rgba(6,6,8,0.55)';
+  ctx.fillRect(0, 0, W, H);
+  for (const [cx, cy, r, a] of [[W * 0.1, 0, W * 0.5, 0.32], [W, H, W * 0.45, 0.22]]) {
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, rgba(accent, a));
+    g.addColorStop(1, rgba(accent, 0));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
 /**
- * Tarjeta de bienvenida o despedida (1200×480).
- * opts: { kind: 'welcome'|'goodbye', avatarUrl, title, name, subtitle, background, accent, serverName, serverIcon, memberCount, date }
+ * Tarjeta de bienvenida o despedida con forma de «pase» premium (1280×520).
+ * opts: { kind: 'welcome'|'goodbye', avatarUrl, title, name, subtitle, background, accent,
+ *         serverName, serverIcon, memberCount, date, userId }
  */
 async function memberCard(opts) {
   const canvasLib = lib();
   if (!canvasLib) return null;
   const goodbye = opts.kind === 'goodbye';
   const accent = /^#[0-9a-f]{6}$/i.test(opts.accent || '') ? opts.accent : (goodbye ? '#F43F5E' : BRAND.orange);
-  const W = 1200;
-  const H = 480;
+  const ringCols = goodbye ? ['#F43F5E', '#A855F7', '#6366F1', '#EC4899', '#F43F5E'] : [BRAND.orange, BRAND.amber, BRAND.sea, '#A855F7', BRAND.orange];
+  const W = 1280;
+  const H = 520;
   const canvas = canvasLib.createCanvas(W, H);
   const ctx = canvas.getContext('2d');
 
-  const bg = await fetchImage(opts.background);
+  const [bg, avatar] = await Promise.all([fetchImage(opts.background), fetchImage(opts.avatarUrl)]);
   if (bg) {
     drawCover(ctx, bg, 0, 0, W, H);
     const shadeG = ctx.createLinearGradient(0, 0, W, 0);
-    shadeG.addColorStop(0, 'rgba(5,5,8,0.88)');
-    shadeG.addColorStop(1, 'rgba(5,5,8,0.55)');
+    shadeG.addColorStop(0, 'rgba(5,5,8,0.86)');
+    shadeG.addColorStop(1, 'rgba(5,5,8,0.6)');
     ctx.fillStyle = shadeG;
     ctx.fillRect(0, 0, W, H);
-  } else premiumBackground(ctx, W, H, accent, goodbye ? '#6366F1' : BRAND.sea);
+  } else if (avatar) photoBackdrop(ctx, avatar, W, H, accent, { gray: goodbye });
+  else premiumBackground(ctx, W, H, accent, goodbye ? '#6366F1' : BRAND.sea);
 
-  // Panel de cristal
-  roundRect(ctx, 28, 28, W - 56, H - 56, 34);
-  ctx.fillStyle = 'rgba(255,255,255,0.035)';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  // Avatar con aro de degradado
-  const ax = 250;
-  const ay = H / 2;
-  const r = 132;
+  // ── El pase (se dibuja aparte para poder recortar las muescas) ──
+  const X0 = 30;
+  const Y0 = 30;
+  const PW = W - 60;
+  const PH = H - 60;
+  const SX = X0 + PW - 300; // línea de corte del resguardo
+  const layer = canvasLib.createCanvas(W, H);
+  const l = layer.getContext('2d');
+  roundRect(l, X0, Y0, PW, PH, 30);
+  const glass = l.createLinearGradient(X0, Y0, X0 + PW, Y0 + PH);
+  glass.addColorStop(0, 'rgba(22,22,28,0.82)');
+  glass.addColorStop(1, 'rgba(10,10,14,0.88)');
+  l.fillStyle = glass;
+  l.fill();
+  // Resguardo con brillo holográfico
+  l.save();
+  roundRect(l, X0, Y0, PW, PH, 30);
+  l.clip();
+  const holo = l.createLinearGradient(SX, Y0, X0 + PW, Y0 + PH);
+  holo.addColorStop(0, rgba(ringCols[0], 0.2));
+  holo.addColorStop(0.35, rgba(ringCols[1], 0.12));
+  holo.addColorStop(0.7, rgba(ringCols[2], 0.16));
+  holo.addColorStop(1, rgba(ringCols[3], 0.2));
+  l.fillStyle = holo;
+  l.fillRect(SX, Y0, X0 + PW - SX, PH);
+  l.beginPath();
+  l.rect(SX, Y0, X0 + PW - SX, PH);
+  l.clip();
+  l.globalAlpha = 0.07;
+  l.strokeStyle = '#FFFFFF';
+  l.lineWidth = 10;
+  for (let i = -PH; i < 320; i += 26) { l.beginPath(); l.moveTo(SX + i, Y0 + PH); l.lineTo(SX + i + PH, Y0); l.stroke(); }
+  l.globalAlpha = 1;
+  // Brillo superior
+  const top = l.createLinearGradient(0, Y0, 0, Y0 + 140);
+  top.addColorStop(0, 'rgba(255,255,255,0.07)');
+  top.addColorStop(1, 'rgba(255,255,255,0)');
+  l.fillStyle = top;
+  l.fillRect(X0, Y0, PW, 140);
+  l.restore();
+  // Borde con degradado
+  roundRect(l, X0 + 1, Y0 + 1, PW - 2, PH - 2, 29);
+  const border = l.createLinearGradient(X0, Y0, X0 + PW, Y0 + PH);
+  border.addColorStop(0, 'rgba(255,255,255,0.28)');
+  border.addColorStop(0.5, rgba(accent, 0.55));
+  border.addColorStop(1, 'rgba(255,255,255,0.12)');
+  l.strokeStyle = border;
+  l.lineWidth = 2;
+  l.stroke();
+  // Muescas y línea perforada
+  l.globalCompositeOperation = 'destination-out';
+  for (const ny of [Y0, Y0 + PH]) { l.beginPath(); l.arc(SX, ny, 24, 0, Math.PI * 2); l.fill(); }
+  l.globalCompositeOperation = 'source-over';
+  l.strokeStyle = 'rgba(255,255,255,0.22)';
+  l.lineWidth = 2;
+  l.beginPath(); l.arc(SX, Y0, 24, 0, Math.PI); l.stroke();
+  l.beginPath(); l.arc(SX, Y0 + PH, 24, Math.PI, Math.PI * 2); l.stroke();
+  l.setLineDash([3, 11]);
+  l.lineCap = 'round';
+  l.lineWidth = 4;
+  l.strokeStyle = 'rgba(255,255,255,0.28)';
+  l.beginPath(); l.moveTo(SX, Y0 + 40); l.lineTo(SX, Y0 + PH - 40); l.stroke();
+  l.setLineDash([]);
   ctx.save();
-  ctx.shadowColor = rgba(accent, 0.85);
-  ctx.shadowBlur = 60;
-  const ring = ctx.createLinearGradient(ax - r, ay - r, ax + r, ay + r);
-  ring.addColorStop(0, goodbye ? '#F43F5E' : BRAND.orange);
-  ring.addColorStop(0.5, goodbye ? '#A855F7' : BRAND.amber);
-  ring.addColorStop(1, goodbye ? '#6366F1' : BRAND.sea);
-  ctx.fillStyle = ring;
-  ctx.beginPath();
-  ctx.arc(ax, ay, r + 12, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.shadowColor = 'rgba(0,0,0,0.6)';
+  ctx.shadowBlur = 50;
+  ctx.shadowOffsetY = 14;
+  ctx.drawImage(layer, 0, 0);
   ctx.restore();
-  ctx.fillStyle = '#060608';
-  ctx.beginPath();
-  ctx.arc(ax, ay, r + 4, 0, Math.PI * 2);
+
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+
+  // ── Cabecera: servidor + estado ──
+  const mx = X0 + 40;
+  await serverBadge(ctx, mx, Y0 + 32, 46, { iconUrl: opts.serverIcon, name: opts.serverName, accent });
+  const sName = cleanText(opts.serverName || 'Castelldefels RP').toUpperCase();
+  fitText(ctx, sName, 'CastBlack', 22, 380, 13);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(sName, mx + 62, Y0 + 54);
+  ctx.font = '14px CastBold';
+  ctx.fillStyle = rgba(accent, 1);
+  spacedText(ctx, goodbye ? 'PASE DE SALIDA' : 'PASE DE ACCESO', mx + 62, Y0 + 75, 3);
+  const status = goodbye ? 'HA SALIDO' : 'NUEVO MIEMBRO';
+  ctx.font = '16px CastBold';
+  const stW = ctx.measureText(status).width + 18 * 2 + 22 + 2 * (status.length - 1);
+  const stX = SX - 34 - stW;
+  roundRect(ctx, stX, Y0 + 36, stW, 38, 19);
+  ctx.fillStyle = 'rgba(255,255,255,0.07)';
   ctx.fill();
-  const avatar = await fetchImage(opts.avatarUrl);
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
   ctx.save();
-  ctx.beginPath();
-  ctx.arc(ax, ay, r, 0, Math.PI * 2);
-  ctx.clip();
+  ctx.shadowColor = goodbye ? '#94A3B8' : '#22C55E';
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = goodbye ? '#94A3B8' : '#22C55E';
+  ctx.beginPath(); ctx.arc(stX + 24, Y0 + 55, 6, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  spacedText(ctx, status, stX + 40, Y0 + 61, 2);
+
+  // ── Avatar con aro holográfico ──
+  const ax = X0 + 170;
+  const ay = Y0 + 262;
+  const r = 104;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([2, 10]);
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(ax, ay, r + 30, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+  ctx.save();
+  ctx.shadowColor = rgba(accent, 0.9);
+  ctx.shadowBlur = 55;
+  const ring = typeof ctx.createConicGradient === 'function' ? ctx.createConicGradient(-Math.PI / 2, ax, ay) : ctx.createLinearGradient(ax - r, ay - r, ax + r, ay + r);
+  ringCols.forEach((c, i) => ring.addColorStop(i / (ringCols.length - 1), c));
+  ctx.fillStyle = ring;
+  ctx.beginPath(); ctx.arc(ax, ay, r + 11, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = '#08080B';
+  ctx.beginPath(); ctx.arc(ax, ay, r + 4, 0, Math.PI * 2); ctx.fill();
+  ctx.save();
+  ctx.beginPath(); ctx.arc(ax, ay, r, 0, Math.PI * 2); ctx.clip();
   if (avatar) {
+    if (goodbye) ctx.filter = 'grayscale(0.85)';
     ctx.drawImage(avatar, ax - r, ay - r, r * 2, r * 2);
-    if (goodbye) { ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(ax - r, ay - r, r * 2, r * 2); }
+    ctx.filter = 'none';
   } else {
     const ag = ctx.createLinearGradient(ax - r, ay - r, ax + r, ay + r);
-    ag.addColorStop(0, '#1A1A22');
+    ag.addColorStop(0, '#20202A');
     ag.addColorStop(1, '#0B0B10');
     ctx.fillStyle = ag;
     ctx.fillRect(ax - r, ay - r, r * 2, r * 2);
-    ctx.font = '120px CastBlack';
-    ctx.textAlign = 'center';
+    ctx.font = '96px CastBlack';
+    const ch = cleanText(opts.name).charAt(0).toUpperCase() || '?';
+    const cw = ctx.measureText(ch).width;
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillText(cleanText(opts.name).charAt(0).toUpperCase() || '?', ax, ay + 6);
+    gradientText(ctx, ch, ax - cw / 2, ay + 4, cw);
+    ctx.textBaseline = 'alphabetic';
   }
+  // Reflejo de cristal sobre el avatar
+  const gl = ctx.createLinearGradient(ax - r, ay - r, ax + r * 0.2, ay + r * 0.3);
+  gl.addColorStop(0, 'rgba(255,255,255,0.18)');
+  gl.addColorStop(0.5, 'rgba(255,255,255,0)');
+  ctx.fillStyle = gl;
+  ctx.fillRect(ax - r, ay - r, r * 2, r * 2);
   ctx.restore();
   // Punto de estado
+  const dx = ax + r * 0.71;
+  const dy = ay + r * 0.71;
+  ctx.fillStyle = '#08080B';
+  ctx.beginPath(); ctx.arc(dx, dy, 22, 0, Math.PI * 2); ctx.fill();
   ctx.save();
-  ctx.fillStyle = '#060608';
-  ctx.beginPath(); ctx.arc(ax + r * 0.72, ay + r * 0.72, 26, 0, Math.PI * 2); ctx.fill();
   ctx.shadowColor = goodbye ? '#94A3B8' : '#22C55E';
-  ctx.shadowBlur = 16;
-  ctx.fillStyle = goodbye ? '#64748B' : '#22C55E';
-  ctx.beginPath(); ctx.arc(ax + r * 0.72, ay + r * 0.72, 17, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
-
-  // Textos
-  const tx = 450;
-  const maxW = W - tx - 80;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-
-  // Servidor (arriba)
-  await serverBadge(ctx, tx, 70, 46, { iconUrl: opts.serverIcon, name: opts.serverName, accent });
-  ctx.font = '24px CastBold';
-  ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  const sName = cleanText(opts.serverName).toUpperCase();
-  fitText(ctx, sName, 'CastBold', 24, maxW - 70, 14);
-  ctx.fillText(sName, tx + 62, 102);
-
-  // Rótulo
-  const eyebrow = cleanText(opts.title).toUpperCase() || (goodbye ? 'HASTA PRONTO' : 'BIENVENIDO/A');
-  fitText(ctx, eyebrow, 'CastBlack', 30, maxW, 16);
-  ctx.fillStyle = goodbye ? '#FDA4AF' : '#FFB27A';
-  ctx.fillText(eyebrow.split('').join(String.fromCharCode(8202)), tx, 182);
-
-  // Nombre grande con degradado
-  const name = cleanText(opts.name) || 'Usuario';
-  const size = fitText(ctx, name, 'CastBlack', 84, maxW, 34);
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.5)';
   ctx.shadowBlur = 18;
-  gradientText(ctx, name, tx, 182 + size + 8, ctx.measureText(name).width);
+  ctx.fillStyle = goodbye ? '#64748B' : '#22C55E';
+  ctx.beginPath(); ctx.arc(dx, dy, 14, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 
-  // Subtítulo
+  // ── Textos ──
+  const tx = X0 + 330;
+  const maxW = SX - 40 - tx;
+  const eyebrow = cleanText(opts.title).toUpperCase() || (goodbye ? 'HASTA PRONTO' : '¡BIENVENIDO/A!');
+  const eyCol = goodbye ? '#FDA4AF' : '#FFB27A';
+  ctx.fillStyle = eyCol;
+  roundRect(ctx, tx, Y0 + 158, 30, 4, 2);
+  ctx.fill();
+  spacedText(ctx, fitLine(ctx, eyebrow, 'CastBlack', 24, maxW - 44 - eyebrow.length * 3, 14), tx + 42, Y0 + 168, 3);
+
+  const name = fitLine(ctx, cleanText(opts.name) || 'Usuario', 'CastBlack', 86, maxW, 40);
+  const size = parseInt(ctx.font, 10) || 40;
+  const nameY = Y0 + 186 + size * 0.86;
+  ctx.save();
+  ctx.shadowColor = rgba(accent, 0.55);
+  ctx.shadowBlur = 30;
+  gradientText(ctx, name, tx, nameY, ctx.measureText(name).width);
+  ctx.restore();
+
   const sub = cleanText(opts.subtitle);
   if (sub) {
-    fitText(ctx, sub, 'CastSemi', 28, maxW, 16);
+    const subT = fitLine(ctx, sub, 'CastSemi', 26, maxW, 16);
     ctx.fillStyle = 'rgba(255,255,255,0.72)';
-    ctx.fillText(sub, tx, 182 + size + 60);
+    ctx.fillText(subT, tx, nameY + 46);
   }
 
-  // Pastillas inferiores
-  let px = tx;
-  const py = H - 110;
-  if (opts.memberCount) px += pill(ctx, px, py, goodbye ? `Quedan ${Number(opts.memberCount).toLocaleString('es-ES')} miembros` : `Miembro nº ${Number(opts.memberCount).toLocaleString('es-ES')}`, { dot: goodbye ? '#94A3B8' : '#22C55E' }) + 12;
-  if (opts.date) pill(ctx, px, py, cleanText(opts.date), { color: 'rgba(255,255,255,0.8)' });
+  // ── Datos inferiores ──
+  const count = Number(opts.memberCount) || 0;
+  const cols = [
+    ['FECHA', cleanText(opts.date) || new Date().toLocaleDateString('es-ES')],
+    [goodbye ? 'QUEDAN' : 'MIEMBROS', count ? count.toLocaleString('es-ES') : '—'],
+    ['ID', opts.userId ? `…${String(opts.userId).slice(-6)}` : '—'],
+  ];
+  const iy = Y0 + PH - 78;
+  ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(tx, iy - 22); ctx.lineTo(SX - 40, iy - 22); ctx.stroke();
+  const colW = maxW / 3;
+  cols.forEach(([label, value], i) => {
+    const cx = tx + i * colW;
+    if (i) { ctx.beginPath(); ctx.moveTo(cx - 16, iy - 4); ctx.lineTo(cx - 16, iy + 42); ctx.stroke(); }
+    ctx.font = '13px CastBold';
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    spacedText(ctx, label, cx, iy + 6, 2.5);
+    ctx.font = i === 2 ? '22px CastMono' : '24px CastBold';
+    ctx.fillStyle = '#FFFFFF';
+    fitText(ctx, value, i === 2 ? 'CastMono' : 'CastBold', 24, colW - 30, 13);
+    ctx.fillText(value, cx, iy + 38);
+  });
 
-  brandLine(ctx, 28 + 34, H - 30, W - 56 - 68, 4);
+  // ── Resguardo ──
+  const scx = SX + (X0 + PW - SX) / 2;
+  ctx.textAlign = 'left';
+  ctx.font = '15px CastBold';
+  ctx.fillStyle = 'rgba(255,255,255,0.6)';
+  spacedText(ctx, goodbye ? 'AHORA SOMOS' : 'MIEMBRO Nº', scx, Y0 + 86, 3, 'center');
+  const big = count ? (goodbye ? count.toLocaleString('es-ES') : `#${count.toLocaleString('es-ES')}`) : '★';
+  const bs = fitText(ctx, big, 'CastBlack', 92, 240, 36);
+  const bw = ctx.measureText(big).width;
+  ctx.save();
+  ctx.shadowColor = rgba(accent, 0.8);
+  ctx.shadowBlur = 34;
+  const ng = ctx.createLinearGradient(0, Y0 + 100, 0, Y0 + 100 + bs);
+  ng.addColorStop(0, '#FFFFFF');
+  ng.addColorStop(1, goodbye ? '#FBCFE8' : '#FFD7A8');
+  ctx.fillStyle = ng;
+  ctx.fillText(big, scx - bw / 2, Y0 + 104 + bs * 0.8);
+  ctx.restore();
+  ctx.font = '15px CastBold';
+  ctx.fillStyle = goodbye ? '#FDA4AF' : '#4ADE80';
+  spacedText(ctx, goodbye ? 'PASE CADUCADO' : 'ACCESO CONCEDIDO', scx, Y0 + 232, 2.5, 'center');
+  // Código de barras
+  const bcW = 220;
+  const bcX = scx - bcW / 2;
+  roundRect(ctx, bcX - 14, Y0 + 268, bcW + 28, 120, 14);
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.fill();
+  barcode(ctx, bcX, Y0 + 284, bcW, 64, `${opts.userId || opts.name}-${count}`, '#0B0B10');
+  ctx.font = '14px CastMono';
+  ctx.fillStyle = '#16161C';
+  const code = `CRP-${String(count || 0).padStart(4, '0')}-${String(opts.userId || '000000').slice(-6)}`;
+  spacedText(ctx, code, scx, Y0 + 374, 1.5, 'center');
+
   return canvas.toBuffer('image/png');
 }
 
@@ -491,4 +690,8 @@ function keepBanner(msg, payload) {
   return payload;
 }
 
-module.exports = { memberCard, bannerImage, withBanner, keepBanner, KINDS };
+module.exports = {
+  memberCard, bannerImage, withBanner, keepBanner, KINDS,
+  // Piezas para otros diseños (banco, ranking...)
+  BRAND, premiumBackground, photoBackdrop, brandLine, gradientText, pill, serverBadge, spacedText, barcode, drawGlyph, fitLine,
+};
