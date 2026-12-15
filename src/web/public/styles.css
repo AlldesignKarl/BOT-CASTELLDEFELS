@@ -684,3 +684,8 @@ body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-i
 .callout .grow { flex: 1; min-width: 0; }
 .callout > .btn { flex: none; align-self: center; }
 @media (max-width: 700px) { .callout.warn { flex-wrap: wrap; } .callout.warn > .btn { width: 100%; justify-content: center; } }
+.callout-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.callout > .callout-actions { flex: none; align-self: center; max-width: 330px; justify-content: flex-end; }
+@media (max-width: 700px) { .callout.warn > .callout-actions { max-width: none; width: 100%; } .callout.warn > .callout-actions .btn { flex: 1 1 auto; justify-content: center; } }
+.modal ol.howto { margin: 12px 0; padding-left: 22px; display: grid; gap: 8px; line-height: 1.5; }
+.modal ol.howto b { color: #fff; }

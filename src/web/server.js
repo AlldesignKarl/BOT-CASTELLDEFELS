@@ -296,6 +296,8 @@ function createApp() {
       const guilds = guildsRes.ok ? await guildsRes.json() : [];
       // El token de Discord del usuario no se guarda (caduca solo). No se revoca: así Discord no vuelve a pedir permiso en cada inicio de sesión.
       // Tras invitar: comprobar de verdad que el bot sigue dentro (algún bot de seguridad puede expulsarlo al momento)
+      const wantFull = req.session.fullAccess;
+      delete req.session.fullAccess;
       let botStayed = true;
       if (addedGuild) {
         discord.invalidateGuild(addedGuild);
@@ -315,6 +317,25 @@ function createApp() {
           discord.invalidateGuild(addedGuild);
         }
         if (addedGuild && !botStayed) return req.session.save(() => res.redirect(`/?botgone=${addedGuild}#/`));
+        // Volviendo del botón «Dar acceso a todos los canales»
+        const fullGuild = wantFull && wantFull !== 'any' ? wantFull : (wantFull ? addedGuild : null);
+        if (fullGuild && (!addedGuild || addedGuild === fullGuild)) {
+          // ¿Discord le ha dado de verdad Administrador al rol del bot? Se mira el servidor real
+          // (se reintenta: puede tardar un momento en aplicarse)
+          return (async () => {
+            let admin = false;
+            for (let i = 0; i < 3 && !admin; i++) {
+              if (i) await new Promise((r) => setTimeout(r, 1200));
+              const g = await discord.hydrateGuild(fullGuild, { force: true }).catch(() => null);
+              admin = !!g?.members.me?.permissions.has(PermissionFlagsBits.Administrator);
+            }
+            // Lo que Discord dice que se ha autorizado (si se desmarcó «Administrador», no lleva el 8)
+            const botRole = token.guild?.id === fullGuild ? (token.guild.roles || []).find((r) => r.managed && r.tags?.bot_id === discord.botId()) : null;
+            const raw = botRole?.permissions ?? req.query.permissions;
+            const granted = /^\d{1,25}$/.test(String(raw ?? '')) ? String(raw) : '';
+            req.session.save(() => res.redirect(`/?access=${admin ? 'ok' : 'no'}&granted=${granted}#/g/${fullGuild}`));
+          })();
+        }
         return req.session.save(() => res.redirect(addedGuild ? `/#/g/${addedGuild}` : '/'));
       });
     } catch (err) {
@@ -342,6 +363,8 @@ function createApp() {
       params.set('guild_id', req.query.guild);
       params.set('disable_guild_select', 'true');
     }
+    // Al volver de Discord se comprueba si de verdad ya es administrador
+    if (req.query.full === '1') req.session.fullAccess = params.get('guild_id') || 'any';
     if (!clientSecret || !sameApp) return res.redirect(`https://discord.com/oauth2/authorize?${params}`);
     // Al terminar de invitar, Discord nos devuelve al panel de ese servidor (y de paso inicia sesión)
     const state = crypto.randomBytes(16).toString('hex');
@@ -531,6 +554,8 @@ function createApp() {
         name: client.user.username,
         avatar: client.user.displayAvatarURL({ size: 128 }),
         highestRole: me?.roles.highest.name || '—',
+        // Rol propio del bot (el que crea Discord al invitarlo): es el que hay que hacer administrador
+        managedRole: me?.roles.cache.find((r) => r.managed && r.tags?.botId === client.user.id)?.name || me?.roles.highest.name || client.user.username,
         permissions: {
           admin: !!me?.permissions.has(PermissionFlagsBits.Administrator),
           manageRoles: !!me?.permissions.has(PermissionFlagsBits.ManageRoles),

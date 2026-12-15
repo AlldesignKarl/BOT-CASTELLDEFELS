@@ -198,6 +198,16 @@
       }
       state.page = parts[2] || 'overview';
       localStorage.setItem('castell:lastGuild', parts[1]);
+      // Vuelta de «Dar acceso a todos los canales»: se dice si ha funcionado de verdad
+      const qs = new URLSearchParams(location.search);
+      if (qs.has('access')) {
+        history.replaceState(null, '', `/${location.hash}`);
+        if (qs.get('access') === 'ok' || state.guild.bot?.permissions?.admin) {
+          setTimeout(() => toast('Listo: el bot ya ve todos los canales', 'ok'), 300);
+        } else {
+          setTimeout(() => adminHelp(qs.get('granted')), 300);
+        }
+      }
       return renderGuild();
     }
     state.guild = null;
@@ -552,7 +562,10 @@
         h('div.grow',
           h('b', 'El bot no ve los canales privados'),
           h('p', 'Discord no le enseña al bot los canales en los que no tiene permiso (por ejemplo, los de staff o sanciones), así que no salen en el panel. Pulsa el botón, elige «Autorizar» en Discord y volverás aquí con todos los canales.')),
-        h('a.btn.small.primary', { href: `/invite?guild=${G.guild.id}&full=1` }, '🔓 Dar acceso a todos los canales')),
+        h('div.callout-actions',
+          h('a.btn.small.primary', { href: `/invite?guild=${G.guild.id}&full=1` }, '🔓 Dar acceso a todos los canales'),
+          h('button.btn.small', { onclick: () => adminHelp() }, '¿No funciona? Hacerlo a mano'),
+          h('button.btn.small.ghost', { onclick: (e) => recheckAccess(e.currentTarget) }, '🔄 Comprobar'))),
       statsBox,
       h('div.two',
         h('div.card',
@@ -856,6 +869,41 @@
     }, v)));
   }
 
+  /** Comprueba en vivo si el bot ya es administrador y vuelve a dibujar el panel con los canales nuevos. */
+  async function recheckAccess(btn) {
+    const G = state.guild;
+    const run = async () => {
+      state.guild = await api('GET', `/guilds/${G.guild.id}`);
+      renderGuild();
+      if (state.guild.bot.permissions.admin) toast(`Listo: el bot ya ve todos los canales (${state.guild.channels.filter((c) => c.type !== 'category').length})`, 'ok');
+      else toast('Todavía no es administrador. Sigue los pasos de «Hacerlo a mano».', 'error');
+    };
+    return btn ? busy(btn, run) : run();
+  }
+
+  /** Pasos a mano (siempre funcionan): activar «Administrador» en el rol del bot. */
+  function adminHelp(granted) {
+    const G = state.guild;
+    const role = G.bot.managedRole || G.bot.highestRole || 'el rol del bot';
+    // granted = permisos que Discord dice que tiene ahora el rol del bot (vacío si no lo dijo)
+    const known = /^\d+$/.test(String(granted ?? ''));
+    const hasAdmin = known && (BigInt(granted) & 8n) === 8n;
+    const intro = !known
+      ? 'Discord no le ha dado al bot el permiso de Administrador al volver a autorizarlo. Hazlo a mano, son 20 segundos:'
+      : hasAdmin
+        ? 'Discord dice que lo ha autorizado, pero todavía no se ha aplicado. Espera unos segundos y pulsa «Comprobar». Si sigue igual, hazlo a mano:'
+        : 'Discord ha vuelto sin el permiso de Administrador (se desmarcó la casilla, o tu cuenta no tiene ese permiso en el servidor). Hazlo a mano, son 20 segundos:';
+    modal('🔓 Dar acceso al bot a todos los canales', [
+      h('p.muted', intro),
+      h('ol.howto',
+        h('li', 'En Discord, entra en tu servidor → ', h('b', 'Ajustes del servidor'), ' → ', h('b', 'Roles'), '.'),
+        h('li', 'Pulsa el rol ', h('b', `«${role}»`), ' (es el del bot).'),
+        h('li', 'Ve a la pestaña ', h('b', 'Permisos'), ', baja hasta ', h('b', 'Administrador'), ' y actívalo.'),
+        h('li', 'Pulsa ', h('b', 'Guardar cambios'), ' y vuelve aquí.')),
+      h('p.muted', 'Si prefieres no hacerlo administrador: en cada canal privado → Editar canal → Permisos → añade ese rol con «Ver canal» y «Enviar mensajes».'),
+    ], { okText: '🔄 Ya está, comprobar', onOk: () => recheckAccess() });
+  }
+
   /**
    * Desde el 16-11-2026 Discord no le pasa al bot los canales privados que no puede ver.
    * Si el bot no es administrador, se explica al pie de la lista y se ofrece arreglarlo en un clic.
@@ -865,7 +913,9 @@
     if (G.bot?.permissions?.admin) return null;
     return h('div.pop-foot',
       h('div', h('b', '¿No sale algún canal?'), ' Discord no le enseña al bot los canales privados en los que no tiene permiso.'),
-      h('a.btn.small.primary', { href: `/invite?guild=${G.guild.id}&full=1`, onclick: (e) => e.stopPropagation() }, '🔓 Dar acceso a todos los canales'));
+      h('div.callout-actions',
+        h('a.btn.small.primary', { href: `/invite?guild=${G.guild.id}&full=1`, onclick: (e) => e.stopPropagation() }, '🔓 Dar acceso a todos los canales'),
+        h('button.btn.small', { type: 'button', onclick: (e) => { e.stopPropagation(); closePickers(); adminHelp(); } }, 'Hacerlo a mano')));
   }
 
   // Opciones de canales y roles para los selectores

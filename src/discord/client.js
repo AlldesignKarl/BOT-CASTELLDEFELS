@@ -165,4 +165,5 @@ function invalidateGuild(guildId) {
   guildLoads.delete(guildId);
 }
 
-module.exports = { getRestClient, ensureUser, hydrateGuild, fetchAllMembers, listBotGuilds, invalidateGuild, appInfo };
+const botId = () => getRestClient().user?.id || null;
+module.exports = { getRestClient, ensureUser, hydrateGuild, fetchAllMembers, listBotGuilds, invalidateGuild, appInfo, botId };
