@@ -375,7 +375,11 @@
           h('p', 'Discord confirmó la invitación, pero al comprobarlo justo después el bot ya había salido. El bot no se va solo: alguien o algo lo ha expulsado. Para saber quién, en Discord abre Ajustes del servidor → Registro de auditoría y mira las últimas entradas de «Expulsar» o «Añadir bot».'),
           h('p', 'Si es un bot de seguridad (anti-raid / anti-nuke), añade «Castelldefels RP BOT» a su lista blanca o pide al dueño del servidor que lo invite él, y vuelve a pulsar «Invitar el bot».'))) : null,
       diagBox,
-      !withBot.length && guilds.length && !gone ? h('div.callout',
+      !withBot.length && state.me.botGuildCount > 0 && !gone ? h('div.callout.warn',
+        h('div.callout-icon', '🔑'),
+        h('div', h('b', `El bot ya está en ${state.me.botGuildCount === 1 ? '1 servidor' : `${state.me.botGuildCount} servidores`}, pero en ninguno tienes permiso para configurarlo`),
+          h('p', 'Para que salga aquí necesitas en ese servidor ser el dueño, tener Administrador o «Gestionar servidor», o un rol de los «Roles del panel». Pide a quien lo tenga que te lo dé y pulsa 🔄 Actualizar.'))) : null,
+      !withBot.length && !state.me.botGuildCount && guilds.length && !gone ? h('div.callout',
         h('div.callout-icon', '👉'),
         h('div', h('b', 'Falta un paso: meter el bot en vuestro servidor'), h('p', 'Pulsa «Invitar el bot» en el servidor de Castelldefels RP, elige «Autorizar» en Discord y volverás aquí con el panel abierto.'))) : null,
       guilds.length

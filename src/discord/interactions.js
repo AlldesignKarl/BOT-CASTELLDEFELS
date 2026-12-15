@@ -15,6 +15,19 @@ const {
 const { getRestClient, ensureUser, hydrateGuild } = require('./client');
 
 const MAX_SKEW_S = 5 * 60; // firmas con más de 5 minutos se rechazan (evita reenvíos)
+const BUDGET_MS = 2400; // margen antes del límite de 3 s de Discord (ida y vuelta por la red)
+let firstRequest = true;
+
+/**
+ * Tiempo ya gastado antes de empezar a atender: solo en la primera petición de una instancia
+ * recién arrancada (la que la ha despertado), es lo que tardó en cargar el código.
+ */
+function bootDelay(startedAt) {
+  if (!firstRequest) return 0;
+  firstRequest = false;
+  const up = process.uptime() * 1000 - (Date.now() - startedAt);
+  return up < 15_000 ? Math.min(up, 1500) : 0;
+}
 let keyCache = null;
 
 const HEX64 = /^[0-9a-f]{64}$/i;
@@ -138,20 +151,31 @@ function controller({ client, raw, send, startedAt }) {
           else await webhook('PATCH', originalMsg, data, files);
           return undefined;
         }
-        case InteractionResponseType.Modal:
-          await webhook('PATCH', originalMsg, { content: '⏱️ Discord tardó demasiado en abrir el formulario. Vuelve a pulsarlo, por favor.' });
+        case InteractionResponseType.Modal: {
+          // Un formulario solo se puede abrir como primera respuesta y ya se respondió "pensando...":
+          // se ofrece un botón que lo abre al momento (ya está todo despierto)
+          const ok = await saveReopen(raw).then(() => true).catch(() => false);
+          await webhook('PATCH', originalMsg, ok ? {
+            content: '📝 Todo listo. Pulsa el botón para abrir el formulario.',
+            components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Abrir formulario', emoji: { name: '📝' }, custom_id: `reopen:${raw.id}` }] }],
+          } : { content: '⏱️ Discord tardó demasiado en abrir el formulario. Vuelve a intentarlo, por favor.' });
           return undefined;
+        }
         case InteractionResponseType.ApplicationCommandAutocompleteResult:
           return undefined;
         default:
           return undefined;
       }
     },
-    /** Si el código tarda, se responde "pensando..." para que Discord no dé error. */
+    /**
+     * Si el código tarda, se responde "pensando..." para que Discord no dé error.
+     * Discord da 3 s desde que envía la petición. Se espera todo lo posible (2,4 s) porque
+     * un formulario (DNI, tickets...) solo se puede abrir si aún no se ha respondido nada.
+     * En un arranque en frío, el tiempo que ha tardado en arrancar la función también cuenta.
+     */
     armTimer() {
-      // En un arranque en frío ya se ha gastado parte de los 3 s de Discord
-      const delay = process.uptime() < 8 ? 900 : 2000;
-      const remaining = Math.max(100, delay - (Date.now() - startedAt));
+      const boot = bootDelay(startedAt);
+      const remaining = Math.max(150, BUDGET_MS - boot - (Date.now() - startedAt));
       ctl.timer = setTimeout(() => {
         if (ctl.httpSent) return;
         ctl.autoDeferred = true;
@@ -187,6 +211,39 @@ function controller({ client, raw, send, startedAt }) {
   return ctl;
 }
 
+// ───────────────────── Botón «Abrir formulario» ─────────────────────
+const REOPEN_TTL = 15 * 60_000;
+const reopenMem = new Map(); // id de la interacción original -> { at, raw }
+
+/** Guarda la interacción original (sin su token) para poder repetirla desde el botón. */
+async function saveReopen(raw) {
+  const copy = { ...raw };
+  delete copy.token;
+  reopenMem.set(raw.id, { at: Date.now(), raw: copy });
+  for (const [k, v] of reopenMem) if (Date.now() - v.at > REOPEN_TTL || reopenMem.size > 300) reopenMem.delete(k); else break;
+  // También en la base de datos por si el botón lo atiende otra instancia
+  await require('../database').kvSet(`reopen:${raw.id}`, copy, REOPEN_TTL).catch(() => {});
+}
+
+async function loadReopen(id) {
+  const hit = reopenMem.get(id);
+  if (hit && Date.now() - hit.at < REOPEN_TTL) return hit.raw;
+  return require('../database').kvGet(`reopen:${id}`).catch(() => null);
+}
+
+/**
+ * Si es el botón «Abrir formulario», devuelve la interacción original con el id y el token del botón
+ * (así el formulario se abre como respuesta al botón). Solo la misma persona y en el mismo servidor.
+ */
+async function resolveReopen(raw) {
+  const m = raw.type === InteractionType.MessageComponent && /^reopen:(\d{16,21})$/.exec(raw.data?.custom_id || '');
+  if (!m) return { raw };
+  const orig = await loadReopen(m[1]);
+  const uid = raw.member?.user?.id || raw.user?.id;
+  if (!orig || orig.guild_id !== raw.guild_id || (orig.member?.user?.id || orig.user?.id) !== uid) return { expired: true };
+  return { raw: { ...orig, id: raw.id, token: raw.token, member: raw.member, app_permissions: raw.app_permissions } };
+}
+
 /** Crea el objeto de interacción de discord.js a partir de los datos crudos. */
 function buildInteraction(client, raw) {
   let created = null;
@@ -208,7 +265,7 @@ function buildInteraction(client, raw) {
  * @param {(p:Promise) => void} keepAlive mantiene viva la función mientras se termina el trabajo
  * @param {(interaction) => Promise} run ejecuta la interacción (core.dispatch)
  */
-async function handleRequest({ rawBody, headers, respond, keepAlive, run, onGuild }) {
+async function handleRequest({ rawBody, headers, respond, keepAlive, run, onGuild, prefetch }) {
   const startedAt = Date.now();
   if (!verifySignature(rawBody, headers['x-signature-ed25519'], headers['x-signature-timestamp'])) {
     respond(401, { error: 'Firma no válida' });
@@ -242,6 +299,10 @@ async function handleRequest({ rawBody, headers, respond, keepAlive, run, onGuil
   const ctl = controller({ client, raw, send, startedAt });
   ctl.armTimer();
 
+  // La configuración del servidor (base de datos) se carga a la vez que los datos de Discord
+  const pre = raw.guild_id && prefetch ? Promise.resolve().then(() => prefetch(raw.guild_id)).catch(() => {}) : null;
+  let readyGuild = null;
+
   const work = (async () => {
     try {
       await ensureUser();
@@ -254,13 +315,19 @@ async function handleRequest({ rawBody, headers, respond, keepAlive, run, onGuil
         ctl.sendHttp({ type: InteractionResponseType.ChannelMessageWithSource, data: { content: 'No tengo acceso a este servidor.', flags: MessageFlags.Ephemeral } });
         return;
       }
-      if (onGuild) onGuild(guild).catch?.(() => {});
-      const interaction = buildInteraction(client, raw);
+      readyGuild = guild;
+      if (pre) await pre;
+      const re = await resolveReopen(raw);
+      if (re.expired) {
+        ctl.sendHttp({ type: InteractionResponseType.UpdateMessage, data: { content: '⌛ Este botón ha caducado. Vuelve a usar el comando o el botón de antes.', components: [] } });
+        return;
+      }
+      const interaction = buildInteraction(client, re.raw);
       if (!interaction) {
         ctl.finish();
         return;
       }
-      pending.set(raw.id, ctl);
+      pending.set(re.raw.id, ctl);
       await run(interaction);
     } catch (err) {
       console.error('[interacciones]', err);
@@ -269,6 +336,8 @@ async function handleRequest({ rawBody, headers, respond, keepAlive, run, onGuil
       ctl.finish();
       pending.delete(raw.id);
     }
+    // Tareas "de paso" (registrar comandos, sorteos, sanciones) solo después de responder: así no retrasan el comando
+    if (onGuild && readyGuild) await Promise.resolve(onGuild(readyGuild)).catch(() => {});
   })();
   keepAlive(work);
 }

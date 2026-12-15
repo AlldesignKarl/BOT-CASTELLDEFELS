@@ -350,7 +350,7 @@ async function createBackend() {
     const pool = new pg.Pool({
       connectionString: url,
       max: Number(process.env.DB_POOL_MAX) || (process.env.VERCEL ? 3 : 5),
-      idleTimeoutMillis: 10_000,
+      idleTimeoutMillis: 120_000, // reutiliza la conexión entre comandos (cada conexión nueva cuesta varios viajes)
       connectionTimeoutMillis: 10_000,
       ssl: local || /sslmode=disable/.test(url) ? undefined : { rejectUnauthorized: false },
     });
@@ -366,6 +366,7 @@ async function createBackend() {
     };
     return {
       query: wrap(pool),
+      exec: (sql) => pool.query(sql), // varias sentencias en un solo viaje
       async transaction(fn) {
         const client = await pool.connect();
         try {
@@ -394,6 +395,7 @@ async function createBackend() {
   };
   return {
     query: wrap(lite),
+    exec: (sql) => lite.exec(sql),
     transaction: (fn) => lite.transaction((tx) => fn(wrap(tx))),
     close: () => lite.close(),
   };
@@ -403,7 +405,8 @@ function init() {
   if (!ready) {
     ready = (async () => {
       const b = await createBackend();
-      for (const stmt of SCHEMA.split(';').map((s) => s.trim()).filter(Boolean)) await b.query(stmt);
+      // Todo el esquema en una sola petición: en un arranque en frío eran ~30 viajes seguidos a la base de datos
+      await b.exec(SCHEMA);
       backend = b;
       if (kind === 'pglite' && process.env.VERCEL) console.warn('[db] ⚠️ No hay DATABASE_URL: los datos NO se guardarán. Conecta Neon en Vercel → Storage.');
     })().catch((err) => {

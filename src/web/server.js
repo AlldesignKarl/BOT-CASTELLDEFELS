@@ -117,6 +117,7 @@ function createApp() {
       respond: (status, payload) => res.status(status).json(payload),
       keepAlive,
       run: core.dispatch,
+      prefetch: (guildId) => loadConfig(guildId),
       onGuild: async (guild) => {
         // De paso: comandos al día y tareas pendientes (sorteos, sanciones...)
         keepAlive(core.registerCommands(guild.client, guild.id).catch((e) => console.error('[comandos]', e.message)));
@@ -256,6 +257,7 @@ function createApp() {
 
   // ───────── Autenticación ─────────
   let botGuildsCache = { at: 0, list: [] }; // servidores donde está el bot (caché corta)
+  const deniedUntil = new Map(); // "usuario:servidor" -> hasta cuándo no se vuelve a comprobar (no tiene permiso)
   const authLimit = rateLimit({ windowMs: 60_000, limit: 20 });
   app.get('/login', authLimit, async (req, res) => {
     if (!process.env.CLIENT_ID) await discord.ensureUser().catch(() => {});
@@ -447,8 +449,27 @@ function createApp() {
           if (allowed) list.push({ id: g.id, name: g.name, icon: g.icon, botIn: true, members: inBot.get(g.id).approximate_member_count || null });
         } else if (manage) list.push({ id: g.id, name: g.name, icon: g.icon, botIn: false });
       }
+      // La lista de servidores del usuario es de cuando inició sesión (la sesión dura 30 días): si después entró
+      // en un servidor o le dieron permisos, no saldría. Se comprueban en vivo los servidores donde está el bot.
+      const known = new Set((req.session.guilds || []).map((g) => g.id));
+      const uid = req.session.user.id;
+      const extra = [...inBot.values()].filter((g) => !known.has(g.id) && !(deniedUntil.get(`${uid}:${g.id}`) > Date.now())).slice(0, 25);
+      const found = await Promise.all(extra.map(async (g) => {
+        const guild = await discord.hydrateGuild(g.id).catch(() => null);
+        if (!guild) return null;
+        await loadConfig(guild.id, 10_000).catch(() => {});
+        if (await canManageGuild(uid, guild).catch(() => false)) return g;
+        deniedUntil.set(`${uid}:${g.id}`, Date.now() + 5 * 60_000);
+        if (deniedUntil.size > 2000) deniedUntil.delete(deniedUntil.keys().next().value);
+        return null;
+      }));
+      for (const g of found.filter(Boolean)) {
+        list.push({ id: g.id, name: g.name, icon: g.icon, botIn: true, members: g.approximate_member_count || null });
+        // Se añade a la sesión para no tener que volver a comprobarlo
+        req.session.guilds = [...(req.session.guilds || []), { id: g.id, name: g.name, icon: g.icon, owner: false, permissions: '0' }];
+      }
       list.sort((a, b) => Number(b.botIn) - Number(a.botIn) || a.name.localeCompare(b.name));
-      res.json({ user: req.session.user, guilds: list, bot: {
+      res.json({ user: req.session.user, guilds: list, botGuildCount: inBot.size, bot: {
         id: botUser.id,
         name: botUser.globalName || botUser.username,
         avatar: botUser.displayAvatarURL({ size: 128 }),

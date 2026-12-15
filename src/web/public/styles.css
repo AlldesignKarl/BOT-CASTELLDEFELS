@@ -574,6 +574,8 @@ tbody tr:hover td { background: rgba(255, 255, 255, .02); }
 .callout.danger { background: rgba(244, 63, 94, .08); border-color: rgba(244, 63, 94, .45); }
 .callout.danger p { color: #fecdd3; }
 .callout p + p { margin-top: 8px; }
+.callout.warn { background: rgba(245, 158, 11, .08); border-color: rgba(245, 158, 11, .45); }
+.callout.warn p { color: #fde68a; }
 
 /* ═══════════════ Diseño premium v4 ═══════════════ */
 /* Fondo negro con brillos muy suaves (como la portada) */

@@ -93,7 +93,8 @@ async function handleInteraction(interaction) {
     if (interaction.isRepliable()) await interaction.reply({ content: 'Este bot solo funciona dentro de un servidor.', flags: MessageFlags.Ephemeral }).catch(() => {});
     return;
   }
-  const cfg = await loadConfig(interaction.guildId);
+  // En modo Vercel ya se ha cargado hace un instante (a la vez que el servidor de Discord): no se repite la consulta
+  const cfg = await loadConfig(interaction.guildId, 3000);
   const ctx = { client: interaction.client, cfg, commands };
 
   if (interaction.isAutocomplete()) {

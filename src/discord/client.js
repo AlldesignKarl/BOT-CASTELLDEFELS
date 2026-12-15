@@ -73,6 +73,10 @@ async function hydrateGuild(guildId, { force = false } = {}) {
   const hit = guildLoads.get(guildId);
   if (!force && hit && Date.now() - hit.at < GUILD_TTL) return hit.promise;
   const promise = (async () => {
+    // Las tres peticiones a la vez (antes iban en dos tandas: cada tanda es un viaje a Discord)
+    const channelsP = c.rest.get(Routes.guildChannels(guildId));
+    const meP = c.rest.get(Routes.guildMember(guildId, c.user.id)).catch(() => null);
+    channelsP.catch(() => {}); // si el servidor no existe, este error se ignora
     let raw;
     try {
       raw = await c.rest.get(Routes.guild(guildId), { query: new URLSearchParams({ with_counts: 'true' }) });
@@ -80,10 +84,7 @@ async function hydrateGuild(guildId, { force = false } = {}) {
       if ([403, 404].includes(err.status) || [10004, 50001].includes(err.code)) return null;
       throw err;
     }
-    const [channels, me] = await Promise.all([
-      c.rest.get(Routes.guildChannels(guildId)),
-      c.rest.get(Routes.guildMember(guildId, c.user.id)).catch(() => null),
-    ]);
+    const [channels, me] = await Promise.all([channelsP, meP]);
     raw.member_count = raw.approximate_member_count ?? raw.member_count;
     const guild = c.guilds._add(raw);
     // Sustituye los canales en caché por los actuales
