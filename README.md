@@ -1,6 +1,6 @@
 # 🏰 Bot de Castelldefels RP
 
-Bot de Discord para **Castelldefels RP** con panel web para configurarlo todo desde el móvil o la tablet: bienvenidas y despedidas, verificación con captcha, normativa en PDF, sanciones normales y administrativas, ban y blacklist, staff (valoraciones, equipos, ascensos, inactividad), tickets con categorías/prioridad/reclamo (Fundación privada), DNI, carnet de conducir y licencia de armas, economía completa, sorteos, encuestas, anuncios, eventos, apertura del servidor con votación, roles, donaciones, accesorios, texturas y horarios.
+Bot de Discord para **Castelldefels RP** con panel web para configurarlo todo desde el móvil o la tablet: bienvenidas y despedidas, verificación con captcha, normativa en PDF, sanciones normales y administrativas, ban y blacklist, **registros (logs)** de todo lo que pasa y **automoderación** (insultos, spam, flood, invitaciones) con castigos por acumulación, staff (valoraciones, equipos, ascensos, inactividad), tickets con categorías/prioridad/reclamo (Fundación privada), DNI, carnet de conducir y licencia de armas, economía completa, sorteos, encuestas, anuncios, eventos, apertura del servidor con votación, roles, donaciones, accesorios, texturas y horarios.
 
 Funciona de **dos formas** (podéis usar una o las dos):
 
@@ -19,7 +19,7 @@ Funciona de **dos formas** (podéis usar una o las dos):
 1. Entra en https://discord.com/developers/applications → **New Application** → ponle nombre (p. ej. *Castelldefels RP*).
 2. En **General Information** apunta el **Application ID** (→ `CLIENT_ID`) y la **Public Key** (→ `PUBLIC_KEY`).
 3. En **Bot**: pulsa **Reset Token** y copia el token (→ `DISCORD_TOKEN`). ⚠️ No lo compartas con nadie.
-4. En **Bot → Privileged Gateway Intents** activa **SERVER MEMBERS INTENT**.
+4. En **Bot → Privileged Gateway Intents** activa **SERVER MEMBERS INTENT** (y **MESSAGE CONTENT INTENT** si quieres que la automoderación detecte mensajes repetidos).
 5. En **OAuth2** copia el **Client Secret** (→ `CLIENT_SECRET`).
 
 ### 2. Crear el proyecto en Vercel
@@ -146,6 +146,7 @@ Escribe `/ayuda` en Discord para ver la lista con explicaciones.
 - **No salen los comandos `/`** → entra al servidor desde el panel (los registra) y recarga Discord.
 - **«No puedo dar ese rol»** → el rol del bot está por debajo (paso 7).
 - **No puedo iniciar sesión en el panel** → revisa `CLIENT_SECRET` y que el Redirect sea exactamente `https://TU-PROYECTO.vercel.app/callback`.
+- **Registros y automoderación** → los insultos, el spam, las menciones y las invitaciones los bloquea Discord al instante con reglas que crea el bot (necesita *Gestionar servidor*). Los registros, el flood y los castigos por acumulación usan el mismo aviso de cada minuto que las bienvenidas. El recuadro de cada módulo dice qué está funcionando y qué falta.
 - **No llegan las bienvenidas** → mira el recuadro de *Bienvenida* en el panel: dice si falta el canal, el intent *SERVER MEMBERS* o el aviso de cada minuto (paso 9).
 
 ---

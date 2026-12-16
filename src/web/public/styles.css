@@ -674,6 +674,14 @@ body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-i
 .callout.mw { align-items: center; margin-bottom: 16px; }
 .callout.mw.warn { border-color: rgba(245,158,11,.45); background: rgba(245,158,11,.08); }
 .callout.mw .help { margin-top: 4px; }
+.callout.modw { align-items: flex-start; }
+.mw-line { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; }
+.mw-line + .mw-line { border-top: 1px solid rgba(255,255,255,.07); }
+.mw-line.bad b { color: #FBBF24; }
+.mw-ico { width: 22px; flex: none; text-align: center; }
+.mw-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.mw-chip { font-size: 12.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: rgba(34,197,94,.12); border: 1px solid rgba(34,197,94,.35); }
+.mw-chip.off { background: rgba(245,158,11,.1); border-color: rgba(245,158,11,.4); }
 .mw-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
 .mw-url { font-family: ui-monospace, monospace; font-size: 12.5px; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); word-break: break-all; flex: 1 1 260px; }
 @media (max-width: 700px) { .callout.mw { flex-wrap: wrap; } .callout.mw > .btn { width: 100%; } }

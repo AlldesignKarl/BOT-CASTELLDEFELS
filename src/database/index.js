@@ -288,6 +288,16 @@ CREATE TABLE IF NOT EXISTS requests (
   created_at BIGINT NOT NULL,
   updated_at BIGINT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS automod_strikes (
+  id BIGSERIAL PRIMARY KEY,
+  guild_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  detail TEXT,
+  created_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS automod_strikes_user ON automod_strikes (guild_id, user_id, created_at);
 `;
 
 // Si al conectar Neon en Vercel se puso un prefijo (p. ej. STORAGE_DATABASE_URL), también se detecta.
@@ -480,6 +490,7 @@ const db = {
     const now = Date.now();
     await db.run('DELETE FROM kv WHERE expires IS NOT NULL AND expires < ?', now);
     await db.run('DELETE FROM sessions WHERE expires < ?', now);
+    await db.run('DELETE FROM automod_strikes WHERE created_at < ?', now - 31 * 86_400_000);
   },
 };
 

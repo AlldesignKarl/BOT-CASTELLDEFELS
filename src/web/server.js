@@ -76,7 +76,7 @@ function sessionSecret() {
 const BOT_PERMISSIONS = new PermissionsBitField([
   'ViewChannel', 'SendMessages', 'EmbedLinks', 'AttachFiles', 'ReadMessageHistory', 'AddReactions', 'UseExternalEmojis',
   'ManageMessages', 'ManageChannels', 'ManageRoles', 'KickMembers', 'BanMembers', 'ModerateMembers', 'MentionEveryone',
-  'ManageThreads', 'SendMessagesInThreads', 'ViewAuditLog',
+  'ManageThreads', 'SendMessagesInThreads', 'ViewAuditLog', 'ManageGuild',
 ]).bitfield.toString();
 
 /** URL pública del panel (para el inicio de sesión con Discord). */
@@ -108,6 +108,9 @@ function createApp() {
   const core = require('../bot/core');
   const discord = require('../discord/client');
   const memberWatch = require('../bot/modules/memberWatch');
+  const modWatch = require('../bot/modules/modWatch');
+  const automod = require('../bot/modules/automod');
+  const logs = require('../bot/modules/logs');
   const { handleRequest } = require('../discord/interactions');
   const secure = publicBaseUrl().startsWith('https://') || !!process.env.VERCEL;
   // El ID de la aplicación coincide con el del bot: si falta CLIENT_ID se usa el del bot
@@ -222,12 +225,17 @@ function createApp() {
       // En una revisión normal no se toca la base de datos (para que la gratuita pueda dormir):
       // las tareas programadas van como mucho una vez por hora y los miembros se comparan en memoria.
       const work = (async () => {
-        const members = await memberWatch.watchAll(client, {
-          listBotGuilds: discord.listBotGuilds,
-          hydrateGuild: discord.hydrateGuild,
-          runTasks: () => core.runScheduledTasks(client),
-        });
-        return { ran: members.tasks, members };
+        const [members, moderation] = await Promise.all([
+          memberWatch.watchAll(client, {
+            listBotGuilds: discord.listBotGuilds,
+            hydrateGuild: discord.hydrateGuild,
+            runTasks: () => core.runScheduledTasks(client),
+          }),
+          // Registros y automoderación (registro de auditoría y flood)
+          modWatch.tickAll(client, { listBotGuilds: discord.listBotGuilds, getGuild: (id) => discord.hydrateGuild(id) })
+            .catch((e) => { console.error('[vigía moderación]', e?.message || e); return {}; }),
+        ]);
+        return { ran: members.tasks, members, moderation };
       })();
       // Responde como mucho en 20 s (los avisos externos cortan a los 30 s) y sigue trabajando en segundo plano
       const result = await Promise.race([work, new Promise((r) => { setTimeout(() => r(null), 20_000); })]);
@@ -237,7 +245,7 @@ function createApp() {
       }
       const summary = {};
       for (const [id, r] of Object.entries(result.members?.guilds || {})) summary[id] = r;
-      return res.json({ ok: true, tasks: result.ran, members: summary });
+      return res.json({ ok: true, tasks: result.ran, members: summary, moderation: result.moderation });
     } catch (err) {
       console.error('[cron]', err);
       return res.status(500).json({ error: 'Error ejecutando las tareas' });
@@ -606,7 +614,23 @@ function createApp() {
       const saved = await setModule(req.guild.id, req.params.module, req.body);
       console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) guardó ${req.params.module} en ${req.guild.id}`);
       if (req.params.module === 'staffTeams') keepAlive(require('../bot/modules/staff').refreshStaffTeams(req.guild).catch(() => {}));
-      return res.json({ ok: true, config: saved });
+      const modName = modules.find((m) => m.key === req.params.module)?.name || req.params.module;
+      keepAlive(logs.onPanelChange(req.guild.client, req.guild.id, req.session.user, modName).catch(() => {}));
+      // Automoderación: las reglas se ponen en Discord al momento (y si algo falla se dice qué)
+      let notice = null;
+      if (req.params.module === 'automod' || (req.params.module === 'general' && getConfig(req.guild.id).automod?.enabled)) {
+        const sync = await Promise.race([
+          automod.syncRules(req.guild.client, req.guild.id),
+          new Promise((r) => { setTimeout(() => r(null), 9000); }),
+        ]).catch((e) => ({ ok: false, warnings: [e.message] }));
+        if (!sync) notice = { type: 'warn', text: 'Discord está tardando: las reglas se terminarán de aplicar en unos segundos.' };
+        else if (!sync.ok) notice = { type: 'warn', text: `Guardado, pero hay un problema con las reglas de Discord · ${sync.warnings.join(' · ')}` };
+        else if (req.params.module === 'automod') {
+          const active = sync.rules.filter((r) => r.active).map((r) => r.label);
+          notice = { type: 'ok', text: active.length ? `Reglas activas en Discord: ${active.join(', ')}` : 'Reglas de Discord quitadas' };
+        }
+      }
+      return res.json({ ok: true, config: saved, notice });
     } catch (err) {
       return res.status(400).json({ error: err.message });
     }
@@ -751,6 +775,33 @@ function createApp() {
       const r = await memberWatch.watchGuild(client, req.guild.id, { hydrateGuild: discord.hydrateGuild });
       await memberWatch.persistStatus([req.guild.id]);
       res.json({ ok: true, result: r, status: await memberWatch.watchStatus(req.guild.id) });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  // Registros y automoderación: estado para el panel
+  api.get('/guilds/:guildId/modwatch', guildAccess, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const cfg = getConfig(req.guild.id);
+    const [cron, rules] = await Promise.all([
+      memberWatch.watchStatus(req.guild.id),
+      req.query.rules ? automod.rulesStatus(req.guild.client, req.guild.id).catch((e) => ({ error: e.message })) : null,
+    ]);
+    res.json({
+      cron: { ...cron, cronUrl: `${publicBaseUrl(req)}/api/cron`, hasSecret: !!process.env.CRON_SECRET },
+      watch: modWatch.status(req.guild.id),
+      rules,
+      logs: { enabled: !!cfg.logs?.enabled, channel: cfg.logs?.channel || cfg.general?.logChannel || null },
+      automod: { enabled: !!cfg.automod?.enabled },
+    });
+  });
+  api.post('/guilds/:guildId/modwatch/run', writeLimit, guildAccess, async (req, res) => {
+    try {
+      const client = discord.getRestClient();
+      await discord.ensureUser();
+      const r = await modWatch.tickGuild(client, req.guild.id, { getGuild: (id) => discord.hydrateGuild(id) });
+      res.json({ ok: true, result: r, watch: modWatch.status(req.guild.id) });
     } catch (err) {
       res.status(400).json({ error: err.message });
     }

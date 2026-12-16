@@ -1,0 +1,319 @@
+/**
+ * Vigía de moderación: se ejecuta cada minuto (aviso de cron-job.org en Vercel, o la pieza 24/7).
+ *
+ *  1. Lee las entradas nuevas del registro de auditoría de Discord → las publica en los registros y,
+ *     si son mensajes bloqueados por la automoderación, suma infracciones (y castiga si toca).
+ *  2. Flood: mira solo los canales con mensajes nuevos (Discord dice cuál fue el último mensaje de cada
+ *     canal) y busca a quien escribe demasiado rápido o repite lo mismo. Borra el flood y suma infracción.
+ *
+ * Como el vigía de miembros, en una revisión sin novedades NO toca la base de datos (la gratuita se duerme):
+ * los cursores van en memoria y la configuración se recarga como mucho una vez por hora.
+ */
+const { Routes } = require('discord.js');
+const db = require('../../database');
+const { loadConfig } = require('../../config');
+const logs = require('./logs');
+const automod = require('./automod');
+
+const CFG_TTL = 60 * 60_000;
+const SAVED_CURSOR_MAX_AGE = 6 * 3_600_000; // tras un reinicio, se recupera lo pendiente de las últimas 6 h
+const STRIKE_MAX_AGE = 15 * 60_000; // no se castiga por bloqueos de hace más de 15 min (p. ej. tras una caída)
+const RECENT_MS = 150_000;
+const CHANNEL_TYPES = new Set([0, 2, 5, 13]); // texto, voz (chat), anuncios, escenario
+const MAX_CHANNEL_FETCH = 40;
+const MEMBER_TTL = 10 * 60_000;
+const EPOCH = 1420070400000n;
+
+const guilds = new Map(); // guildId → estado en memoria
+let lastRun = 0;
+
+const snowflakeAt = (ms) => ((BigInt(Math.floor(ms)) - EPOCH) << 22n).toString();
+const big = (id) => { try { return BigInt(id); } catch { return 0n; } };
+
+function stateOf(gid) {
+  if (!guilds.has(gid)) {
+    guilds.set(gid, {
+      audit: { cursor: null, ok: null, reason: null, lastAt: 0, lastEntries: 0 },
+      flood: { ready: false, ok: null, reason: null, lastAt: 0, channels: 0, contentSeen: false, messagesSeen: 0, detected: 0 },
+      chans: new Map(), skip: new Map(), recent: new Map(), members: new Map(),
+    });
+  }
+  return guilds.get(gid);
+}
+
+/** Roles de un miembro (con caché de 10 min). null si no está. */
+async function memberRoles(client, gid, st, uid) {
+  const hit = st.members.get(uid);
+  if (hit && Date.now() - hit.at < MEMBER_TTL) return hit.roles;
+  const m = await client.rest.get(Routes.guildMember(gid, uid)).catch(() => null);
+  const roles = m ? m.roles || [] : null;
+  st.members.set(uid, { roles, at: Date.now() });
+  if (st.members.size > 500) st.members.delete(st.members.keys().next().value);
+  return roles;
+}
+
+function strikeKind(item) {
+  const name = String(item.rule || '');
+  if (name.startsWith(automod.RULE_PREFIX)) {
+    const k = name.slice(automod.RULE_PREFIX.length).toLowerCase();
+    if (k.startsWith('insultos') || k.startsWith('listas')) return 'insultos';
+    if (k.startsWith('enlaces')) return 'enlaces';
+    if (k.startsWith('spam')) return 'spam';
+    if (k.startsWith('menciones')) return 'menciones';
+  }
+  return { 1: 'palabras', 3: 'spam', 4: 'insultos', 5: 'menciones' }[Number(item.trigger)] || 'automod';
+}
+
+// ───────────────────────── 1. Registro de auditoría ─────────────────────────
+async function pollAudit(client, gid, cfg, st, { getGuild, now }) {
+  const A = st.audit;
+  const route = Routes.guildAuditLog(gid);
+  if (!A.cursor) {
+    const saved = await db.kvGet(`modwatch:audit:${gid}`).catch(() => null);
+    if (saved?.id && now - saved.at < SAVED_CURSOR_MAX_AGE) {
+      A.cursor = saved.id;
+    } else {
+      try {
+        const r = await client.rest.get(route, { query: new URLSearchParams({ limit: '1' }) });
+        const last = r.audit_log_entries?.[0]?.id;
+        A.cursor = last && big(last) > big(snowflakeAt(now - 60_000)) ? last : snowflakeAt(now - 1000);
+        Object.assign(A, { ok: true, reason: null, lastAt: now });
+        return { baseline: true };
+      } catch (err) {
+        Object.assign(A, { ok: false, reason: err?.status === 403 || err?.code === 50013 ? 'permiso' : 'error', lastAt: now });
+        return { skipped: A.reason };
+      }
+    }
+  }
+  let r;
+  try {
+    r = await client.rest.get(route, { query: new URLSearchParams({ limit: '100', after: A.cursor }) });
+  } catch (err) {
+    Object.assign(A, { ok: false, reason: err?.status === 403 || err?.code === 50013 ? 'permiso' : 'error', lastAt: now });
+    return { skipped: A.reason };
+  }
+  Object.assign(A, { ok: true, reason: null, lastAt: now });
+  const entries = (r.audit_log_entries || []).filter((e) => big(e.id) > big(A.cursor)).sort((a, b) => (big(a.id) < big(b.id) ? -1 : 1));
+  A.lastEntries = entries.length;
+  if (!entries.length) return { entries: 0 };
+  A.cursor = entries[entries.length - 1].id;
+
+  const users = new Map((r.users || []).map((u) => [u.id, u]));
+  const botId = client.user?.id;
+  const ctx = { users, botId, cfg, guildId: gid, ignoredUsers: new Set() };
+  const ignoreRoles = cfg.logs?.ignoreRoles || [];
+  if (ignoreRoles.length) {
+    for (const uid of new Set(entries.map((e) => e.user_id).filter((u) => u && u !== botId))) {
+      const roles = await memberRoles(client, gid, st, uid);
+      if (roles?.some((x) => ignoreRoles.includes(x))) ctx.ignoredUsers.add(uid);
+    }
+  }
+
+  const items = [];
+  const strikes = [];
+  const punishOn = cfg.automod?.enabled && cfg.automod?.punish;
+  for (const e of entries) {
+    // Aunque haya dos instancias a la vez, cada entrada se procesa una sola vez
+    if (!(await db.lock(`al:${gid}:${e.id}`, 3 * 86_400_000))) continue;
+    const item = logs.describe(e, ctx);
+    if (!item) continue;
+    if (item.strike && punishOn && item.offender && now - logs.snowflakeTime(e.id) < STRIKE_MAX_AGE) {
+      strikes.push({ userId: item.offender, kind: strikeKind(item), detail: item.rule, t: logs.snowflakeTime(e.id) });
+    }
+    if (logs.allowed(item, ctx)) items.push(item);
+  }
+  // Un mismo mensaje puede saltar varias reglas a la vez: en 5 s cuenta como una sola infracción
+  const merged = [];
+  for (const s of strikes.sort((a, b) => a.t - b.t)) {
+    const prev = merged.findLast?.((x) => x.userId === s.userId) || [...merged].reverse().find((x) => x.userId === s.userId);
+    if (prev && s.t - prev.t < 5000) continue;
+    merged.push(s);
+  }
+  const sent = items.length ? await logs.send(client, gid, items, cfg) : 0;
+  const punished = merged.length ? await automod.addStrikes(client, gid, merged, { getGuild }) : [];
+  await db.kvSet(`modwatch:audit:${gid}`, { id: A.cursor, at: now }, 7 * 86_400_000).catch(() => {});
+  return { entries: entries.length, logged: sent, strikes: merged.length, punished: punished.filter((p) => p.applied).length };
+}
+
+// ───────────────────────── 2. Flood ─────────────────────────
+async function pool(list, n, fn) {
+  const out = [];
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, list.length) }, async () => {
+    while (i < list.length) {
+      const k = i++;
+      out[k] = await fn(list[k]).catch((err) => ({ error: err }));
+    }
+  }));
+  return out;
+}
+
+async function pollFlood(client, gid, cfg, st, { getGuild, now }) {
+  const F = st.flood;
+  const a = cfg.automod;
+  let channels;
+  try {
+    channels = await client.rest.get(Routes.guildChannels(gid));
+  } catch (err) {
+    Object.assign(F, { ok: false, reason: 'error', lastAt: now });
+    return { skipped: 'error' };
+  }
+  // Canales exentos y los propios canales de registros/avisos (ahí solo escriben el bot y Discord)
+  const exempt = new Set([...(a.exemptChannels || []), a.alertChannel, cfg.logs?.channel, cfg.logs?.modChannel, cfg.logs?.memberChannel, cfg.general?.logChannel].filter(Boolean));
+  const watch = channels.filter((c) => CHANNEL_TYPES.has(c.type) && !exempt.has(c.id) && !exempt.has(c.parent_id));
+  Object.assign(F, { ok: true, reason: null, lastAt: now, channels: watch.length });
+  // Primera vez: solo se apunta dónde está cada canal (nunca se revisa lo antiguo)
+  if (!F.ready) {
+    for (const c of watch) st.chans.set(c.id, c.last_message_id || '0');
+    F.ready = true;
+    return { baseline: true, channels: watch.length };
+  }
+  const changed = [];
+  for (const c of watch) {
+    const cur = st.chans.get(c.id);
+    if (cur === undefined) { st.chans.set(c.id, c.last_message_id || '0'); continue; } // canal nuevo
+    if (!c.last_message_id || big(c.last_message_id) <= big(cur)) continue;
+    if ((st.skip.get(c.id) || 0) > now) continue;
+    changed.push(c);
+  }
+  const fetched = await pool(changed.slice(0, MAX_CHANNEL_FETCH), 6, async (c) => {
+    const msgs = [];
+    let after = st.chans.get(c.id);
+    for (let page = 0; page < 3; page++) {
+      let list;
+      try {
+        list = await client.rest.get(Routes.channelMessages(c.id), { query: new URLSearchParams({ limit: '100', after }) });
+      } catch (err) {
+        if (err?.status === 403 || [50001, 50013].includes(err?.code)) st.skip.set(c.id, now + 30 * 60_000);
+        break;
+      }
+      if (!list.length) break;
+      msgs.push(...list);
+      after = list.reduce((m, x) => (big(x.id) > big(m) ? x.id : m), after);
+      if (list.length < 100) break;
+    }
+    st.chans.set(c.id, msgs.length ? msgs.reduce((m, x) => (big(x.id) > big(m) ? x.id : m), st.chans.get(c.id)) : c.last_message_id);
+    return msgs.map((m) => ({ ...m, channel_id: m.channel_id || c.id }));
+  });
+
+  // Mensajes nuevos de personas (no bots ni webhooks) → memoria reciente por usuario
+  const touched = new Set();
+  for (const list of fetched) {
+    if (!Array.isArray(list)) continue;
+    for (const m of list) {
+      if (m.author?.bot || m.webhook_id || ![0, 19].includes(m.type ?? 0)) continue;
+      F.messagesSeen++;
+      if (m.content) F.contentSeen = true;
+      const uid = m.author.id;
+      if (!st.recent.has(uid)) st.recent.set(uid, []);
+      st.recent.get(uid).push({ id: m.id, channelId: m.channel_id, t: Date.parse(m.timestamp) || logs.snowflakeTime(m.id), content: m.content || '' });
+      touched.add(uid);
+    }
+  }
+  for (const [uid, list] of st.recent) {
+    const keep = list.filter((x) => now - x.t < RECENT_MS);
+    if (keep.length) st.recent.set(uid, keep); else st.recent.delete(uid);
+  }
+
+  const exemptRoles = automod.exemptRoles(cfg);
+  const found = [];
+  for (const uid of touched) {
+    const list = (st.recent.get(uid) || []).sort((x, y) => x.t - y.t);
+    const hit = automod.detectFlood(list, a);
+    if (!hit) continue;
+    const roles = await memberRoles(client, gid, st, uid);
+    st.recent.delete(uid); // lo detectado no se vuelve a contar
+    if (roles && roles.some((r) => exemptRoles.includes(r))) continue;
+    if (!(await db.lock(`am:flood:${gid}:${uid}:${hit.msgs[0].id}`, 3_600_000))) continue;
+    found.push({ uid, hit });
+  }
+  if (!found.length) return { channels: changed.length, flood: 0 };
+
+  F.detected += found.length;
+  const items = [];
+  const strikes = [];
+  for (const { uid, hit } of found) {
+    let deleted = 0;
+    if (a.floodDelete) deleted = await deleteMessages(client, hit.msgs, now);
+    const chans = [...new Set(hit.msgs.map((m) => m.channelId))].map((c) => `<#${c}>`).join(', ');
+    items.push(logs.automodItem('🌊 Flood detectado', [
+      `<@${uid}> ha escrito ${hit.detail} en ${chans}.`,
+      a.floodDelete ? (deleted ? `🗑️ Borrados **${deleted}** mensajes.` : '⚠️ No se pudieron borrar los mensajes (falta el permiso «Gestionar mensajes»).') : null,
+    ], uid));
+    strikes.push({ userId: uid, kind: 'flood', detail: hit.detail });
+  }
+  await logs.send(client, gid, items, cfg).catch(() => {});
+  const punished = a.punish ? await automod.addStrikes(client, gid, strikes, { getGuild }) : [];
+  return { channels: changed.length, flood: found.length, punished: punished.filter((p) => p.applied).length };
+}
+
+/** Borra mensajes (en bloque por canal; Discord no deja borrar en bloque los de más de 14 días). */
+async function deleteMessages(client, msgs, now) {
+  let n = 0;
+  const byChannel = new Map();
+  for (const m of msgs) {
+    if (!byChannel.has(m.channelId)) byChannel.set(m.channelId, []);
+    byChannel.get(m.channelId).push(m.id);
+  }
+  for (const [ch, ids] of byChannel) {
+    const fresh = ids.filter((id) => now - logs.snowflakeTime(id) < 13 * 86_400_000);
+    try {
+      if (fresh.length >= 2) {
+        for (let i = 0; i < fresh.length; i += 100) {
+          await client.rest.post(Routes.channelBulkDelete(ch), { body: { messages: fresh.slice(i, i + 100) }, reason: 'Automoderación: flood' });
+        }
+        n += fresh.length;
+      } else if (fresh.length === 1) {
+        await client.rest.delete(Routes.channelMessage(ch, fresh[0]), { reason: 'Automoderación: flood' });
+        n += 1;
+      }
+    } catch (err) {
+      console.error('[automod] borrar flood', ch, err?.code || '', err?.message || err);
+    }
+  }
+  return n;
+}
+
+// ───────────────────────── Revisión ─────────────────────────
+async function tickGuild(client, gid, { getGuild, now = Date.now() } = {}) {
+  const cfg = await loadConfig(gid, CFG_TTL);
+  const logsOn = logs.isOn(cfg);
+  const amOn = !!cfg.automod?.enabled;
+  if (!logsOn && !amOn) return { skipped: 'desactivado' };
+  const st = stateOf(gid);
+  const out = {};
+  out.audit = await pollAudit(client, gid, cfg, st, { getGuild, now }).catch((e) => { console.error('[vigía moderación] auditoría', gid, e?.message || e); return { skipped: 'error' }; });
+  if (amOn && cfg.automod.flood) out.flood = await pollFlood(client, gid, cfg, st, { getGuild, now }).catch((e) => { console.error('[vigía moderación] flood', gid, e?.message || e); return { skipped: 'error' }; });
+  return out;
+}
+
+async function tickAll(client, { listBotGuilds, getGuild, maxGuilds = 25 } = {}) {
+  const now = Date.now();
+  lastRun = now;
+  const list = await listBotGuilds();
+  const out = {};
+  for (const g of list.slice(0, maxGuilds)) {
+    out[g.id] = await tickGuild(client, g.id, { getGuild, now }).catch((e) => {
+      console.error('[vigía moderación]', g.id, e?.message || e);
+      return { skipped: 'error' };
+    });
+  }
+  return out;
+}
+
+/** Estado para el panel. */
+function status(gid) {
+  const st = guilds.get(gid);
+  return {
+    lastRun: lastRun || null,
+    audit: st ? { ok: st.audit.ok, reason: st.audit.reason, lastAt: st.audit.lastAt || null } : null,
+    flood: st ? { ok: st.flood.ok, reason: st.flood.reason, lastAt: st.flood.lastAt || null, channels: st.flood.channels, contentSeen: st.flood.contentSeen, messagesSeen: st.flood.messagesSeen, detected: st.flood.detected } : null,
+  };
+}
+
+/** Olvida lo que hay en memoria de un servidor (p. ej. al cambiar la configuración en otra instancia). */
+function forget(gid) {
+  if (gid) guilds.delete(gid); else { guilds.clear(); lastRun = 0; }
+}
+
+module.exports = { tickAll, tickGuild, status, forget, _state: stateOf, snowflakeAt };

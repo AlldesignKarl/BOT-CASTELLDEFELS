@@ -9,6 +9,7 @@ const { getConfig, loadConfig, getState, setState } = require('../config');
 const { reply, makeEmbed } = require('./utils/embeds');
 const { isStaff } = require('./utils/permissions');
 const { row } = require('./utils/helpers');
+const keepAlive = require('../web/keepalive');
 
 const moderation = require('./modules/moderation');
 const community = require('./modules/community');
@@ -125,6 +126,8 @@ async function handleInteraction(interaction) {
       await reply.error(interaction, (cc.blockedMessage || 'Usa los comandos en {channels}').replace('{channels}', list));
       return;
     }
+    // Registro: quién usa cada comando (después de responder, para no retrasar la respuesta)
+    keepAlive(require('./modules/logs').onCommand(interaction).catch(() => {}));
     await cmd.execute(interaction, ctx);
     return;
   }

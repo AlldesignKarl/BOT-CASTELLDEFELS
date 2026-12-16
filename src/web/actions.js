@@ -41,6 +41,12 @@ const ACTIONS = {
   'publish-tickets': async ({ guild }) => ({ message: `Panel de tickets publicado en #${(await tickets.publishPanel(guild)).name}` }),
   'publish-donations': async ({ guild }) => ({ message: `Panel de donaciones publicado en #${(await requests.publishDonations(guild)).name}` }),
   'publish-schedule': async ({ guild }) => ({ message: `Horarios publicados en #${(await requests.publishSchedule(guild)).name}` }),
+  'sync-automod': async ({ guild }) => {
+    const r = await require('../bot/modules/automod').syncRules(guild.client, guild.id);
+    if (!r.ok) throw new Error(r.warnings.join(' · '));
+    const active = r.rules.filter((x) => x.active).map((x) => x.label);
+    return { message: active.length ? `Reglas activas en Discord: ${active.join(', ')}` : 'La automoderación está desactivada: no hay reglas en Discord' };
+  },
   'server-vote': async ({ guild, userId }) => {
     const { user } = await actor(guild, userId);
     return { message: `Votación publicada en #${(await community.startVote(guild, user)).name}` };

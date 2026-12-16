@@ -12,6 +12,8 @@ const core = require('./core');
 const welcome = require('./modules/welcome');
 const staff = require('./modules/staff');
 const tickets = require('./modules/tickets');
+const logs = require('./modules/logs');
+const modWatch = require('./modules/modWatch');
 
 function startScheduler(client) {
   // Latido: avisa a Vercel de que la pieza 24/7 está encendida (así no se duplican bienvenidas)
@@ -22,6 +24,13 @@ function startScheduler(client) {
   const tick = () => core.runScheduledTasks(client).catch((err) => console.error('[tareas]', err?.message || err));
   setInterval(tick, 30_000);
   setTimeout(tick, 5_000);
+  // Registros y automoderación: registro de auditoría y flood cada minuto
+  const modTick = () => modWatch.tickAll(client, {
+    listBotGuilds: async () => [...client.guilds.cache.values()].map((g) => ({ id: g.id })),
+    getGuild: async (id) => client.guilds.cache.get(id) || null,
+  }).catch((err) => console.error('[vigía moderación]', err?.message || err));
+  setInterval(modTick, 60_000);
+  setTimeout(modTick, 10_000);
   // Equipos de staff: refresco de seguridad cada 30 minutos
   setInterval(async () => {
     for (const guild of client.guilds.cache.values()) {
@@ -80,8 +89,14 @@ async function startBot() {
   // Si en el portal de Discord NO hay "Interactions Endpoint URL", los comandos llegan por aquí
   client.on(Events.InteractionCreate, (interaction) => core.dispatch(interaction));
 
-  client.on(Events.GuildMemberAdd, (m) => withConfig(m.guild.id, 'entrada', () => welcome.onMemberJoin(m)));
-  client.on(Events.GuildMemberRemove, (m) => withConfig(m.guild.id, 'salida', () => welcome.onMemberLeave(m)));
+  client.on(Events.GuildMemberAdd, (m) => withConfig(m.guild.id, 'entrada', async () => {
+    await welcome.onMemberJoin(m);
+    await logs.onJoin(client, m.guild.id, { user: m.user.toJSON ? { ...m.user.toJSON(), global_name: m.user.globalName } : m.user, joined_at: m.joinedAt?.toISOString() });
+  }));
+  client.on(Events.GuildMemberRemove, (m) => withConfig(m.guild.id, 'salida', async () => {
+    await welcome.onMemberLeave(m);
+    await logs.onLeave(client, m.guild.id, { id: m.user.id, username: m.user.username, global_name: m.user.globalName, avatar: m.user.avatar }, m.joinedAt?.toISOString() || null);
+  }));
   client.on(Events.GuildMemberUpdate, (o, n) => withConfig(n.guild.id, 'roles', () => staff.onMemberRolesChanged(o, n)));
   client.on(Events.ChannelDelete, (ch) => {
     if (ch.guild) withConfig(ch.guild.id, 'canales', () => tickets.onChannelDelete(ch));

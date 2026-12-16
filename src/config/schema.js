@@ -341,6 +341,106 @@ const modules = [
     ],
   },
 
+  // ───────────────────────── REGISTROS (LOGS) ─────────────────────────
+  {
+    key: 'logs',
+    name: 'Registros',
+    icon: '📋',
+    group: 'Moderación',
+    description: 'Todo lo que pasa en el servidor y quién lo ha hecho: baneos, expulsiones, roles, canales, mensajes borrados, entradas y salidas, comandos del bot y cambios del panel.',
+    fields: [
+      { key: 'enabled', type: 'boolean', label: 'Activado', default: false },
+      { key: 'channel', type: 'channel', label: 'Canal de registros', default: null, section: '📍 Dónde se publican', help: 'Aquí sale todo. Si lo dejas vacío se usa el canal de registros general (módulo General).' },
+      { key: 'modChannel', type: 'channel', label: 'Canal para moderación y automoderación (opcional)', default: null, section: '📍 Dónde se publican', help: 'Baneos, expulsiones, aislamientos y mensajes bloqueados. Vacío = el canal de registros.' },
+      { key: 'memberChannel', type: 'channel', label: 'Canal para entradas y salidas (opcional)', default: null, section: '📍 Dónde se publican', help: 'Vacío = el canal de registros.' },
+      { key: 'logModeration', type: 'boolean', label: '🔨 Moderación: baneos, desbaneos, expulsiones y aislamientos', default: true, section: '🗂️ Qué se registra' },
+      { key: 'logAutomod', type: 'boolean', label: '🛡️ Automoderación: mensajes bloqueados, spam y castigos', default: true, section: '🗂️ Qué se registra' },
+      { key: 'logMembers', type: 'boolean', label: '👥 Miembros: entradas, salidas, apodos y roles dados o quitados', default: true, section: '🗂️ Qué se registra' },
+      { key: 'logMessages', type: 'boolean', label: '🗑️ Mensajes: borrados por el staff, borrados masivos y fijados', default: true, section: '🗂️ Qué se registra' },
+      { key: 'logServer', type: 'boolean', label: '🏗️ Servidor: canales, roles, permisos, invitaciones, bots y ajustes', default: true, section: '🗂️ Qué se registra' },
+      { key: 'logVoice', type: 'boolean', label: '🔊 Voz: gente movida o desconectada de los canales de voz', default: true, section: '🗂️ Qué se registra' },
+      { key: 'logCommands', type: 'boolean', label: '⌨️ Comandos del bot: quién usa cada comando y dónde', default: true, section: '🗂️ Qué se registra' },
+      { key: 'logPanel', type: 'boolean', label: '🖥️ Panel web: quién cambia la configuración del bot', default: true, section: '🗂️ Qué se registra' },
+      { key: 'ignoreChannels', type: 'channels', label: 'Canales que no se registran', default: [], section: '🙈 Excepciones', help: 'Lo que pase en estos canales (mensajes borrados, comandos) no sale en los registros.' },
+      { key: 'ignoreRoles', type: 'roles', label: 'Roles cuyas acciones no se registran', default: [], section: '🙈 Excepciones', help: 'Útil para otros bots. Los baneos y expulsiones se registran siempre.' },
+    ],
+  },
+
+  // ───────────────────────── AUTOMODERACIÓN ─────────────────────────
+  {
+    key: 'automod',
+    name: 'Automoderación',
+    icon: '🛡️',
+    group: 'Moderación',
+    description: 'Bloquea insultos, spam, flood e invitaciones al momento y castiga a quien insiste: advertencia, aislamiento, expulsión o baneo, como tú decidas.',
+    actions: [{ id: 'sync-automod', label: 'Aplicar las reglas en Discord ahora' }],
+    fields: [
+      { key: 'enabled', type: 'boolean', label: 'Activada', default: false },
+      { key: 'alertChannel', type: 'channel', label: 'Canal de avisos de la automoderación', default: null, section: '⚙️ General', help: 'Discord publica aquí cada mensaje bloqueado con su texto y su autor. Recomendado: un canal solo para el staff.' },
+      { key: 'exemptStaff', type: 'boolean', label: 'No aplicar al staff (roles de Fundación, Administración y Staff)', default: true, section: '⚙️ General' },
+      { key: 'exemptRoles', type: 'roles', label: 'Otros roles que no se moderan', default: [], section: '⚙️ General', help: 'Discord admite como máximo 20 roles exentos en total.' },
+      { key: 'exemptChannels', type: 'channels', label: 'Canales donde no se modera', default: [], section: '⚙️ General', help: 'Por ejemplo, un canal de memes o de rol sin filtro. Máximo 50.' },
+
+      { key: 'insults', type: 'boolean', label: 'Bloquear insultos y palabras prohibidas', default: true, section: '🤬 Insultos y palabras' },
+      {
+        key: 'insultWords', type: 'tags', label: 'Insultos que se bloquean', max: 300, section: '🤬 Insultos y palabras',
+        help: 'Se busca la palabra entera, sin importar mayúsculas. Usa * para partes de palabra: «tont*» bloquea tonto, tonta, tontería…',
+        default: ['hijo de puta', 'hijos de puta', 'hija de puta', 'hdp', 'puta', 'putas', 'puto', 'gilipollas', 'subnormal', 'subnormales', 'retrasado', 'retrasada', 'retrasados', 'mongolo', 'mongola', 'mongolos', 'maricón', 'maricon', 'maricones', 'marica', 'zorra', 'zorras', 'cabrón', 'cabron', 'cabrones', 'malparido', 'malparida', 'imbécil', 'imbecil', 'imbéciles', 'idiota', 'idiotas', 'tu puta madre', 'tu madre es una puta', 'me cago en tu madre', 'me cago en tus muertos', 'pajero', 'negrata', 'sudaca', 'suicídate', 'suicidate', 'muérete', 'kys', 'kill yourself', 'fuck you', 'motherfucker', 'son of a bitch', 'bitch', 'whore', 'retard', 'faggot', 'nigger', 'nigga'],
+      },
+      { key: 'blockedWords', type: 'tags', label: 'Otras palabras o frases prohibidas', default: [], max: 200, section: '🤬 Insultos y palabras', help: 'Por ejemplo: hacks, cheats, nombres de otros servidores…' },
+      { key: 'allowWords', type: 'tags', label: 'Palabras permitidas (nunca se bloquean)', default: [], max: 100, section: '🤬 Insultos y palabras', help: 'Si un mensaje contiene una de estas, no se bloquea.' },
+      { key: 'presetSlurs', type: 'boolean', label: 'Lista de Discord: insultos graves y odio', default: true, section: '🤬 Insultos y palabras', help: 'Listas que mantiene Discord (sobre todo en inglés).' },
+      { key: 'presetSexual', type: 'boolean', label: 'Lista de Discord: contenido sexual', default: true, section: '🤬 Insultos y palabras' },
+      { key: 'presetProfanity', type: 'boolean', label: 'Lista de Discord: palabrotas', default: false, section: '🤬 Insultos y palabras' },
+      { key: 'blockMessage', type: 'string', label: 'Mensaje que ve quien escribe algo bloqueado', default: '🚫 Ese mensaje no está permitido en {server}. Repetirlo tiene castigo.', max: 150, section: '🤬 Insultos y palabras' },
+      { key: 'insultTimeout', type: 'number', label: 'Aislar al momento por un insulto (minutos · 0 = no)', default: 0, min: 0, max: 40320, section: '🤬 Insultos y palabras', help: 'Lo hace Discord en el mismo instante. Aparte cuentan los castigos por acumulación de abajo.' },
+
+      { key: 'spam', type: 'boolean', label: 'Bloquear spam (detector de Discord)', default: true, section: '📢 Spam y flood' },
+      { key: 'flood', type: 'boolean', label: 'Detectar flood (muchos mensajes seguidos o repetidos)', default: true, section: '📢 Spam y flood', help: 'Se revisa cada minuto con el aviso de cada minuto (el mismo de las bienvenidas).' },
+      { key: 'floodMessages', type: 'number', label: 'Flood: mensajes seguidos', default: 6, min: 3, max: 30, section: '📢 Spam y flood' },
+      { key: 'floodSeconds', type: 'number', label: 'Flood: en cuántos segundos', default: 8, min: 2, max: 60, section: '📢 Spam y flood' },
+      { key: 'floodDuplicates', type: 'number', label: 'Flood: mismo mensaje repetido (veces)', default: 4, min: 2, max: 20, section: '📢 Spam y flood', help: 'Cuenta en cualquier canal. Necesita «Message Content Intent» activado en el portal de Discord.' },
+      { key: 'floodDelete', type: 'boolean', label: 'Borrar los mensajes del flood', default: true, section: '📢 Spam y flood' },
+      { key: 'mentionLimit', type: 'number', label: 'Máximo de menciones en un mensaje (0 = sin límite)', default: 5, min: 0, max: 50, section: '📢 Spam y flood' },
+      { key: 'mentionRaid', type: 'boolean', label: 'Detectar raids de menciones', default: true, section: '📢 Spam y flood' },
+      { key: 'mentionTimeout', type: 'number', label: 'Aislar al momento por spam de menciones (minutos · 0 = no)', default: 10, min: 0, max: 40320, section: '📢 Spam y flood' },
+
+      { key: 'invites', type: 'boolean', label: 'Bloquear invitaciones a otros servidores de Discord', default: true, section: '🔗 Enlaces' },
+      { key: 'links', type: 'boolean', label: 'Bloquear todos los enlaces', default: false, section: '🔗 Enlaces' },
+      { key: 'allowedLinks', type: 'tags', label: 'Enlaces permitidos', default: ['roblox.com', 'youtube.com', 'youtu.be', 'tenor.com', 'medal.tv'], max: 100, section: '🔗 Enlaces', help: 'Si el mensaje contiene uno de estos, no se bloquea. Pon aquí la invitación de vuestro propio servidor (p. ej. discord.gg/castelldefels).' },
+
+      { key: 'punish', type: 'boolean', label: 'Castigar a quien acumula infracciones', default: true, section: '⚖️ Castigos', help: 'Cada mensaje bloqueado o flood cuenta 1 infracción. Al llegar a cada número de abajo se aplica su castigo.' },
+      { key: 'windowHours', type: 'number', label: 'Las infracciones cuentan durante (horas)', default: 24, min: 1, max: 720, section: '⚖️ Castigos' },
+      { key: 'dmUser', type: 'boolean', label: 'Avisar por privado a quien se castiga', default: true, section: '⚖️ Castigos' },
+      {
+        key: 'steps', type: 'list', label: 'Castigos por acumulación', max: 10, itemLabel: 'label',
+        help: 'Ejemplo: con 3 infracciones en 24 h, aislamiento de 10 minutos. Se aplica solo el castigo más alto alcanzado.',
+        itemFields: [
+          { key: 'label', type: 'string', label: 'Nombre', default: 'Castigo', max: 60 },
+          { key: 'strikes', type: 'number', label: 'Infracciones', default: 3, min: 1, max: 100 },
+          {
+            key: 'action', type: 'select', label: 'Castigo', default: 'timeout',
+            options: [
+              { value: 'warn', label: '⚠️ Advertencia (queda en su historial)' },
+              { value: 'timeout', label: '🔇 Aislar (timeout)' },
+              { value: 'kick', label: '👢 Expulsar del servidor' },
+              { value: 'ban', label: '⛔ Banear' },
+            ],
+          },
+          { key: 'duration', type: 'string', label: 'Duración (aislamiento o baneo: 10m, 1h, 7d · vacío = permanente)', default: '10m', max: 20 },
+        ],
+        default: [
+          { label: 'Advertencia', strikes: 2, action: 'warn', duration: '' },
+          { label: 'Aislamiento 10 min', strikes: 3, action: 'timeout', duration: '10m' },
+          { label: 'Aislamiento 1 hora', strikes: 4, action: 'timeout', duration: '1h' },
+          { label: 'Aislamiento 1 día', strikes: 5, action: 'timeout', duration: '1d' },
+          { label: 'Expulsión', strikes: 6, action: 'kick', duration: '' },
+          { label: 'Baneo 7 días', strikes: 8, action: 'ban', duration: '7d' },
+        ],
+      },
+    ],
+  },
+
   // ───────────────────────── VALORACIONES STAFF ─────────────────────────
   {
     key: 'staffRatings',

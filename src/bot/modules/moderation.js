@@ -67,7 +67,7 @@ function sanctionEmbed(cfg, s, { title, forUser = false } = {}) {
  * Aplica una sanción. Devuelve { record, warnings }.
  * target: { user, member }
  */
-async function applySanction({ guild, moderator, target, type, reason, durationMs, evidence }) {
+async function applySanction({ guild, moderator, target, type, reason, durationMs, evidence, dmUser }) {
   const cfg = getConfig(guild.id);
   const warnings = [];
   let duration = durationMs || 0;
@@ -96,7 +96,7 @@ async function applySanction({ guild, moderator, target, type, reason, durationM
   const record = await getSanction(guild.id, info.lastId);
 
   // Aviso por privado (antes de expulsar)
-  if (cfg.sanctions.dmUser) {
+  if (dmUser ?? cfg.sanctions.dmUser) {
     const e = sanctionEmbed(cfg, record, { title: `${type.emoji || '⚠️'} Has recibido una sanción en ${guild.name}`, forUser: true });
     if (cfg.sanctions.appealText) e.addFields({ name: '⚖️ Apelación', value: cfg.sanctions.appealText });
     const ok = await dm(target.user, { embeds: [e] });
@@ -194,7 +194,7 @@ async function publishSanctionsInfo(guild, channelId) {
 }
 
 // ───────────────────────── BANEOS ─────────────────────────
-async function banUser({ guild, moderator, user, reason, durationMs = 0, deleteDays = 0 }) {
+async function banUser({ guild, moderator, user, reason, durationMs = 0, deleteDays = 0, dmUser }) {
   const cfg = getConfig(guild.id);
   const warnings = [];
   const member = await guild.members.fetch(user.id).catch(() => null);
@@ -205,7 +205,7 @@ async function banUser({ guild, moderator, user, reason, durationMs = 0, deleteD
     VALUES (?, ?, ?, 'ban', ?, 'administrativa', 'ban', ?, ?, ?, 1, ?) RETURNING id`, guild.id, user.id, moderator.id, durationMs ? 'Baneo temporal' : 'Baneo permanente', reason, durationMs || null, durationMs ? now + durationMs : null, now,));
   const record = await getSanction(guild.id, info.lastId);
 
-  if (cfg.bans.dmUser && member) {
+  if ((dmUser ?? cfg.bans.dmUser) && member) {
     const e = sanctionEmbed(cfg, record, { title: `⛔ Has sido baneado/a de ${guild.name}`, forUser: true });
     if (cfg.bans.appealText) e.addFields({ name: '⚖️ Apelación', value: cfg.bans.appealText });
     if (!(await dm(user, { embeds: [e] }))) warnings.push('No se pudo avisar por privado.');

@@ -25,6 +25,7 @@ const { Routes } = require('discord.js');
 const db = require('../../database');
 const { loadConfig } = require('../../config');
 const welcome = require('./welcome');
+const logs = require('./logs');
 
 const STALE_MS = 3 * 60_000; // lista anterior válida solo si es de hace menos de 3 min
 const RECENT_JOIN_MS = 10 * 60_000; // bienvenida solo a quien entró hace poco
@@ -53,6 +54,7 @@ function needsWatch(cfg) {
     || (cfg.goodbye?.enabled && cfg.goodbye?.channel)
     || cfg.welcome?.autoRoles?.length
     || (cfg.verification?.enabled && cfg.verification?.unverifiedRole)
+    || logs.wants(cfg, 'members')
   );
 }
 
@@ -143,6 +145,22 @@ async function watchGuild(client, guildId, { hydrateGuild, now = Date.now() } = 
 
   let welcomed = 0;
   let farewelled = 0;
+  const leftUsers = new Map();
+  // Registros de entradas y salidas (cada una se apunta una sola vez aunque haya dos instancias)
+  if (logs.wants(cfg, 'members')) {
+    for (const raw of recent) {
+      if (await db.lock(`log:in:${guildId}:${raw.user.id}:${raw.joined_at || ''}`, CLAIM_MS)) await logs.onJoin(client, guildId, raw).catch(() => {});
+    }
+    if (!massLeave) {
+      for (const id of left.slice(0, MAX_LEAVES_PER_TICK)) {
+        if (!(await db.lock(`log:out:${guildId}:${id}:${prev.members.get(id) || ''}`, CLAIM_MS))) continue;
+        const user = await client.rest.get(Routes.user(id)).catch(() => null);
+        if (!user) continue;
+        leftUsers.set(id, user);
+        await logs.onLeave(client, guildId, user, prev.members.get(id) || null).catch(() => {});
+      }
+    }
+  }
   if (recent.length || (left.length && !massLeave)) {
     const guild = await hydrateGuild(guildId, { force: true });
     if (!guild) return { skipped: 'sin-servidor' };
@@ -158,7 +176,7 @@ async function watchGuild(client, guildId, { hydrateGuild, now = Date.now() } = 
     if (!massLeave) {
       for (const id of left.slice(0, MAX_LEAVES_PER_TICK)) {
         if (!(await db.lock(`mw:out:${guildId}:${id}:${prev.members.get(id) || ''}`, CLAIM_MS))) continue;
-        const user = await client.rest.get(Routes.user(id)).catch(() => null);
+        const user = leftUsers.get(id) || await client.rest.get(Routes.user(id)).catch(() => null);
         if (!user) continue;
         const member = guild.members._add({ user, roles: [], joined_at: null, deaf: false, mute: false, flags: 0 }, false);
         await welcome.onMemberLeave(member).then(() => { farewelled++; }).catch((e) => console.error('[salida]', e?.message || e));

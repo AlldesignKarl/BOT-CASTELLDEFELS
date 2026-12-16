@@ -625,6 +625,7 @@
               const r = await api('PUT', `/guilds/${G.guild.id}/config/${m.key}`, { ...cfg[m.key], enabled: sw.checked });
               cfg[m.key] = r.config;
               toast(`${m.name}: ${sw.checked ? 'activado' : 'desactivado'}`);
+              if (r.notice?.type === 'warn') toast(r.notice.text, 'error');
               document.querySelectorAll('.side-link').forEach((el) => { if (el.dataset.search?.startsWith(m.name.toLowerCase())) el.querySelector('.dot')?.classList.toggle('on', sw.checked); });
             } catch (err) { sw.checked = !sw.checked; toast(err.message, 'error'); }
           });
@@ -716,8 +717,22 @@
       return h('div.card', h('div.card-head', tile(icon, mod.group, 'sm'), h('div.grow', h('h3', title), subtitle ? h('p', subtitle) : null)), box);
     };
     const cards = [];
-    if (basic.length) cards.push(card('⚙️', 'Ajustes', 'Canales, roles y comportamiento', basic));
-    if (message.length) cards.push(card('✏️', 'Mensaje y diseño', mod.variables?.length ? 'Pulsa una variable para insertarla' : 'Textos, colores e imágenes', message));
+    if (fields.some((f) => f.section)) {
+      // Campos agrupados por apartados (en el orden en que aparecen)
+      const sections = new Map();
+      for (const f of fields.filter((x) => x.type !== 'list')) {
+        const k = f.section || 'Ajustes';
+        if (!sections.has(k)) sections.set(k, []);
+        sections.get(k).push(f);
+      }
+      for (const [title, fs] of sections) {
+        const m = /^(\p{Extended_Pictographic}\uFE0F?)\s*(.*)$/u.exec(title);
+        cards.push(card(m ? m[1] : '⚙️', m ? m[2] : title, null, fs));
+      }
+    } else {
+      if (basic.length) cards.push(card('⚙️', 'Ajustes', 'Canales, roles y comportamiento', basic));
+      if (message.length) cards.push(card('✏️', 'Mensaje y diseño', mod.variables?.length ? 'Pulsa una variable para insertarla' : 'Textos, colores e imágenes', message));
+    }
     for (const f of lists) cards.push(card('📚', f.label, f.help || null, [f], false));
 
     append(main, [
@@ -725,6 +740,7 @@
       h('div.mod-hero', tile(mod.icon, mod.group, 'lg'), h('div.grow', h('h2', mod.name), h('p', mod.description || '')), enable),
       actions.length ? h('div.actions-bar', actions) : null,
       ['welcome', 'goodbye'].includes(mod.key) ? memberWatchBox(G.guild.id, G.config[mod.key], mod.key) : null,
+      ['logs', 'automod'].includes(mod.key) ? modWatchBox(G.guild.id, mod.key) : null,
     ]);
     if (mod.preview) {
       preview = h('div.dc');
@@ -791,6 +807,72 @@
       append(box, [h('div.callout-icon', icon), h('div.grow', parts), run]);
     };
     api('GET', `/guilds/${guildId}/memberwatch`).then(draw).catch(() => { box.remove(); });
+    return box;
+  }
+
+  // ───────── Registros y automoderación: qué está funcionando ─────────
+  function modWatchBox(guildId, key) {
+    const G = state.guild;
+    const box = h('div.callout.mw.modw', h('div.callout-icon', '⏳'), h('div.grow', h('b', 'Comprobando…')));
+    const ago = (t) => {
+      const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+      return s < 60 ? `hace ${s} s` : s < 3600 ? `hace ${Math.round(s / 60)} min` : `hace ${Math.round(s / 3600)} h`;
+    };
+    const chName = (id) => { const c = G.channels.find((x) => x.id === id); return c ? `#${c.name}` : 'un canal'; };
+    const draw = (st) => {
+      const cfg = G.config[key];
+      const cron = st.cron || {};
+      const minuteOk = cron.active || cron.companion;
+      const audit = st.watch?.audit;
+      const flood = st.watch?.flood;
+      const rows = [];
+      let warn = false;
+      const row = (icon, title, text, ok = true, extra = null) => {
+        if (!ok) warn = true;
+        rows.push(h('div.mw-line', { class: ok ? 'ok' : 'bad' }, h('span.mw-ico', icon), h('div.grow', h('b', title), text ? h('div.help', text) : null, extra)));
+      };
+      if (!cfg.enabled) {
+        row('ℹ️', key === 'logs' ? 'Los registros están desactivados' : 'La automoderación está desactivada', 'Actívala arriba a la derecha y pulsa «Guardar cambios».', false);
+      } else if (key === 'logs') {
+        const ch = cfg.channel || G.config.general.logChannel;
+        row(ch ? '📍' : '⚠️', ch ? `Se publican en ${chName(ch)}` : 'Falta elegir el canal de registros', ch ? 'Los comandos del bot y los cambios del panel salen al momento.' : 'Elige el canal abajo y guarda.', !!ch);
+      } else if (st.rules) {
+        const r = st.rules;
+        if (r.error) row('⚠️', 'No se pueden poner las reglas en Discord', `Motivo: ${r.error}.`, false);
+        else {
+          const chips = h('div.mw-chips', r.rules.filter((x) => x.enabled || x.active).map((x) => h('span.mw-chip', { class: x.active ? 'on' : 'off' }, `${x.active ? '✅' : '⚠️'} ${x.label}`)));
+          const pending = r.rules.some((x) => x.enabled && !x.active);
+          row(pending ? '⚠️' : '⚡', pending ? 'Faltan reglas por aplicar en Discord' : 'Al instante: Discord bloquea los mensajes', pending ? 'Pulsa «Aplicar las reglas en Discord ahora». Si vuelve a fallar, te dirá por qué.' : 'Insultos, spam, menciones e invitaciones se bloquean antes de que nadie los vea.', !pending, chips);
+          if (r.others?.length) row('ℹ️', `Además tenéis ${r.others.length} regla(s) de AutoMod hechas a mano`, r.others.map((o) => o.name).join(' · '), true);
+        }
+      }
+      if (cfg.enabled) {
+        const what = key === 'logs' ? 'baneos, roles, canales, mensajes borrados, entradas y salidas' : 'flood y castigos por acumulación';
+        if (cron.companion) row('✅', 'Cada minuto: funcionando (pieza 24/7)', `Se revisan ${what}.`);
+        else if (cron.active) row('✅', `Cada minuto: funcionando · última revisión ${ago(cron.lastTick)}`, `Se revisan ${what}.`);
+        else {
+          const url = `${cron.cronUrl}${cron.hasSecret ? '?key=TU_CRON_SECRET' : ''}`;
+          row('🕒', cron.lastTick ? `Cada minuto: parado · última revisión ${ago(cron.lastTick)}` : 'Cada minuto: aún sin activar', `Sin el aviso de cada minuto no salen ${what}. Crea una tarea gratis en cron-job.org que abra esta dirección cada minuto (la misma de las bienvenidas):`, false,
+            h('div.mw-row', h('code.mw-url', url), h('button.btn.small', { onclick: () => { navigator.clipboard?.writeText(url); toast('Dirección copiada'); } }, '📋 Copiar')));
+        }
+        if (audit?.ok === false && audit.reason === 'permiso') row('🔒', 'El bot no puede leer el registro de auditoría', 'Dale el permiso «Ver el registro de auditoría» (o Administrador) al rol del bot.', false);
+        if (key === 'automod' && cfg.flood && flood?.messagesSeen > 3 && !flood.contentSeen) row('💡', 'Para detectar mensajes repetidos, activa «Message Content Intent»', 'Portal de desarrolladores de Discord → tu app → Bot → Privileged Gateway Intents → Message Content Intent. El flood por rapidez ya funciona sin esto.', false);
+      }
+      box.className = `callout mw modw${warn ? ' warn' : ''}`;
+      const run = h('button.btn.small', {
+        onclick: (e) => busy(e.currentTarget, async () => {
+          try {
+            const r = await api('POST', `/guilds/${guildId}/modwatch/run`, {});
+            const x = r.result || {};
+            toast(x.skipped === 'desactivado' ? 'Activa el módulo y guarda primero' : x.audit?.skipped === 'permiso' ? 'Falta el permiso «Ver el registro de auditoría»' : 'Revisado: todo al día', x.audit?.skipped === 'permiso' ? 'error' : undefined);
+            load();
+          } catch (err) { toast(err.message, 'error'); }
+        }),
+      }, '🔄 Revisar ahora');
+      box.replaceChildren(h('div.callout-icon', warn ? '⚠️' : '🛡️'), h('div.grow', rows), run);
+    };
+    const load = () => api('GET', `/guilds/${guildId}/modwatch${key === 'automod' ? '?rules=1' : ''}`).then(draw).catch(() => { box.remove(); });
+    load();
     return box;
   }
 
@@ -1203,11 +1285,12 @@
       const list = obj[f.key] || (obj[f.key] = []);
       box.replaceChildren();
       list.forEach((item, i) => {
-        const title = () => item[f.itemLabel] || item.name || item.key || `Elemento ${i + 1}`;
+        const badge = () => item.emoji || ({ warn: '⚠️', timeout: '🔇', kick: '👢', ban: '⛔' })[item.action] || '•';
+        const title = () => (f.key === 'steps' ? `${item.strikes} infracciones → ${item[f.itemLabel] || 'Castigo'}` : item[f.itemLabel] || item.name || item.key || `Elemento ${i + 1}`);
         const titleEl = h('b', title());
-        const emojiEl = h('span.emoji-badge', item.emoji || '•');
+        const emojiEl = h('span.emoji-badge', badge());
         const body = h('div.body.fields');
-        for (const sf of f.itemFields) body.append(renderField(sf, item, () => { titleEl.textContent = title(); emojiEl.textContent = item.emoji || '•'; onChange(); }, mod));
+        for (const sf of f.itemFields) body.append(renderField(sf, item, () => { titleEl.textContent = title(); emojiEl.textContent = badge(); onChange(); }, mod));
         const move = (d) => {
           const j = i + d;
           if (j < 0 || j >= list.length) return;
@@ -1276,6 +1359,7 @@
           G.config[mod.key] = r.config;
           state.dirty = false;
           toast('Cambios guardados');
+          if (r.notice) toast(r.notice.text, r.notice.type === 'warn' ? 'error' : 'ok');
           const y = window.scrollY;
           renderGuild();
           window.scrollTo({ top: y });
