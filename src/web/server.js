@@ -107,6 +107,7 @@ function createApp() {
   const actions = require('./actions');
   const core = require('../bot/core');
   const discord = require('../discord/client');
+  const botAvatar = require('../discord/avatar');
   const memberWatch = require('../bot/modules/memberWatch');
   const modWatch = require('../bot/modules/modWatch');
   const automod = require('../bot/modules/automod');
@@ -225,6 +226,8 @@ function createApp() {
       // En una revisión normal no se toca la base de datos (para que la gratuita pueda dormir):
       // las tareas programadas van como mucho una vez por hora y los miembros se comparan en memoria.
       const work = (async () => {
+        // Foto de perfil del bot (assets/discord-avatar.png): solo la primera vez, luego no hace nada
+        const avatarP = botAvatar.syncBotAvatar(client).catch(() => null);
         const [members, moderation] = await Promise.all([
           memberWatch.watchAll(client, {
             listBotGuilds: discord.listBotGuilds,
@@ -235,7 +238,7 @@ function createApp() {
           modWatch.tickAll(client, { listBotGuilds: discord.listBotGuilds, getGuild: (id) => discord.hydrateGuild(id) })
             .catch((e) => { console.error('[vigía moderación]', e?.message || e); return {}; }),
         ]);
-        return { ran: members.tasks, members, moderation };
+        return { ran: members.tasks, members, moderation, avatar: await avatarP };
       })();
       // Responde como mucho en 20 s (los avisos externos cortan a los 30 s) y sigue trabajando en segundo plano
       const result = await Promise.race([work, new Promise((r) => { setTimeout(() => r(null), 20_000); })]);
@@ -245,7 +248,7 @@ function createApp() {
       }
       const summary = {};
       for (const [id, r] of Object.entries(result.members?.guilds || {})) summary[id] = r;
-      return res.json({ ok: true, tasks: result.ran, members: summary, moderation: result.moderation });
+      return res.json({ ok: true, tasks: result.ran, members: summary, moderation: result.moderation, avatar: result.avatar || undefined });
     } catch (err) {
       console.error('[cron]', err);
       return res.status(500).json({ error: 'Error ejecutando las tareas' });
@@ -477,6 +480,7 @@ function createApp() {
   api.get('/me', async (req, res) => {
     try {
       const botUser = await discord.ensureUser();
+      keepAlive(botAvatar.syncBotAvatar(discord.getRestClient()).catch(() => {}));
       const inBot = new Map((await botGuilds(req.query.fresh === '1')).map((g) => [g.id, g]));
       const list = [];
       for (const g of req.session.guilds || []) {
