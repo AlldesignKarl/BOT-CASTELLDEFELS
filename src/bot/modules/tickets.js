@@ -13,6 +13,7 @@ const { createTranscript } = require('../utils/transcript');
 const { formatDuration, ts } = require('../utils/time');
 const { withBanner, keepBanner, bannerImage } = require('../utils/premium');
 const { storeImage } = require('../utils/storedImages');
+const { ticketCard } = require('../utils/ticketCard');
 
 const STAFF_PERMS = [
   PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory,
@@ -30,8 +31,30 @@ function viewRolesFor(cfg, cat, guild) {
   let roles;
   if (cat.access === 'fundacion') roles = [...g.fundacionRoles];
   else if (cat.access === 'custom') roles = [...g.fundacionRoles, ...cat.viewRoles];
-  else roles = [...g.fundacionRoles, ...g.adminRoles, ...g.staffRoles, ...cat.viewRoles];
+  else {
+    // «Todo el staff»: los roles que atienden los tickets (o, si no hay, staff y administración de General)
+    const support = (cfg.tickets.supportRoles || []).length ? cfg.tickets.supportRoles : [...g.adminRoles, ...g.staffRoles];
+    roles = [...g.fundacionRoles, ...support, ...cat.viewRoles];
+  }
   return [...new Set(roles)].filter((r) => guild.roles.cache.has(r));
+}
+
+/** Roles a los que se hace ping al abrir un ticket de esta categoría (nunca los roles de bots). */
+function pingRolesFor(cfg, cat, guild) {
+  if (cat.mentionRoles === false) return [];
+  const g = cfg.general;
+  const t = cfg.tickets;
+  let roles;
+  if ((cat.pingRoles || []).length) roles = [...cat.pingRoles];
+  else if ((t.pingRoles || []).length) roles = [...t.pingRoles];
+  else if (cat.access === 'fundacion') roles = [...g.fundacionRoles];
+  else if (cat.access === 'custom') roles = cat.viewRoles.length ? [...cat.viewRoles] : [...g.fundacionRoles];
+  else roles = [...((t.supportRoles || []).length ? t.supportRoles : [...g.staffRoles, ...g.adminRoles]), ...cat.viewRoles];
+  if (cat.access === 'fundacion' || t.pingFundacion) roles.push(...g.fundacionRoles);
+  return [...new Set(roles)].filter((r) => {
+    const role = guild.roles.cache.get(r);
+    return role && !role.managed && r !== guild.id;
+  });
 }
 
 /** Roles que pueden RECLAMAR una categoría. */
@@ -191,7 +214,36 @@ async function publishPanel(guild, channelId) {
 }
 
 // ───────────────────────── MENSAJE DE CONTROL ─────────────────────────
-function controlPayload(cfg, ticket, guild) {
+/** Tarjeta del ticket (imagen). Si tarda o falla, el ticket sale igual sin ella. */
+async function ticketCardFile(guild, cfg, cat, ticket, user, member) {
+  try {
+    const buf = await Promise.race([
+      ticketCard({
+        number: ticket.number,
+        category: cat.name,
+        emoji: cat.emoji,
+        userName: member?.displayName || user.globalName || user.username,
+        userTag: user.username,
+        avatarUrl: (member || user).displayAvatarURL({ extension: 'png', size: 256 }),
+        serverName: cfg.general?.serverName || guild.name,
+        serverIcon: guild.iconURL({ extension: 'png', size: 256 }),
+        accent: cfg.tickets.panelColor,
+        createdAt: ticket.created_at,
+        timeZone: cfg.general?.timezone,
+        fundacion: cat.access === 'fundacion',
+      }),
+      new Promise((r) => { setTimeout(() => r(null), 9000); }),
+    ]);
+    if (!buf) return null;
+    const name = `ticket-${String(ticket.number).padStart(4, '0')}.png`;
+    return { name, file: new AttachmentBuilder(buf, { name }) };
+  } catch (err) {
+    console.error('[tickets] tarjeta', err?.message || err);
+    return null;
+  }
+}
+
+function controlPayload(cfg, ticket, guild, { card = false } = {}) {
   const cat = getCategory(cfg, ticket.category) || { name: ticket.category, emoji: '🎫', claimable: true, welcomeMessage: '' };
   const p = prio(ticket.priority);
   const vars = { ...userVars(null, guild, cfg), user: `<@${ticket.user_id}>`, category: cat.name };
@@ -200,11 +252,14 @@ function controlPayload(cfg, ticket, guild) {
     description: fill(cat.welcomeMessage, vars),
     color: cfg.tickets.panelColor,
     fields: [
-      { name: '👤 Usuario', value: `<@${ticket.user_id}>`, inline: true },
-      { name: '📂 Categoría', value: `${cat.emoji || ''} ${cat.name}`, inline: true },
+      // Con la tarjeta, el usuario, la categoría y la fecha ya están en la imagen
+      ...(card ? [] : [
+        { name: '👤 Usuario', value: `<@${ticket.user_id}>`, inline: true },
+        { name: '📂 Categoría', value: `${cat.emoji || ''} ${cat.name}`, inline: true },
+      ]),
       { name: '🚦 Prioridad', value: `${p.emoji} ${p.label}`, inline: true },
       { name: '🙋 Estado', value: !cat.claimable ? '🔒 No reclamable' : ticket.claimed_by ? `✅ Reclamado por <@${ticket.claimed_by}>` : '⏳ Sin reclamar', inline: true },
-      { name: '📅 Abierto', value: ts(ticket.created_at, 'R'), inline: true },
+      ...(card ? [] : [{ name: '📅 Abierto', value: ts(ticket.created_at, 'R'), inline: true }]),
       ...(cat.access === 'fundacion' ? [{ name: '👑 Acceso', value: 'Solo Fundación', inline: true }] : []),
       ...(ticket.reason ? [{ name: '📝 Motivo', value: truncate(ticket.reason, 1024) }] : []),
     ],
@@ -227,7 +282,8 @@ async function refreshControl(channel, ticket) {
   const cfg = getConfig(channel.guild.id);
   if (!ticket.control_message_id) return;
   const msg = await channel.messages.fetch(ticket.control_message_id).catch(() => null);
-  if (msg) await msg.edit(controlPayload(cfg, ticket, channel.guild)).catch(() => {});
+  // Se conserva la tarjeta que ya tiene el mensaje (no se vuelve a generar)
+  if (msg) await msg.edit(keepBanner(msg, controlPayload(cfg, ticket, channel.guild, { card: !!msg.embeds?.[0]?.image?.url }))).catch(() => {});
 }
 
 // ───────────────────────── ABRIR ─────────────────────────
@@ -296,11 +352,12 @@ async function createTicket(interaction, cat, reason) {
     VALUES (?, ?, ?, ?, ?, 'media', ?, 'open', ?) RETURNING id`, guild.id, channel.id, user.id, cat.key, number, reason, Date.now()));
   const ticket = await getTicket(info.lastId);
 
-  const pingRoles = cat.mentionRoles ? (cat.access === 'staff' && !cat.viewRoles.length
-    ? [...cfg.general.staffRoles, ...cfg.general.adminRoles].filter((r) => guild.roles.cache.has(r))
-    : viewRoles) : [];
+  const pingRoles = pingRolesFor(cfg, cat, guild);
   const content = `<@${user.id}>${pingRoles.length ? ` · ${pingRoles.map((r) => `<@&${r}>`).join(' ')}` : ''}`;
-  const msg = await channel.send({ content, ...controlPayload(cfg, ticket, guild), allowedMentions: { users: [user.id], roles: pingRoles } });
+  const card = await ticketCardFile(guild, cfg, cat, ticket, user, interaction.member);
+  const control = controlPayload(cfg, ticket, guild, { card: !!card });
+  if (card) control.embeds[0].setImage(`attachment://${card.name}`);
+  const msg = await channel.send({ content, ...control, ...(card ? { files: [card.file] } : {}), allowedMentions: { users: [user.id], roles: pingRoles } });
   (await db.run('UPDATE tickets SET control_message_id = ? WHERE id = ?', msg.id, ticket.id));
   await msg.pin().catch(() => {});
 
@@ -495,6 +552,7 @@ async function onChannelDelete(channel) {
 }
 
 module.exports = {
+  pingRolesFor,
   publishPanel,
   panelPayload,
   getTicketByChannel,

@@ -947,7 +947,7 @@
         // La clave guardada nunca llega al navegador: solo se sabe que hay una
         const MASK = '__guardada__';
         const saved = val === MASK;
-        const input = h('input.input.mono', { type: 'password', autocomplete: 'off', spellcheck: 'false', maxlength: f.max || 200, value: '', placeholder: saved ? '•••••••••• guardada · pega otra para cambiarla' : 'Pega aquí la clave' });
+        const input = h('input.input.mono', { type: 'password', autocomplete: 'off', spellcheck: 'false', maxlength: f.max || 200, value: '', placeholder: saved ? '•••••••• (guardada)' : 'Pega aquí la clave' });
         input.addEventListener('input', () => set(input.value.trim() || (saved ? MASK : '')));
         const status = h('div.help', saved ? '🔒 Hay una clave guardada (no se muestra por seguridad).' : '');
         const clear = saved ? h('button.btn.small.ghost', { type: 'button', onclick: () => { input.value = ''; input.placeholder = 'Pega aquí la clave'; status.textContent = 'Se quitará la clave al guardar.'; clear.remove(); set(''); } }, 'Quitar clave') : null;
