@@ -1072,7 +1072,7 @@
         rows.push(h('div.mw-line', { class: ok ? 'ok' : 'bad' }, h('span.mw-ico', icon), h('div.grow', h('b', title), text ? h('div.help', text) : null, extra)));
       };
       if (key === 'security' && !G.viewer?.canEditSecurity) {
-        row('🔒', 'Solo el dueño del servidor y las personas de confianza pueden cambiar esta sección', 'Puedes verla, pero no guardar cambios. Así nadie puede desactivar la seguridad para hacer de las suyas.', false);
+        row('🔒', 'Solo el dueño del servidor, las personas de confianza y el creador del bot pueden cambiar esta sección', 'Puedes verla, pero no guardar cambios. Así nadie puede desactivar la seguridad para hacer de las suyas.', false);
       }
       if (!cfg.enabled) {
         row('ℹ️', key === 'logs' ? 'Los registros están desactivados' : key === 'security' ? 'La seguridad está desactivada' : 'La automoderación está desactivada', 'Actívala arriba a la derecha y pulsa «Guardar cambios».', false);

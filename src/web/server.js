@@ -614,7 +614,11 @@ function createApp() {
       roles,
       config: maskSecrets(cfg),
       schema: modules,
-      viewer: { owner: g.ownerId === req.session.user.id, canEditSecurity: guard.canEditSecurity(cfg, req.session.user.id, g.ownerId), creator: await premiumMod.isOwner(client, req.session.user.id).catch(() => false) },
+      viewer: await (async () => {
+        const creator = await premiumMod.isOwner(client, req.session.user.id).catch(() => false);
+        // El creador del bot también puede cambiar la seguridad (ya controla el bot entero)
+        return { owner: g.ownerId === req.session.user.id, canEditSecurity: creator || guard.canEditSecurity(cfg, req.session.user.id, g.ownerId), creator };
+      })(),
       premium: await premiumMod.status(g.id, { fresh: true }).catch(() => ({ active: false })),
       commands: core.commands.map((c) => c.data.name).sort(),
       commandList: core.commands.map((c) => {
@@ -634,8 +638,9 @@ function createApp() {
     if (!modules.some((m) => m.key === req.params.module)) return res.status(404).json({ error: 'Módulo desconocido' });
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) return res.status(400).json({ error: 'Datos no válidos' });
     // La seguridad solo la cambian el dueño y las personas de confianza (así un admin no puede desactivarla)
-    if (req.params.module === 'security' && !guard.canEditSecurity(getConfig(req.guild.id), req.session.user.id, req.guild.ownerId)) {
-      return res.status(403).json({ error: 'Solo el dueño del servidor y las personas de confianza pueden cambiar la seguridad.' });
+    if (req.params.module === 'security' && !guard.canEditSecurity(getConfig(req.guild.id), req.session.user.id, req.guild.ownerId)
+      && !(await premiumMod.isOwner(discord.getRestClient(), req.session.user.id).catch(() => false))) {
+      return res.status(403).json({ error: 'Solo el dueño del servidor, las personas de confianza y el creador del bot pueden cambiar la seguridad.' });
     }
     try {
       const body = keepSecrets(req.params.module, req.body, getConfig(req.guild.id)[req.params.module]);
