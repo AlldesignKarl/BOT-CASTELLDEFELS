@@ -179,7 +179,14 @@ function build(stored) {
 async function loadConfig(guildId, maxAgeMs = 0) {
   const hit = cache.get(guildId);
   if (hit && maxAgeMs && Date.now() - hit.at < maxAgeMs) return hit.cfg;
-  const cfg = build(await loadStored(guildId));
+  const stored = await loadStored(guildId);
+  // Una sola vez: la documentación (DNI) vuelve a estar activada si se había apagado
+  if (stored.documents?.enabled === false && !stored._fix?.docsOn) {
+    stored.documents.enabled = true;
+    stored._fix = { ...(stored._fix || {}), docsOn: 1 };
+    await db.run('UPDATE guild_config SET data = ?, updated_at = ? WHERE guild_id = ?', JSON.stringify(stored), Date.now(), guildId).catch(() => {});
+  }
+  const cfg = build(stored);
   cache.set(guildId, { cfg, at: Date.now() });
   if (cache.size > 500) cache.delete(cache.keys().next().value);
   return cfg;

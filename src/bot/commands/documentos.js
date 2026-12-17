@@ -4,7 +4,7 @@ const docs = require('../modules/documents');
 
 function checkEnabled(interaction, cfg) {
   if (cfg.documents.enabled) return true;
-  reply.error(interaction, 'La documentación está desactivada en este servidor.');
+  reply.error(interaction, 'La documentación está desactivada en este servidor. Un administrador la puede activar en el panel del bot: **Documentación → Activado**.');
   return false;
 }
 
