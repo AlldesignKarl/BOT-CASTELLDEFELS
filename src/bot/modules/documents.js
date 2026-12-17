@@ -201,8 +201,15 @@ async function handleDniModal(interaction, targetId) {
   };
   const doc = await saveDoc(interaction.guildId, targetId, 'dni', number, data, interaction.user.id);
   await logDoc(interaction.guild, `🆕 DNI \`${number}\` creado para <@${targetId}> (${nombre} ${apellidos}) por <@${interaction.user.id}>.`, '#22C55E');
+  // A la PDA (si está conectada): al entrar allí con Discord ya lo tiene, con el mismo número
+  const target = targetId === interaction.user.id ? interaction.user : await interaction.client.users.fetch(targetId).catch(() => null);
+  const sent = await require('./pda').sendDni(interaction.guildId, doc, target);
+  const pdaLine = !sent ? ''
+    : sent.status === 'creado' || sent.status === 'actualizado' ? `\n📱 También está en la **PDA** (DNI \`${sent.dni}\`): ${self ? 'entra' : 'que entre'} con Discord y ya lo ${self ? 'tienes' : 'tiene'}.`
+      : sent.status === 'ya-tenia' ? `\n📱 En la **PDA** ya ${self ? 'tenías' : 'tenía'} un DNI completo (\`${sent.dni}\`): no se ha cambiado.`
+        : sent.status === 'bloqueado' ? '' : '\n⚠️ No se pudo mandar a la PDA ahora; se puede reenviar desde el panel (PDA → Enviar todos los DNI).';
   const payload = await renderDoc(interaction.guild, null, doc);
-  return interaction.editReply({ content: '✅ ¡DNI creado! Puedes enseñarlo con `/dni ver publico:True`.', ...payload });
+  return interaction.editReply({ content: `✅ ¡DNI creado! Puedes enseñarlo con \`/dni ver publico:True\`.${pdaLine}`, ...payload });
 }
 
 // ───────────────────────── CARNET / ARMAS ─────────────────────────

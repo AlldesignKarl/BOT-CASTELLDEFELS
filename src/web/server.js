@@ -8,7 +8,7 @@ const helmet = require('helmet');
 const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const { PermissionFlagsBits, PermissionsBitField, ChannelType, Routes } = require('discord.js');
 const db = require('../database');
-const { modules, getConfig, loadConfig, setModule } = require('../config');
+const { modules, getConfig, loadConfig, setModule, maskSecrets, maskModule, keepSecrets } = require('../config');
 const { PRIORITIES } = require('../config/schema');
 const { hasAnyRole } = require('../bot/utils/permissions');
 const storedImages = require('../bot/utils/storedImages');
@@ -602,7 +602,7 @@ function createApp() {
       },
       channels,
       roles,
-      config: cfg,
+      config: maskSecrets(cfg),
       schema: modules,
       viewer: { owner: g.ownerId === req.session.user.id, canEditSecurity: guard.canEditSecurity(cfg, req.session.user.id, g.ownerId) },
       commands: core.commands.map((c) => c.data.name).sort(),
@@ -627,7 +627,8 @@ function createApp() {
       return res.status(403).json({ error: 'Solo el dueño del servidor y las personas de confianza pueden cambiar la seguridad.' });
     }
     try {
-      const saved = await setModule(req.guild.id, req.params.module, req.body);
+      const body = keepSecrets(req.params.module, req.body, getConfig(req.guild.id)[req.params.module]);
+      const saved = await setModule(req.guild.id, req.params.module, body);
       console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) guardó ${req.params.module} en ${req.guild.id}`);
       if (req.params.module === 'staffTeams') keepAlive(require('../bot/modules/staff').refreshStaffTeams(req.guild).catch(() => {}));
       const modName = modules.find((m) => m.key === req.params.module)?.name || req.params.module;
@@ -646,7 +647,7 @@ function createApp() {
           notice = { type: 'ok', text: active.length ? `Reglas activas en Discord: ${active.join(', ')}` : 'Reglas de Discord quitadas' };
         }
       }
-      return res.json({ ok: true, config: saved, notice });
+      return res.json({ ok: true, config: maskModule(req.params.module, saved), notice });
     } catch (err) {
       return res.status(400).json({ error: err.message });
     }

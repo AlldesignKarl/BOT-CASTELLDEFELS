@@ -53,6 +53,11 @@ function sanitizeField(field, value, ctx = {}) {
       if (field.type === 'string') s = s.replace(/\n/g, ' ');
       return s.slice(0, field.max || (field.type === 'string' ? 256 : 4000));
     }
+    case 'secret': {
+      if (value === null || value === '') return '';
+      if (typeof value !== 'string') return def;
+      return value.replace(/[\s\u0000-\u001f]+/g, '').slice(0, field.max || 200);
+    }
     case 'color':
       return typeof value === 'string' && HEX.test(value.trim()) ? value.trim().toUpperCase() : def;
     case 'number': {
@@ -230,7 +235,34 @@ async function nextCounter(guildId, key) {
   return Number(row.value);
 }
 
+// ───── Campos secretos (claves): el panel nunca los recibe, solo sabe si hay uno guardado ─────
+const SECRET_MASK = '__guardada__';
+function maskModule(moduleKey, data) {
+  const mod = moduleMap.get(moduleKey);
+  if (!mod || !data) return data;
+  const out = { ...data };
+  for (const f of mod.fields) if (f.type === 'secret') out[f.key] = out[f.key] ? SECRET_MASK : '';
+  return out;
+}
+function maskSecrets(cfg) {
+  const out = { ...cfg };
+  for (const m of modules) if (m.fields.some((f) => f.type === 'secret') && out[m.key]) out[m.key] = maskModule(m.key, out[m.key]);
+  return out;
+}
+/** Si el panel devuelve la máscara, se mantiene la clave guardada. */
+function keepSecrets(moduleKey, body, current) {
+  const mod = moduleMap.get(moduleKey);
+  if (!mod) return body;
+  const out = { ...body };
+  for (const f of mod.fields) if (f.type === 'secret' && (out[f.key] === SECRET_MASK || out[f.key] === undefined)) out[f.key] = current?.[f.key] || '';
+  return out;
+}
+
 module.exports = {
+  SECRET_MASK,
+  maskModule,
+  maskSecrets,
+  keepSecrets,
   modules,
   moduleMap,
   getConfig,

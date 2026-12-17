@@ -893,7 +893,7 @@
   function renderField(f, obj, onChange, mod) {
     const set = (v) => { obj[f.key] = v; onChange(); };
     const val = obj[f.key];
-    const wide = ['text', 'list', 'roles', 'channels', 'tags', 'users'].includes(f.type) || (f.type === 'string' && (f.max || 0) > 120) || f.type === 'url';
+    const wide = ['text', 'list', 'roles', 'channels', 'tags', 'users', 'secret'].includes(f.type) || (f.type === 'string' && (f.max || 0) > 120) || f.type === 'url';
     const wrap = h(`div.field${wide ? '.wide' : ''}`);
     const add = (...xs) => append(wrap, xs);
     const label = h('label', f.label);
@@ -941,6 +941,17 @@
         native.addEventListener('input', () => apply(native.value));
         text.addEventListener('input', () => { if (ok(text.value)) apply(text.value); });
         add(label, h('div.color-wrap', swatch, text), h('div.presets', PRESETS.map((c) => h('button', { type: 'button', title: c, style: `background:${c}`, onclick: () => apply(c) }))), help);
+        return wrap;
+      }
+      case 'secret': {
+        // La clave guardada nunca llega al navegador: solo se sabe que hay una
+        const MASK = '__guardada__';
+        const saved = val === MASK;
+        const input = h('input.input.mono', { type: 'password', autocomplete: 'off', spellcheck: 'false', maxlength: f.max || 200, value: '', placeholder: saved ? '•••••••••• guardada · pega otra para cambiarla' : 'Pega aquí la clave' });
+        input.addEventListener('input', () => set(input.value.trim() || (saved ? MASK : '')));
+        const status = h('div.help', saved ? '🔒 Hay una clave guardada (no se muestra por seguridad).' : '');
+        const clear = saved ? h('button.btn.small.ghost', { type: 'button', onclick: () => { input.value = ''; input.placeholder = 'Pega aquí la clave'; status.textContent = 'Se quitará la clave al guardar.'; clear.remove(); set(''); } }, 'Quitar clave') : null;
+        add(label, h('div.row', { style: 'display:flex;gap:8px;align-items:center' }, input, clear), status, help);
         return wrap;
       }
       case 'url': {

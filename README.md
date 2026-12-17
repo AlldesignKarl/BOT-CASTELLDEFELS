@@ -1,6 +1,6 @@
 # 🏰 Bot de Castelldefels RP
 
-Bot de Discord para **Castelldefels RP** con panel web para configurarlo todo desde el móvil o la tablet: bienvenidas y despedidas, verificación con captcha, normativa en PDF, sanciones normales y administrativas, ban y blacklist, **registros (logs)** de todo lo que pasa y **automoderación** (insultos, spam, flood, invitaciones) con castigos por acumulación, **seguridad** (antinuke, bots no autorizados, administrador, antirraid, edad mínima de la cuenta, límite de comandos y panel solo para el dueño), staff (valoraciones, equipos, ascensos, inactividad), tickets con categorías/prioridad/reclamo (Fundación privada), DNI, carnet de conducir y licencia de armas, economía completa, sorteos, encuestas, anuncios, eventos, apertura del servidor con votación, roles, donaciones, accesorios, texturas y horarios.
+Bot de Discord para **Castelldefels RP** con panel web para configurarlo todo desde el móvil o la tablet: bienvenidas y despedidas, verificación con captcha, normativa en PDF, sanciones normales y administrativas, ban y blacklist, **registros (logs)** de todo lo que pasa y **automoderación** (insultos, spam, flood, invitaciones) con castigos por acumulación, **seguridad** (antinuke, bots no autorizados, administrador, antirraid, edad mínima de la cuenta, límite de comandos y panel solo para el dueño), staff (valoraciones, equipos, ascensos, inactividad), tickets con categorías/prioridad/reclamo (Fundación privada), DNI, carnet de conducir y licencia de armas (el DNI llega solo a la **PDA** de Castelldefels RP), economía completa, sorteos, encuestas, anuncios, eventos, apertura del servidor con votación, roles, donaciones, accesorios, texturas y horarios.
 
 Funciona de **dos formas** (podéis usar una o las dos):
 
@@ -97,6 +97,14 @@ Con `DASHBOARD_URL` además mantiene el panel "despierto" para que los comandos 
 Si preferís no usar Vercel: rellena `.env` (mira `.env.example`), deja **vacío** el *Interactions Endpoint URL* del portal de Discord y ejecuta `npm start`. Arranca el bot conectado 24/7 y el panel en `http://localhost:3000` (sin `DATABASE_URL` guarda los datos en la carpeta `data/`).
 
 ---
+
+## 📱 Conexión con la PDA
+
+1. En la PDA: **Administración → Discord → Bot de Discord (DNI) → Generar clave**. Copia la dirección y la clave.
+2. En el panel del bot: **PDA (tablet)** → pega la dirección y la clave, activa «Conectada» y guarda. Pulsa **Probar conexión**.
+3. Pulsa **Enviar todos los DNI a la PDA** para mandar los que ya existían.
+
+Desde ese momento, cada DNI que se haga con `/dni crear` aparece en la PDA con el mismo número. La persona entra en la PDA con Discord y ya lo tiene; allí solo le falta poner su usuario de Roblox (una vez). La PDA nunca cambia un DNI que la persona ya haya completado allí. La clave se guarda en el bot, pero el panel nunca la vuelve a mostrar.
 
 ## 🔒 Seguridad
 

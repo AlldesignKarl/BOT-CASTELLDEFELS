@@ -11,6 +11,7 @@ const community = require('../bot/modules/community');
 const requests = require('../bot/modules/requests');
 const docs = require('../bot/modules/documents');
 const eco = require('../bot/modules/economy');
+const pda = require('../bot/modules/pda');
 const { fetchAllMembers } = require('../bot/utils/guilds');
 
 const SNOWFLAKE = /^\d{16,21}$/;
@@ -96,6 +97,20 @@ const ACTIONS = {
     if (!Number.isFinite(cash) || !Number.isFinite(bank)) throw new Error('Cantidades no válidas.');
     await eco.setAccount(guild.id, target, { cash, bank });
     return { message: 'Saldo actualizado' };
+  },
+  'pda-test': async ({ guild }) => {
+    const r = await pda.ping(guild.id);
+    return { message: `✅ Conectado con ${r.name}${r.citizens != null ? ` · ${r.citizens} ciudadanos con DNI` : ''}` };
+  },
+  'pda-sync': async ({ guild }) => {
+    const { total, count } = await pda.syncAll(guild, await docs.listDocs(guild.id, 'dni'));
+    if (!total) return { message: 'No hay ningún DNI hecho con el bot todavía.' };
+    const parts = [`${count.creado} nuevos en la PDA`];
+    if (count.actualizado) parts.push(`${count.actualizado} actualizados`);
+    if (count['ya-tenia']) parts.push(`${count['ya-tenia']} ya lo tenían completo en la PDA`);
+    if (count.bloqueado) parts.push(`${count.bloqueado} bloqueados en la PDA`);
+    if (count.error) parts.push(`${count.error} con error`);
+    return { message: `📤 ${total} DNI enviados: ${parts.join(' · ')}` };
   },
 };
 

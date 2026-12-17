@@ -689,6 +689,25 @@ const modules = [
     ],
   },
 
+  // ───────────────────────── PDA ─────────────────────────
+  {
+    key: 'pda',
+    name: 'PDA (tablet)',
+    icon: '📱',
+    group: 'Roleplay',
+    description: 'Conecta el bot con la PDA de Castelldefels RP: el DNI que alguien se hace con el bot le aparece en la PDA al entrar con Discord.',
+    fields: [
+      { key: 'enabled', type: 'boolean', label: 'Conectada', default: false },
+      { key: 'url', type: 'url', label: 'Dirección de la PDA', default: '', help: 'La dirección donde abres la PDA, por ejemplo https://tu-pda.vercel.app' },
+      { key: 'key', type: 'secret', label: 'Clave del bot', default: '', max: 200, help: 'En la PDA: Administración → Discord → «Generar clave para el bot». Cópiala y pégala aquí.' },
+      { key: 'sendOnCreate', type: 'boolean', label: 'Mandar a la PDA cada DNI nuevo al momento', default: true },
+    ],
+    actions: [
+      { id: 'pda-test', label: '🔌 Probar conexión' },
+      { id: 'pda-sync', label: '📤 Enviar todos los DNI a la PDA' },
+    ],
+  },
+
   // ───────────────────────── ECONOMÍA ─────────────────────────
   {
     key: 'economy',
