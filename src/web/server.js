@@ -698,6 +698,7 @@ function createApp() {
       modules: premiumMod.PREMIUM_MODULES,
       shop: await premiumMod.shop(),
       creator: await premiumMod.isOwner(client, req.session.user.id).catch(() => false),
+      announceChannel: await premiumMod.announceChannel(req.guild.id),
     });
   });
   const redeemLimit = rateLimit({ windowMs: 15 * 60_000, limit: 10, keyGenerator: (req) => req.session.user?.id || ipKeyGenerator(req.ip) });
@@ -705,10 +706,15 @@ function createApp() {
     try {
       const r = await premiumMod.redeem(req.guild.id, req.body?.code, req.session.user.id);
       console.log(`[premium] ${req.session.user.username} (${req.session.user.id}) canjeó un código en ${req.guild.id}`);
+      let announced = null;
+      if (req.body?.channelId) {
+        announced = await premiumMod.announce(req.guild, String(req.body.channelId), { st: r, by: req.session.user.id })
+          .catch((e) => ({ error: e.message }));
+      }
       // Si ya tenía el perfil del bot configurado, se aplica ahora
       const bp = getConfig(req.guild.id).botProfile;
       if (bp && (bp.nick || bp.avatarImage || bp.bannerImage || bp.bio)) keepAlive(require('../bot/modules/botProfile').applyBotProfile(req.guild).catch(() => {}));
-      res.json({ ok: true, status: r });
+      res.json({ ok: true, status: r, announced });
     } catch (err) {
       res.status(400).json({ error: err.message });
     }
@@ -754,7 +760,23 @@ function createApp() {
     }
     const st = await premiumMod.grant(String(b.guildId), { days: b.days, lifetime: !!b.lifetime, by: req.session.user.id });
     await premiumMod.rememberServer(String(b.guildId));
-    return res.json({ ok: true, status: st });
+    let announced = null;
+    if (b.channelId) {
+      const guild = await discord.hydrateGuild(String(b.guildId)).catch(() => null);
+      announced = guild ? await premiumMod.announce(guild, String(b.channelId), { st }).catch((e) => ({ error: e.message }))
+        : { error: 'El bot no está en ese servidor.' };
+    }
+    return res.json({ ok: true, status: st, announced });
+  });
+  // Canales de un servidor del bot (para elegir dónde sale el anuncio de Premium)
+  api.get('/creator/premium/channels/:targetId', creatorOnly, async (req, res) => {
+    if (!/^\d{16,21}$/.test(req.params.targetId)) return res.status(400).json({ error: 'ID de servidor no válido.' });
+    const guild = await discord.hydrateGuild(req.params.targetId).catch(() => null);
+    if (!guild) return res.status(404).json({ error: 'El bot no está en ese servidor.' });
+    const list = [...guild.channels.cache.values()].filter((c) => [0, 5].includes(c.type))
+      .sort((a, b) => (a.rawPosition ?? a.position ?? 0) - (b.rawPosition ?? b.position ?? 0))
+      .map((c) => ({ id: c.id, name: c.name, parent: c.parent?.name || null }));
+    return res.json({ channels: list, saved: await premiumMod.announceChannel(guild.id) });
   });
 
   api.post('/guilds/:guildId/actions/:action', writeLimit, guildAccess, async (req, res) => {

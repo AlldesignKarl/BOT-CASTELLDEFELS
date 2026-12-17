@@ -19,10 +19,14 @@ const LIFETIME = 'siempre';
 /** Funciones que necesitan Premium (clave del módulo del panel → nombre visible). */
 const PREMIUM_MODULES = {
   erlc: 'ER:LC en directo',
+  economy: 'Economía',
+  pda: 'Conexión con la PDA',
   botProfile: 'Perfil del bot personalizado',
 };
 const PERKS = [
   { icon: '🎮', title: 'ER:LC en directo', text: 'Estado del servidor que se actualiza solo, jugadores, cola, registros del juego y comandos dentro del juego desde Discord.' },
+  { icon: '💰', title: 'Economía completa', text: 'Dinero y banco, trabajos, sueldos por rol, tienda, inventario y transferencias entre jugadores.' },
+  { icon: '📱', title: 'Conexión con tu PDA', text: 'El DNI que se hace la gente con el bot aparece solo en la PDA (tablet) de tu servidor.' },
   { icon: '🪪', title: 'Bot con tu marca', text: 'Nombre, foto, banner y descripción del bot propios en tu servidor.' },
   { icon: '⚡', title: 'Lo nuevo, antes', text: 'Las funciones nuevas llegan primero a los servidores Premium.' },
   { icon: '💬', title: 'Ayuda prioritaria', text: 'Contacto directo con el creador para dudas y configuraciones.' },
@@ -163,6 +167,55 @@ async function redeem(guildId, rawCode, userId) {
   }
 }
 
+// ───────────────────────── Anuncio «¡Premium desbloqueado!» ─────────────────────────
+const panelUrl = () => {
+  const raw = process.env.DASHBOARD_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '');
+  return /^https:\/\//.test(raw) ? raw.replace(/\/+$/, '') : null;
+};
+
+/**
+ * Publica en un canal del servidor el anuncio de Premium con su imagen.
+ * Guarda el canal para que la próxima vez salga elegido.
+ */
+async function announce(guild, channelId, { st, by = null } = {}) {
+  if (!guild || !/^\d{16,21}$/.test(String(channelId || ''))) return null;
+  const { AttachmentBuilder } = require('discord.js');
+  const { loadConfig } = require('../../config');
+  const { getTextChannel, linkButton, row } = require('../utils/helpers');
+  const { makeEmbed } = require('../utils/embeds');
+  const ch = await getTextChannel(guild, String(channelId));
+  if (!ch) throw new Error('No encuentro ese canal o el bot no puede escribir en él.');
+  const cfg = await loadConfig(guild.id);
+  const s = st || await status(guild.id, { fresh: true });
+  const serverName = cfg.general?.serverName || guild.name;
+  const when = s.lifetime ? '**para siempre** ♾️' : `hasta el <t:${Math.floor(Number(s.until) / 1000)}:D>`;
+  const embed = makeEmbed(cfg, {
+    title: `⭐ ¡${serverName} ya es ASTRIX Premium!`,
+    description: [
+      `${by ? `Gracias a <@${by}>, este` : 'Este'} servidor ha desbloqueado **ASTRIX Premium** ${when}. 🎉`,
+      '',
+      ...PERKS.map((p) => `${p.icon} **${p.title}** — ${p.text}`),
+    ].join('\n'),
+    color: '#FFC53D',
+  });
+  const files = [];
+  try {
+    const { premiumCard } = require('../utils/premiumCard');
+    const buf = await Promise.race([
+      premiumCard({ serverName, logoUrl: cfg.general?.logoUrl || guild.iconURL?.({ extension: 'png', size: 256 }) || null, lifetime: s.lifetime, until: s.until, perks: PERKS.map((p) => p.title) }),
+      new Promise((r) => { setTimeout(() => r(null), 8000); }),
+    ]);
+    if (buf) { files.push(new AttachmentBuilder(buf, { name: 'premium.png' })); embed.setImage('attachment://premium.png'); }
+  } catch { /* sin imagen si falla */ }
+  const url = panelUrl();
+  const msg = await ch.send({ embeds: [embed], files, components: url ? [row(linkButton(`${url}/#/g/${guild.id}/premium`, 'Ver ASTRIX Premium', '⭐'))] : [], allowedMentions: { parse: [] } });
+  await setState(guild.id, 'premiumAnnounce', ch.id).catch(() => {});
+  return { channelId: ch.id, channelName: ch.name, messageId: msg.id };
+}
+async function announceChannel(guildId) {
+  return getState(guildId, 'premiumAnnounce').catch(() => null);
+}
+
 /** Servidores que tienen o han tenido Premium (para la página del creador). */
 async function listServers() {
   const ids = (await db.kvGet('premium:servers')) || [];
@@ -177,9 +230,10 @@ async function rememberServer(guildId) {
 
 // ───────────────────────── Cómo se compra ─────────────────────────
 const SHOP_KEY = 'premium:shop';
-const SHOP_DEFAULT = { price: '', link: '', contact: '', note: '' };
+const SHOP_DEFAULT = { price: '9,99 € al mes', link: '', contact: '', note: '' };
 async function shop() {
-  return { ...SHOP_DEFAULT, ...((await db.kvGet(SHOP_KEY)) || {}) };
+  const saved = (await db.kvGet(SHOP_KEY)) || {};
+  return { ...SHOP_DEFAULT, ...saved, price: saved.price || SHOP_DEFAULT.price };
 }
 async function setShop(data) {
   const clean = {
@@ -199,7 +253,7 @@ function lockedText(feature) {
 
 module.exports = {
   PREMIUM_MODULES, PERKS, LIFETIME,
-  ownerIds, isOwner, status, cached, isPremium, grant, revoke, rememberServer,
+  ownerIds, isOwner, status, cached, isPremium, grant, revoke, rememberServer, announce, announceChannel,
   createCodes, listCodes, deleteCode, redeem, listServers, shop, setShop, lockedText, normalize,
   _reset() { cache.clear(); ownerMemo = { at: 0, ids: [] }; },
 };

@@ -1,5 +1,6 @@
 /**
  * Conexión con la PDA (tablet) del servidor (la usa Castelldefels RP; otros servidores pueden poner la suya).
+ * Es una función de ASTRIX Premium.
  * Cuando alguien se hace el DNI con el bot, se manda a la PDA: al entrar allí con Discord ya lo tiene,
  * con el mismo número. La PDA nunca pisa un DNI que la persona ya haya completado allí.
  */
@@ -23,6 +24,8 @@ async function baseUrl(raw) {
 }
 
 async function call(guildId, method, path, body) {
+  const premium = require('./premium');
+  if (!(await premium.isPremium(guildId))) throw new Error(premium.lockedText('La conexión con la PDA').replace(/\*\*/g, '').replace(/`/g, ''));
   const s = settings(guildId);
   if (!s.url || !s.key) throw new Error('Falta la dirección o la clave de la PDA.');
   const base = await baseUrl(s.url);
@@ -79,6 +82,7 @@ async function ping(guildId) {
 async function sendDni(guildId, doc, user) {
   const s = settings(guildId);
   if (!s.on || s.cfg.sendOnCreate === false) return null;
+  if (!(await require('./premium').isPremium(guildId))) return null; // la conexión con la PDA es de Premium
   try {
     const r = await call(guildId, 'POST', '/dni', { items: [itemOf(doc, user)] });
     return r.results?.[0] || null;

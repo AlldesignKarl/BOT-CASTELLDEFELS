@@ -164,14 +164,22 @@ module.exports = [
     data: new SlashCommandBuilder().setName('premium').setDescription('ASTRIX Premium: ventajas, estado y canjear un código')
       .addSubcommand((s) => s.setName('estado').setDescription('¿Tiene Premium este servidor?'))
       .addSubcommand((s) => s.setName('canjear').setDescription('Activa Premium con un código (Administración)')
-        .addStringOption((o) => o.setName('codigo').setDescription('ASTRIX-XXXX-XXXX-XXXX').setRequired(true).setMaxLength(40))),
+        .addStringOption((o) => o.setName('codigo').setDescription('ASTRIX-XXXX-XXXX-XXXX').setRequired(true).setMaxLength(40))
+        .addChannelOption((o) => o.setName('anunciar_en').setDescription('Canal donde se anuncia «¡Premium desbloqueado!» con imagen (opcional)').addChannelTypes(...TEXT_CHANNELS))),
     async execute(interaction, { cfg }) {
       const sub = interaction.options.getSubcommand();
       if (sub === 'canjear') {
         if (!canUse(interaction.member, cfg, [], 'admin') && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return reply.error(interaction, 'Solo Administración puede canjear Premium.');
         try {
+          const target = interaction.options.getChannel('anunciar_en');
+          if (target) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
           const r = await premium.redeem(interaction.guildId, interaction.options.getString('codigo'), interaction.user.id);
-          return reply.success(interaction, `⭐ **¡ASTRIX Premium activado!** ${r.lifetime ? 'Para siempre.' : `Hasta ${ts(r.until, 'D')}.`}\nYa puedes usar ER:LC en directo y el perfil del bot personalizado.`);
+          let extra = '';
+          if (target) {
+            const a = await premium.announce(interaction.guild, target.id, { st: r, by: interaction.user.id }).catch((e) => ({ error: e.message }));
+            extra = a?.error ? `\n⚠️ No se pudo anunciar: ${a.error}` : `\n📣 Anunciado en <#${target.id}>.`;
+          }
+          return reply.success(interaction, `⭐ **¡ASTRIX Premium activado!** ${r.lifetime ? 'Para siempre.' : `Hasta ${ts(r.until, 'D')}.`}\nYa puedes usar la economía, la PDA, ER:LC en directo y el perfil del bot personalizado.${extra}`);
         } catch (err) {
           return reply.error(interaction, err.message);
         }

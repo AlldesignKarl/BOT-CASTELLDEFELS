@@ -258,8 +258,8 @@
     ['🛡️', 'Comunidad', 'Verificación', 'Captcha con imagen y filtro de cuentas nuevas.'],
     ['⚖️', 'Moderación', 'Sanciones', 'Normales, administrativas, bans y blacklist.'],
     ['🎫', 'Soporte', 'Tickets', 'Categorías, prioridad y reclamos. Fundación privada.'],
-    ['🪪', 'Roleplay', 'DNI y carnets', 'Con el diseño de la PDA y vuestro logo.'],
-    ['💰', 'Roleplay', 'Economía', 'Trabajos, sueldos, banco, tienda e inventario.'],
+    ['🪪', 'Roleplay', 'DNI y carnets', 'Con vuestro logo; y conectados a vuestra PDA con ⭐ Premium.'],
+    ['💰', 'Roleplay', 'Economía', 'Trabajos, sueldos, banco, tienda e inventario. ⭐ Premium'],
     ['🖥️', 'Eventos', 'Servidor', 'Votación de apertura, abierto, cerrado y reinicio.'],
     ['👥', 'Staff', 'Staff', 'Equipos, ascensos, valoraciones e inactividad.'],
     ['⏱️', 'Roleplay', 'Turnos de servicio', 'Fichar con botones, horas, ranking y rol en servicio.'],
@@ -570,12 +570,16 @@
     const st = d.status;
     G.premium = st;
     const code = h('input.input', { placeholder: 'ASTRIX-XXXX-XXXX-XXXX', maxlength: 40, autocomplete: 'off', spellcheck: 'false', style: 'text-transform:uppercase;letter-spacing:1px;font-weight:700' });
+    const annSel = h('select.input', h('option', { value: '' }, 'No anunciar'),
+      G.channels.filter((c) => ['text', 'news'].includes(c.kind) && c.sendable !== false).map((c) => h('option', { value: c.id, selected: c.id === d.announceChannel }, `# ${c.name}`)));
     const redeemBtn = h('button.btn.primary', {
       onclick: (e) => busy(e.currentTarget, async () => {
         try {
-          const r = await api('POST', `/guilds/${G.guild.id}/premium/redeem`, { code: code.value });
+          const r = await api('POST', `/guilds/${G.guild.id}/premium/redeem`, { code: code.value, channelId: annSel.value || undefined });
           G.premium = r.status;
           toast(`⭐ ¡Premium activado ${untilText(r.status)}!`, 'ok');
+          if (r.announced?.error) toast(`No se pudo anunciar: ${r.announced.error}`, 'error');
+          else if (r.announced) toast(`📣 Anunciado en #${r.announced.channelName}`, 'ok');
           renderGuild();
         } catch (err) { toast(err.message, 'error'); }
       }),
@@ -605,7 +609,9 @@
               shop.contact ? h('span.muted', `💬 ${shop.contact}`) : null),
             !shop.link && !shop.contact ? h('p.muted', 'Pide tu código al creador de ASTRIX.') : null),
           h('div.card', h('div.card-head', tile('🎟️', 'Configuración', 'sm'), h('div.grow', h('h3', '¿Ya tienes un código?'), h('p', 'Pégalo aquí y se activa al momento'))),
-            h('div.field', code), redeemBtn,
+            h('div.field', code),
+            h('div.field', h('label', '📣 Anunciarlo en'), annSel, h('div.help', 'Se publica «¡Premium desbloqueado!» con una imagen en ese canal.')),
+            redeemBtn,
             h('p.help.muted', { style: 'margin-top:10px' }, 'También puedes usar /premium canjear en Discord.'))),
       d.creator ? h('p', { style: 'margin-top:18px' }, h('button.btn.small', { onclick: () => go(`#/g/${G.guild.id}/creator`) }, '👑 Ir a la página del creador (códigos y ventas)')) : null));
   }
@@ -642,13 +648,29 @@
           used ? null : h('button.btn.small.ghost', { title: 'Borrar', onclick: (e) => busy(e.currentTarget, async () => { try { await api('DELETE', `/creator/premium/codes/${encodeURIComponent(c.code)}`); reload(); } catch (err) { toast(err.message, 'error'); } }) }, '🗑️')));
     };
     // Dar Premium a mano
-    const gsel = h('select.input', d.botGuilds.map((g) => h('option', { value: g.id }, g.name)));
+    const gsel = h('select.input', d.botGuilds.map((g) => h('option', { value: g.id, selected: g.id === G.guild.id }, g.name)));
+    const gch = h('select.input', h('option', { value: '' }, 'No anunciar'));
+    const loadCh = async () => {
+      gch.replaceChildren(h('option', { value: '' }, 'Cargando canales…'));
+      try {
+        const r = await api('GET', `/creator/premium/channels/${gsel.value}`);
+        const opts = [h('option', { value: '' }, 'No anunciar')];
+        for (const c of r.channels) {
+          opts.push(h('option', { value: c.id, selected: c.id === r.saved }, `# ${c.name}${c.parent ? `  ·  ${c.parent}` : ''}`));
+        }
+        gch.replaceChildren(...opts);
+      } catch (err) { gch.replaceChildren(h('option', { value: '' }, 'No anunciar')); toast(err.message, 'error'); }
+    };
+    gsel.addEventListener('change', loadCh);
+    if (d.botGuilds.length) loadCh();
     const gdays = inp({ type: 'number', value: 30, min: 1, max: 3650 });
     const glife = h('input', { type: 'checkbox' });
     const grant = (revoke) => (e) => busy(e.currentTarget, async () => {
       try {
-        await api('POST', '/creator/premium/grant', { guildId: gsel.value, days: Number(gdays.value), lifetime: glife.checked, revoke });
+        const r = await api('POST', '/creator/premium/grant', { guildId: gsel.value, days: Number(gdays.value), lifetime: glife.checked, revoke, channelId: revoke ? undefined : (gch.value || undefined) });
         toast(revoke ? 'Premium quitado' : 'Premium dado', 'ok');
+        if (r.announced?.error) toast(`No se pudo anunciar: ${r.announced.error}`, 'error');
+        else if (r.announced) toast(`📣 Anunciado en #${r.announced.channelName}`, 'ok');
         if (gsel.value === G.guild.id) state.guild = null;
         reload();
       } catch (err) { toast(err.message, 'error'); }
@@ -678,6 +700,7 @@
             h('button.btn.primary', { onclick: (e) => busy(e.currentTarget, async () => { try { await api('POST', '/creator/premium/shop', { price: price.value, link: link.value, contact: contact.value, note: note.value }); toast('Guardado', 'ok'); } catch (err) { toast(err.message, 'error'); } }) }, 'Guardar')),
           h('div.card', h('div.card-head', tile('🏰', 'Configuración', 'sm'), h('div.grow', h('h3', 'Dar o quitar Premium a mano'), h('p', 'Para regalos, pruebas o tus propios servidores'))),
             fld('Servidor', gsel), h('div.fields', fld('Días', gdays), h('div.field', h('label.check', glife, ' Para siempre'))),
+            fld('📣 Anunciarlo en', gch, 'Canal de ese servidor donde sale «¡Premium desbloqueado!» con la imagen.'),
             h('div.prem-links', h('button.btn.primary', { onclick: grant(false) }, '⭐ Dar Premium'), h('button.btn', { onclick: grant(true) }, 'Quitar'))),
           h('div.card', h('div.card-head', tile('⭐', 'Configuración', 'sm'), h('div.grow', h('h3', `Servidores Premium · ${d.servers.filter((x) => x.active).length}`))),
             d.servers.length ? d.servers.map((x) => h('div.code-row', h('b.grow', x.name || x.guildId), h(`span.badge${x.active ? '.ok' : ''}`, x.active ? (x.lifetime ? 'Para siempre' : `Hasta ${new Date(x.until).toLocaleDateString('es-ES')}`) : 'Caducado'))) : h('p.muted', 'Ningún servidor todavía.'))))));

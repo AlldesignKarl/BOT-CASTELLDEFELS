@@ -722,6 +722,7 @@ const modules = [
     icon: '📱',
     group: 'Roleplay',
     description: 'Conecta el bot con vuestra PDA: el DNI que alguien se hace con el bot le aparece en la PDA al entrar con Discord.',
+    premium: true,
     fields: [
       { key: 'enabled', type: 'boolean', label: 'Conectada', default: false },
       { section: '🔗 Conexión con la PDA', key: 'url', type: 'url', label: 'Dirección de la PDA', default: '', help: 'La dirección donde abres la PDA, por ejemplo https://tu-pda.vercel.app' },
@@ -828,6 +829,7 @@ const modules = [
     icon: '💰',
     group: 'Roleplay',
     description: 'Dinero en efectivo y banco, trabajos, sueldos por rol, tienda e inventario.',
+    premium: true,
     fields: [
       { key: 'enabled', type: 'boolean', label: 'Activada', default: true },
       { key: 'currency', type: 'string', label: 'Símbolo de la moneda', default: '€', max: 10 },

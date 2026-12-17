@@ -770,7 +770,9 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 700; fo
 .code-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; background: var(--card-2); border: 1px solid var(--line); flex-wrap: wrap; font-size: 13px; }
 .code-row + .code-row { margin-top: 0; }
 .code-row code { font-weight: 800; letter-spacing: .6px; color: #ffe3c7; }
-.code-row .grow { flex: 1; min-width: 80px; }
+.code-row .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.code-row > code, .code-row > .badge, .code-row > span.muted:not(.grow) { flex: none; white-space: nowrap; }
+@media (min-width: 901px) { .code-row { flex-wrap: nowrap; } }
 .code-row.used { opacity: .6; }
 .code-row .code-actions { display: inline-flex; gap: 4px; margin-left: auto; flex: none; }
 .code-row .code-actions .btn { min-width: 0; padding: 6px 9px; }

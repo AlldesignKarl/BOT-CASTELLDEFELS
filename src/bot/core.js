@@ -27,6 +27,9 @@ const COMMAND_FILES = [
   require('./commands/tickets'),
   require('./commands/astrix'),
 ];
+/** Categorías de comandos que son de ASTRIX Premium (categoría → nombre que se enseña). */
+const PREMIUM_CATEGORIES = { 'Economía': 'La economía' };
+
 const COMPONENT_MODULES = [
   community,
   require('./modules/documents'),
@@ -204,6 +207,15 @@ async function handleInteraction(interaction) {
     if (!require('./modules/guard').commandAllowed(interaction, cfg)) {
       await reply.error(interaction, '⏳ Vas demasiado rápido. Espera unos segundos antes de usar otro comando.');
       return;
+    }
+    // ASTRIX Premium: categorías de comandos que solo funcionan con Premium (la economía)
+    const premiumFeature = PREMIUM_CATEGORIES[cmd.category];
+    if (premiumFeature) {
+      const premium = require('./modules/premium');
+      if (!(await premium.isPremium(interaction.guildId))) {
+        await reply.info(interaction, premium.lockedText(premiumFeature));
+        return;
+      }
     }
     // Registro: quién usa cada comando (después de responder, para no retrasar la respuesta)
     keepAlive(require('./modules/logs').onCommand(interaction).catch(() => {}));
