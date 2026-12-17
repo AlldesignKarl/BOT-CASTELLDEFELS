@@ -31,6 +31,12 @@ function startScheduler(client) {
   }).catch((err) => console.error('[vigía moderación]', err?.message || err));
   setInterval(modTick, 60_000);
   setTimeout(modTick, 10_000);
+  // ER:LC en directo (Premium): estado y registros del juego cada minuto
+  const erlcTick = () => require('./modules/erlc').tickAll(client, {
+    listBotGuilds: async () => [...client.guilds.cache.values()].map((g) => ({ id: g.id })),
+  }).catch((err) => console.error('[erlc]', err?.message || err));
+  setInterval(erlcTick, 60_000);
+  setTimeout(erlcTick, 15_000);
   // Equipos de staff: refresco de seguridad cada 30 minutos
   setInterval(async () => {
     for (const guild of client.guilds.cache.values()) {

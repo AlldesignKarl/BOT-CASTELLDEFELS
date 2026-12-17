@@ -108,6 +108,7 @@ function createApp() {
   const app = express();
   const clientSecret = process.env.CLIENT_SECRET;
   const actions = require('./actions');
+  const premiumMod = require('../bot/modules/premium');
   const core = require('../bot/core');
   const discord = require('../discord/client');
   const botAvatar = require('../discord/avatar');
@@ -244,7 +245,10 @@ function createApp() {
           modWatch.tickAll(client, { listBotGuilds: discord.listBotGuilds, getGuild: (id) => discord.hydrateGuild(id) })
             .catch((e) => { console.error('[vigía moderación]', e?.message || e); return {}; }),
         ]);
-        return { ran: members.tasks, members, moderation, avatar: await avatarP, profile: await profileP };
+        // ER:LC en directo (servidores Premium con la clave puesta): estado y registros del juego
+        const erlcRes = await require('../bot/modules/erlc').tickAll(client, { listBotGuilds: discord.listBotGuilds, hydrateGuild: discord.hydrateGuild })
+          .catch((e) => { console.error('[erlc]', e?.message || e); return {}; });
+        return { ran: members.tasks, members, moderation, erlc: erlcRes, avatar: await avatarP, profile: await profileP };
       })();
       // Responde como mucho en 20 s (los avisos externos cortan a los 30 s) y sigue trabajando en segundo plano
       const result = await Promise.race([work, new Promise((r) => { setTimeout(() => r(null), 20_000); })]);
@@ -254,7 +258,7 @@ function createApp() {
       }
       const summary = {};
       for (const [id, r] of Object.entries(result.members?.guilds || {})) summary[id] = r;
-      return res.json({ ok: true, tasks: result.ran, members: summary, moderation: result.moderation, avatar: result.avatar || undefined, profile: result.profile || undefined });
+      return res.json({ ok: true, tasks: result.ran, members: summary, moderation: result.moderation, avatar: result.avatar || undefined, profile: result.profile || undefined, erlc: result.erlc && Object.keys(result.erlc).length ? result.erlc : undefined });
     } catch (err) {
       console.error('[cron]', err);
       return res.status(500).json({ error: 'Error ejecutando las tareas' });
@@ -609,7 +613,8 @@ function createApp() {
       roles,
       config: maskSecrets(cfg),
       schema: modules,
-      viewer: { owner: g.ownerId === req.session.user.id, canEditSecurity: guard.canEditSecurity(cfg, req.session.user.id, g.ownerId) },
+      viewer: { owner: g.ownerId === req.session.user.id, canEditSecurity: guard.canEditSecurity(cfg, req.session.user.id, g.ownerId), creator: await premiumMod.isOwner(client, req.session.user.id).catch(() => false) },
+      premium: await premiumMod.status(g.id, { fresh: true }).catch(() => ({ active: false })),
       commands: core.commands.map((c) => c.data.name).sort(),
       commandList: core.commands.map((c) => {
         const json = c.data.toJSON();
@@ -641,7 +646,9 @@ function createApp() {
       // Automoderación: las reglas se ponen en Discord al momento (y si algo falla se dice qué)
       let notice = null;
       // Perfil del bot en este servidor: se pone en Discord al guardar (y si Discord no lo acepta, se dice por qué)
-      if (req.params.module === 'botProfile') {
+      if (req.params.module === 'botProfile' && !(await premiumMod.isPremium(req.guild.id))) {
+        notice = { type: 'warn', text: 'Guardado. El perfil del bot propio es de ⭐ ASTRIX Premium: se aplicará en Discord cuando actives Premium.' };
+      } else if (req.params.module === 'botProfile') {
         const applying = require('../bot/modules/botProfile').applyBotProfile(req.guild, { profile: saved });
         keepAlive(applying.catch(() => {})); // si Discord tarda, se termina igualmente en segundo plano
         const r = await Promise.race([
@@ -680,6 +687,74 @@ function createApp() {
     } catch (err) {
       return res.status(400).json({ error: err.message });
     }
+  });
+
+  // ───── ASTRIX Premium ─────
+  api.get('/guilds/:guildId/premium', guildAccess, async (req, res) => {
+    const client = req.guild.client;
+    res.json({
+      status: await premiumMod.status(req.guild.id, { fresh: true }),
+      perks: premiumMod.PERKS,
+      modules: premiumMod.PREMIUM_MODULES,
+      shop: await premiumMod.shop(),
+      creator: await premiumMod.isOwner(client, req.session.user.id).catch(() => false),
+    });
+  });
+  const redeemLimit = rateLimit({ windowMs: 15 * 60_000, limit: 10, keyGenerator: (req) => req.session.user?.id || ipKeyGenerator(req.ip) });
+  api.post('/guilds/:guildId/premium/redeem', redeemLimit, guildAccess, async (req, res) => {
+    try {
+      const r = await premiumMod.redeem(req.guild.id, req.body?.code, req.session.user.id);
+      console.log(`[premium] ${req.session.user.username} (${req.session.user.id}) canjeó un código en ${req.guild.id}`);
+      // Si ya tenía el perfil del bot configurado, se aplica ahora
+      const bp = getConfig(req.guild.id).botProfile;
+      if (bp && (bp.nick || bp.avatarImage || bp.bannerImage || bp.bio)) keepAlive(require('../bot/modules/botProfile').applyBotProfile(req.guild).catch(() => {}));
+      res.json({ ok: true, status: r });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  // ───── Página del creador del bot (solo el dueño de la aplicación) ─────
+  async function creatorOnly(req, res, next) {
+    const ok = await premiumMod.isOwner(discord.getRestClient(), req.session.user.id).catch(() => false);
+    if (!ok) return res.status(403).json({ error: 'Solo el creador del bot puede entrar aquí.' });
+    return next();
+  }
+  api.get('/creator/premium', creatorOnly, async (req, res) => {
+    const servers = await premiumMod.listServers();
+    const inBot = new Map((await botGuilds().catch(() => [])).map((g) => [g.id, g]));
+    res.json({
+      codes: await premiumMod.listCodes(),
+      servers: servers.map((s) => ({ ...s, name: inBot.get(s.guildId)?.name || null })),
+      botGuilds: [...inBot.values()].map((g) => ({ id: g.id, name: g.name })),
+      shop: await premiumMod.shop(),
+    });
+  });
+  api.post('/creator/premium/codes', writeLimit, creatorOnly, async (req, res) => {
+    const b = req.body || {};
+    res.json({ ok: true, codes: await premiumMod.createCodes({ days: b.days, lifetime: !!b.lifetime, count: b.count, note: b.note, by: req.session.user.id }) });
+  });
+  api.delete('/creator/premium/codes/:code', writeLimit, creatorOnly, async (req, res) => {
+    try {
+      await premiumMod.deleteCode(req.params.code);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+  api.post('/creator/premium/shop', writeLimit, creatorOnly, async (req, res) => {
+    res.json({ ok: true, shop: await premiumMod.setShop(req.body || {}) });
+  });
+  api.post('/creator/premium/grant', writeLimit, creatorOnly, async (req, res) => {
+    const b = req.body || {};
+    if (!/^\d{16,21}$/.test(String(b.guildId || ''))) return res.status(400).json({ error: 'ID de servidor no válido.' });
+    if (b.revoke) {
+      await premiumMod.revoke(String(b.guildId));
+      return res.json({ ok: true, status: { active: false } });
+    }
+    const st = await premiumMod.grant(String(b.guildId), { days: b.days, lifetime: !!b.lifetime, by: req.session.user.id });
+    await premiumMod.rememberServer(String(b.guildId));
+    return res.json({ ok: true, status: st });
   });
 
   api.post('/guilds/:guildId/actions/:action', writeLimit, guildAccess, async (req, res) => {

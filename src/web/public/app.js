@@ -262,6 +262,10 @@
     ['💰', 'Roleplay', 'Economía', 'Trabajos, sueldos, banco, tienda e inventario.'],
     ['🖥️', 'Eventos', 'Servidor', 'Votación de apertura, abierto, cerrado y reinicio.'],
     ['👥', 'Staff', 'Staff', 'Equipos, ascensos, valoraciones e inactividad.'],
+    ['⏱️', 'Roleplay', 'Turnos de servicio', 'Fichar con botones, horas, ranking y rol en servicio.'],
+    ['💡', 'Comunidad', 'Sugerencias', 'Votos 👍 👎, hilo para comentar y respuesta del staff.'],
+    ['🎮', 'Roleplay', 'ER:LC en directo', 'Jugadores, cola, registros y comandos del juego. ⭐ Premium'],
+    ['🪪', 'Configuración', 'Bot con tu marca', 'Nombre, foto y banner propios en tu servidor. ⭐ Premium'],
   ];
 
   function renderLanding() {
@@ -278,7 +282,7 @@
         h('div', h('span.dc-name', BRAND), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 21:00')),
         h('div.dc-embed', { style: 'border-left-color:#22C55E' },
           h('div.t', '🟢 ¡Servidor abierto!'),
-          h('div.d', { html: 'El servidor ya está <b>abierto</b>. ¡Os esperamos en la ciudad! 🌴\n\n<b>Conexión:</b> <code>connect cfx.re/join/…</code>' }),
+          h('div.d', { html: 'El servidor ya está <b>abierto</b>. ¡Os esperamos en la ciudad! 🌴\n\n<b>Código:</b> <code>TuServerRP</code>' }),
           h('div.card-ph', { html: '🏙️ Tu servidor RP<small>Imagen del anuncio</small>' }),
           h('div.f', 'Tu servidor RP · Estado del servidor')),
         h('div.dc-buttons', h('span.dc-button.grey', '🔗 Conectarse')))));
@@ -289,7 +293,7 @@
         h('div',
           h('div.pill', h('b', 'NUEVO'), 'Todo el bot configurable desde la web'),
           h('h1', h('span.grad-text', BRAND), h('br'), 'el bot todo en uno para tu servidor de rol'),
-          h('p.sub', 'Bienvenidas, verificación, sanciones, tickets, DNI y carnets, economía, eventos y apertura del servidor. Todo en un mismo sitio, sin tocar código.'),
+          h('p.sub', 'Bienvenidas, verificación, sanciones, tickets, DNI y carnets, economía, turnos de servicio, sugerencias y ER:LC en directo. Todo en un mismo sitio, sin tocar código.'),
           err ? h('div.alert', '⚠️ ', errors[err] || 'Ha ocurrido un error al iniciar sesión.') : null,
           h('div.cta',
             h('a.btn.discord.big', { href: '/login' }, 'Iniciar sesión con Discord'),
@@ -500,10 +504,10 @@
     const sidebar = h('aside.sidebar');
     const closeSide = () => { sidebar.classList.remove('open'); overlay.classList.remove('show'); };
     overlay.addEventListener('click', closeSide);
-    const link = (key, icon, name, group, enabled) => h(`a.side-link${state.page === key ? '.active' : ''}`, {
+    const link = (key, icon, name, group, enabled, star) => h(`a.side-link${state.page === key ? '.active' : ''}`, {
       'data-search': `${name} ${group}`.toLowerCase(),
       onclick: () => { closeSide(); go(`#/g/${G.guild.id}/${key}`); },
-    }, tile(icon, group, 'sm'), h('span', name), enabled === undefined ? null : h(`span.dot${enabled ? '.on' : ''}`, { title: enabled ? 'Activado' : 'Desactivado' }));
+    }, tile(icon, group, 'sm'), h('span', name), star ? h('span.star', { title: 'ASTRIX Premium' }, '⭐') : null, enabled === undefined ? null : h(`span.dot${enabled ? '.on' : ''}`, { title: enabled ? 'Activado' : 'Desactivado' }));
 
     const search = h('input', { type: 'search', placeholder: 'Buscar módulo…' });
     search.addEventListener('input', () => {
@@ -522,14 +526,17 @@
       h('div.side-group', 'Panel'),
       link('overview', '🏠', 'Resumen', 'Configuración'),
       link('cmdlist', '⌘', 'Lista de comandos', 'Configuración'),
-      groups.map((grp) => [h('div.side-group', grp.name), grp.items.map((m) => link(m.key, m.icon, m.name, m.group, 'enabled' in G.config[m.key] ? G.config[m.key].enabled : undefined))]),
+      h(`a.side-link.premium-link${state.page === 'premium' ? '.active' : ''}`, { 'data-search': 'premium astrix', onclick: () => { closeSide(); go(`#/g/${G.guild.id}/premium`); } },
+        h('div.tile.sm.g-premium', '⭐'), h('span', 'ASTRIX Premium'), h(`span.prem-state${G.premium?.active ? '.on' : ''}`, G.premium?.active ? 'Activo' : 'Mejorar')),
+      G.viewer?.creator ? link('creator', '👑', 'Creador · Premium', 'Configuración') : null,
+      groups.map((grp) => [h('div.side-group', grp.name), grp.items.map((m) => link(m.key, m.icon, m.name, m.group, 'enabled' in G.config[m.key] ? G.config[m.key].enabled : undefined, m.premium))]),
       h('div.side-group', 'Registros'),
       DATA_PAGES.map((p) => link(p.key, p.icon, p.name, 'Datos')),
     ]);
 
     const main = h('main.main');
     const openSide = () => { sidebar.classList.add('open'); overlay.classList.add('show'); };
-    const isMod = state.page !== 'overview' && state.page !== 'cmdlist' && !state.page.startsWith('d-');
+    const isMod = !['overview', 'cmdlist', 'premium', 'creator'].includes(state.page) && !state.page.startsWith('d-');
     const tab = (icon, label, active, onclick) => h(`button.tab${active ? '.active' : ''}`, { onclick, 'aria-label': label }, h('span.ti', icon), h('span.tl', label));
     const tabbar = h('nav.tabbar',
       tab('🏠', 'Inicio', state.page === 'overview', () => go(`#/g/${G.guild.id}`)),
@@ -545,10 +552,137 @@
     removeSavebar();
     if (state.page === 'overview') return renderOverview(main);
     if (state.page === 'cmdlist') return renderCommands(main);
+    if (state.page === 'premium') return renderPremium(main);
+    if (state.page === 'creator') return renderCreator(main);
     if (state.page.startsWith('d-')) return renderData(main, state.page.slice(2));
     const mod = G.schema.find((m) => m.key === state.page);
     if (!mod) return renderOverview(main);
     return renderModule(main, mod);
+  }
+
+  // ───────── ASTRIX Premium ─────────
+  const untilText = (st) => (st.lifetime ? 'para siempre' : st.until ? `hasta el ${new Date(st.until).toLocaleDateString('es-ES', { dateStyle: 'long' })}` : '');
+  async function renderPremium(main) {
+    const G = state.guild;
+    main.append(crumbs('Configuración', 'ASTRIX Premium'), h('div.loader', h('div.spinner'), 'Cargando…'));
+    let d;
+    try { d = await api('GET', `/guilds/${G.guild.id}/premium`); } catch (e) { main.lastChild.replaceWith(h('div.callout.danger', h('div.callout-icon', '⚠️'), h('div', e.message))); return; }
+    const st = d.status;
+    G.premium = st;
+    const code = h('input.input', { placeholder: 'ASTRIX-XXXX-XXXX-XXXX', maxlength: 40, autocomplete: 'off', spellcheck: 'false', style: 'text-transform:uppercase;letter-spacing:1px;font-weight:700' });
+    const redeemBtn = h('button.btn.primary', {
+      onclick: (e) => busy(e.currentTarget, async () => {
+        try {
+          const r = await api('POST', `/guilds/${G.guild.id}/premium/redeem`, { code: code.value });
+          G.premium = r.status;
+          toast(`⭐ ¡Premium activado ${untilText(r.status)}!`, 'ok');
+          renderGuild();
+        } catch (err) { toast(err.message, 'error'); }
+      }),
+    }, 'Canjear código');
+    code.addEventListener('keydown', (e) => { if (e.key === 'Enter') redeemBtn.click(); });
+    const shop = d.shop || {};
+    const premiumMods = G.schema.filter((m) => m.premium);
+    main.lastChild.replaceWith(h('div.prem',
+      h(`div.prem-hero${st.active ? '.on' : ''}`,
+        h('div.prem-glow'),
+        h('div.prem-star', '⭐'),
+        h('div.grow',
+          h('div.prem-eyebrow', st.active ? 'TU SERVIDOR ES PREMIUM' : 'MEJORA TU SERVIDOR'),
+          h('h2', 'ASTRIX Premium'),
+          h('p', st.active ? `Activo ${untilText(st)}. ¡Gracias por apoyar a ASTRIX! 💛` : 'Desbloquea lo más potente de ASTRIX para tu servidor de rol.')),
+        h(`span.prem-badge${st.active ? '.on' : ''}`, st.active ? '● Activo' : 'Plan gratis')),
+      h('div.perks', d.perks.map((p) => h('div.perk', h('div.perk-icon', p.icon), h('b', p.title), h('span', p.text)))),
+      st.active
+        ? h('div.card', h('div.card-head', tile('🚀', 'Configuración', 'sm'), h('div.grow', h('h3', 'Ya puedes usar'), h('p', 'Configúralo en estos apartados'))),
+          h('div.prem-links', premiumMods.map((m) => h('button.btn', { onclick: () => go(`#/g/${G.guild.id}/${m.key}`) }, `${m.icon} ${m.name} →`))))
+        : h('div.grid2.prem-buy',
+          h('div.card', h('div.card-head', tile('💳', 'Configuración', 'sm'), h('div.grow', h('h3', 'Cómo conseguirlo'), h('p', 'Compra Premium y recibirás un código'))),
+            shop.price ? h('div.prem-price', shop.price) : null,
+            shop.note ? h('p.muted', shop.note) : null,
+            h('div.prem-links',
+              shop.link ? h('a.btn.primary', { href: shop.link, target: '_blank', rel: 'noopener' }, '🛒 Comprar Premium') : null,
+              shop.contact ? h('span.muted', `💬 ${shop.contact}`) : null),
+            !shop.link && !shop.contact ? h('p.muted', 'Pide tu código al creador de ASTRIX.') : null),
+          h('div.card', h('div.card-head', tile('🎟️', 'Configuración', 'sm'), h('div.grow', h('h3', '¿Ya tienes un código?'), h('p', 'Pégalo aquí y se activa al momento'))),
+            h('div.field', code), redeemBtn,
+            h('p.help.muted', { style: 'margin-top:10px' }, 'También puedes usar /premium canjear en Discord.'))),
+      d.creator ? h('p', { style: 'margin-top:18px' }, h('button.btn.small', { onclick: () => go(`#/g/${G.guild.id}/creator`) }, '👑 Ir a la página del creador (códigos y ventas)')) : null));
+  }
+
+  async function renderCreator(main) {
+    const G = state.guild;
+    main.append(crumbs('Configuración', 'Creador · Premium'), h('div.loader', h('div.spinner'), 'Cargando…'));
+    let d;
+    try { d = await api('GET', '/creator/premium'); } catch (e) { main.lastChild.replaceWith(h('div.callout.danger', h('div.callout-icon', '🔒'), h('div', e.message))); return; }
+    const reload = () => { main.replaceChildren(); renderCreator(main); };
+    const inp = (attrs) => h('input.input', attrs);
+    const fld = (label, el, help) => h('div.field', h('label', label), el, help ? h('div.help', help) : null);
+    // Tienda
+    const price = inp({ value: d.shop.price || '', placeholder: 'Ej: 4,99 € al mes · 30 € para siempre', maxlength: 80 });
+    const link = inp({ value: d.shop.link || '', placeholder: 'https://paypal.me/tu-usuario o https://ko-fi.com/…', maxlength: 300 });
+    const contact = inp({ value: d.shop.contact || '', placeholder: 'Ej: Escríbeme por Discord a @lafu', maxlength: 120 });
+    const note = inp({ value: d.shop.note || '', placeholder: 'Ej: Después de pagar, mándame el comprobante y te paso el código', maxlength: 300 });
+    // Códigos
+    const days = inp({ type: 'number', value: 30, min: 1, max: 3650 });
+    const count = inp({ type: 'number', value: 1, min: 1, max: 50 });
+    const cnote = inp({ placeholder: 'Para quién es (opcional)', maxlength: 100 });
+    const life = h('input', { type: 'checkbox' });
+    const newBox = h('div');
+    const codeRow = (c) => {
+      const used = !!c.usedBy;
+      const srv = used ? (d.servers.find((x) => x.guildId === c.usedBy)?.name || c.usedBy) : null;
+      return h(`div.code-row${used ? '.used' : ''}`,
+        h('code', c.code),
+        h('span.muted', c.lifetime ? 'Para siempre' : `${c.days} días`),
+        h('span.muted.grow', c.note || ''),
+        used ? h('span.badge', `Usado · ${srv}`) : h('span.badge.ok', 'Sin usar'),
+        h('span.code-actions',
+          h('button.btn.small.ghost', { title: 'Copiar', onclick: () => { navigator.clipboard?.writeText(c.code); toast('Código copiado', 'ok'); } }, '📋'),
+          used ? null : h('button.btn.small.ghost', { title: 'Borrar', onclick: (e) => busy(e.currentTarget, async () => { try { await api('DELETE', `/creator/premium/codes/${encodeURIComponent(c.code)}`); reload(); } catch (err) { toast(err.message, 'error'); } }) }, '🗑️')));
+    };
+    // Dar Premium a mano
+    const gsel = h('select.input', d.botGuilds.map((g) => h('option', { value: g.id }, g.name)));
+    const gdays = inp({ type: 'number', value: 30, min: 1, max: 3650 });
+    const glife = h('input', { type: 'checkbox' });
+    const grant = (revoke) => (e) => busy(e.currentTarget, async () => {
+      try {
+        await api('POST', '/creator/premium/grant', { guildId: gsel.value, days: Number(gdays.value), lifetime: glife.checked, revoke });
+        toast(revoke ? 'Premium quitado' : 'Premium dado', 'ok');
+        if (gsel.value === G.guild.id) state.guild = null;
+        reload();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+    main.lastChild.replaceWith(h('div',
+      h('div.mod-hero', tile('👑', 'Configuración', 'lg'), h('div.grow', h('h2', 'Creador · ASTRIX Premium'), h('p', 'Solo tú ves esta página. Cobra como quieras (PayPal, Ko-fi, Bizum…) y entrega un código: el servidor lo canjea y Premium se activa solo.'))),
+      h('div.grid2',
+        h('div',
+          h('div.card', h('div.card-head', tile('🎟️', 'Configuración', 'sm'), h('div.grow', h('h3', 'Crear códigos'), h('p', 'Cada código vale para un servidor, una sola vez'))),
+            h('div.fields', fld('Días de Premium', days), fld('Cuántos códigos', count), fld('Nota', cnote), h('div.field', h('label.check', life, ' Para siempre'))),
+            h('button.btn.primary', {
+              onclick: (e) => busy(e.currentTarget, async () => {
+                try {
+                  const r = await api('POST', '/creator/premium/codes', { days: Number(days.value), count: Number(count.value), lifetime: life.checked, note: cnote.value });
+                  d.codes = [...r.codes, ...d.codes];
+                  newBox.replaceChildren(h('div.callout.ok', h('div.callout-icon', '✅'), h('div.grow', h('b', `${r.codes.length} código(s) creado(s)`), h('div.codes-new', r.codes.map(codeRow)))));
+                  list.replaceChildren(...d.codes.map(codeRow));
+                } catch (err) { toast(err.message, 'error'); }
+              }),
+            }, '✨ Crear códigos'),
+            newBox),
+          h('div.card', h('div.card-head', tile('📜', 'Configuración', 'sm'), h('div.grow', h('h3', `Códigos · ${d.codes.length}`), h('p', 'Los últimos 200'))),
+            d.codes.length ? null : h('p.muted', 'Todavía no has creado códigos.'))),
+        h('div',
+          h('div.card', h('div.card-head', tile('💳', 'Configuración', 'sm'), h('div.grow', h('h3', 'Cómo se compra'), h('p', 'Lo que ven los servidores en la página Premium'))),
+            fld('Precio', price), fld('Enlace de pago', link, 'Tiene que empezar por https://'), fld('Contacto', contact), fld('Nota', note),
+            h('button.btn.primary', { onclick: (e) => busy(e.currentTarget, async () => { try { await api('POST', '/creator/premium/shop', { price: price.value, link: link.value, contact: contact.value, note: note.value }); toast('Guardado', 'ok'); } catch (err) { toast(err.message, 'error'); } }) }, 'Guardar')),
+          h('div.card', h('div.card-head', tile('🏰', 'Configuración', 'sm'), h('div.grow', h('h3', 'Dar o quitar Premium a mano'), h('p', 'Para regalos, pruebas o tus propios servidores'))),
+            fld('Servidor', gsel), h('div.fields', fld('Días', gdays), h('div.field', h('label.check', glife, ' Para siempre'))),
+            h('div.prem-links', h('button.btn.primary', { onclick: grant(false) }, '⭐ Dar Premium'), h('button.btn', { onclick: grant(true) }, 'Quitar'))),
+          h('div.card', h('div.card-head', tile('⭐', 'Configuración', 'sm'), h('div.grow', h('h3', `Servidores Premium · ${d.servers.filter((x) => x.active).length}`))),
+            d.servers.length ? d.servers.map((x) => h('div.code-row', h('b.grow', x.name || x.guildId), h(`span.badge${x.active ? '.ok' : ''}`, x.active ? (x.lifetime ? 'Para siempre' : `Hasta ${new Date(x.until).toLocaleDateString('es-ES')}`) : 'Caducado'))) : h('p.muted', 'Ningún servidor todavía.'))))));
+    const list = h('div.code-list', d.codes.map(codeRow));
+    main.querySelectorAll('.card')[1].append(list);
   }
 
   const crumbs = (...items) => h('div.crumbs', h('a', { onclick: () => go(`#/g/${state.guild.guild.id}`) }, state.guild.guild.name), items.map((i) => [h('span', '›'), h('span', i)]));
@@ -746,6 +880,10 @@
     append(main, [
       crumbs(mod.group, mod.name),
       h('div.mod-hero', tile(mod.icon, mod.group, 'lg'), h('div.grow', h('h2', mod.name), h('p', mod.description || '')), enable),
+      mod.premium && !G.premium?.active ? h('div.callout.premium-callout',
+        h('div.callout-icon', '⭐'),
+        h('div.grow', h('b', 'Función de ASTRIX Premium'), h('p', 'Puedes dejarlo todo configurado, pero solo funciona en Discord cuando el servidor tiene Premium.')),
+        h('button.btn.small.primary', { onclick: () => go(`#/g/${G.guild.id}/premium`) }, 'Ver Premium')) : null,
       actions.length ? h('div.actions-bar', actions) : null,
       ['welcome', 'goodbye'].includes(mod.key) ? memberWatchBox(G.guild.id, G.config[mod.key], mod.key) : null,
       ['logs', 'automod', 'security'].includes(mod.key) ? modWatchBox(G.guild.id, mod.key) : null,
@@ -967,7 +1105,8 @@
         const img = h('img.img-preview.hidden', { alt: '' });
         const showImg = () => {
           const v = input.value.trim();
-          if (/^https:\/\/.+/i.test(v) && !/\.pdf($|\?)/i.test(v)) { img.src = v; img.classList.remove('hidden'); } else img.classList.add('hidden');
+          const isImg = /(image|background|icon|logo|banner|avatar|thumbnail|watermark)/i.test(f.key) || /\.(png|jpe?g|gif|webp)($|\?)/i.test(v);
+          if (isImg && /^https:\/\/.+/i.test(v) && !/\.pdf($|\?)/i.test(v)) { img.src = v; img.classList.remove('hidden'); } else img.classList.add('hidden');
         };
         img.addEventListener('error', () => img.classList.add('hidden'));
         input.addEventListener('input', () => { set(input.value.trim()); showImg(); });
@@ -1458,7 +1597,7 @@
       '{date}': new Date().toLocaleDateString('es-ES'),
       '{required}': '10',
       '{votes}': '7',
-      '{connect}': esc(G.config.server.connectInfo || 'connect cfx.re/join/xxxx'),
+      '{connect}': esc(G.config.server.connectInfo || 'Código del servidor: TuServerRP'),
       '{staff}': m('@Staff'),
       '{role}': m('@Rol'),
       '{from}': m('@Rol anterior'),

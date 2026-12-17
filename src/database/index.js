@@ -298,6 +298,44 @@ CREATE TABLE IF NOT EXISTS automod_strikes (
   created_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS automod_strikes_user ON automod_strikes (guild_id, user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS shifts (
+  id BIGSERIAL PRIMARY KEY,
+  guild_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  dept TEXT NOT NULL,
+  started_at BIGINT NOT NULL,
+  ended_at BIGINT,
+  paused_ms BIGINT NOT NULL DEFAULT 0,
+  pause_started BIGINT,
+  closed_by TEXT,
+  note TEXT
+);
+CREATE INDEX IF NOT EXISTS shifts_open ON shifts (guild_id, ended_at);
+CREATE INDEX IF NOT EXISTS shifts_user ON shifts (guild_id, user_id, started_at);
+
+CREATE TABLE IF NOT EXISTS suggestions (
+  id BIGSERIAL PRIMARY KEY,
+  guild_id TEXT NOT NULL,
+  number BIGINT NOT NULL,
+  user_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pendiente',
+  reviewed_by TEXT,
+  review_note TEXT,
+  channel_id TEXT,
+  message_id TEXT,
+  thread_id TEXT,
+  created_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS suggestion_votes (
+  suggestion_id BIGINT NOT NULL,
+  user_id TEXT NOT NULL,
+  vote BIGINT NOT NULL,
+  PRIMARY KEY (suggestion_id, user_id)
+);
 `;
 
 // Si al conectar Neon en Vercel se puso un prefijo (p. ej. STORAGE_DATABASE_URL), también se detecta.

@@ -204,6 +204,19 @@ async function keepOldBrand(guildId, stored) {
   }
 }
 
+async function keepOldPremium(guildId, stored) {
+  try {
+    const cur = await getState(guildId, 'premium');
+    if (!cur) await setState(guildId, 'premium', { until: 'siempre', plan: 'Premium · Fundador', since: Date.now(), by: 'migración' });
+    const servers = (await db.kvGet('premium:servers')) || [];
+    if (!servers.includes(String(guildId))) await db.kvSet('premium:servers', [String(guildId), ...servers].slice(0, 1000));
+    stored._fix = { ...(stored._fix || {}), premium: 1 };
+    await db.run('UPDATE guild_config SET data = ?, updated_at = ? WHERE guild_id = ?', JSON.stringify(stored), Date.now(), guildId);
+  } catch (err) {
+    console.error('[config] premium de los servidores antiguos', err?.message || err);
+  }
+}
+
 /**
  * Carga (o refresca) la configuración de un servidor desde la base de datos.
  * Se llama al empezar cada interacción, evento o petición del panel; después
@@ -220,6 +233,8 @@ async function loadConfig(guildId, maxAgeMs = 0) {
     await db.run('UPDATE guild_config SET data = ?, updated_at = ? WHERE guild_id = ?', JSON.stringify(stored), Date.now(), guildId).catch(() => {});
   }
   if (!stored._fix?.brand && Object.keys(stored).length && !brandChecked.has(guildId)) await keepOldBrand(guildId, stored);
+  // Los servidores que ya usaban el bot antes de ASTRIX (marcados por la migración de marca) tienen Premium para siempre
+  if (stored._fix?.brand && !stored._fix?.premium) await keepOldPremium(guildId, stored);
   const cfg = build(stored);
   Object.defineProperty(cfg, '_guildId', { value: String(guildId), enumerable: false });
   cache.set(guildId, { cfg, at: Date.now() });

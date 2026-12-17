@@ -24,6 +24,7 @@ async function actor(guild, userId) {
 
 const ACTIONS = {
   'apply-bot-profile': async ({ guild }) => {
+    if (!(await require('../bot/modules/premium').isPremium(guild.id))) throw new Error('El perfil del bot propio es de ⭐ ASTRIX Premium. Actívalo en la página Premium.');
     const r = await require('../bot/modules/botProfile').applyBotProfile(guild, { force: true });
     if (!r.ok) throw new Error(r.message);
     return { message: r.message };
@@ -69,6 +70,21 @@ const ACTIONS = {
   'publish-rules': async ({ guild }) => ({ message: `Normativa publicada en #${(await rules.publishRules(guild)).name}` }),
   'publish-sanctions-info': async ({ guild }) => ({ message: `Información publicada en #${(await moderation.publishSanctionsInfo(guild)).name}` }),
   'publish-staff-teams': async ({ guild }) => ({ message: `Panel de staff publicado/actualizado en #${(await staff.publishStaffTeams(guild)).name}` }),
+  'publish-shifts': async ({ guild }) => ({ message: `Panel de servicio publicado en #${(await require('../bot/modules/shifts').publishPanel(guild)).name}` }),
+  'publish-suggestions': async ({ guild }) => ({ message: `Buzón de sugerencias publicado en #${(await require('../bot/modules/suggestions').publishPanel(guild)).name}` }),
+  'erlc-test': async ({ guild }) => {
+    if (!(await require('../bot/modules/premium').isPremium(guild.id))) throw new Error('ER:LC en directo es de ⭐ ASTRIX Premium. Actívalo en la página Premium.');
+    return { message: await require('../bot/modules/erlc').test(guild) };
+  },
+  'erlc-refresh': async ({ guild }) => {
+    if (!(await require('../bot/modules/premium').isPremium(guild.id))) throw new Error('ER:LC en directo es de ⭐ ASTRIX Premium. Actívalo en la página Premium.');
+    const cfg = getConfig(guild.id);
+    if (!cfg.erlc.enabled || !cfg.erlc.key) throw new Error('Activa «Conectado», pega la clave y guarda primero.');
+    const r = await require('../bot/modules/erlc').refreshNow(guild);
+    if (r.skipped === 'off') throw new Error('Elige al menos un canal (estado, contador o registros) y guarda.');
+    if (r.error && !r.ok) throw new Error(r.error);
+    return { message: r.ok ? `Estado actualizado: ${r.players} jugadores${r.status === 'updated' ? ' · mensaje de estado puesto al día' : ''}.` : 'El servidor de ER:LC está apagado: el estado lo muestra así.' };
+  },
   'publish-tickets': async ({ guild }) => ({ message: `Panel de tickets publicado en #${(await tickets.publishPanel(guild)).name}` }),
   'publish-donations': async ({ guild }) => ({ message: `Panel de donaciones publicado en #${(await requests.publishDonations(guild)).name}` }),
   'publish-schedule': async ({ guild }) => ({ message: `Horarios publicados en #${(await requests.publishSchedule(guild)).name}` }),

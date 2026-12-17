@@ -25,6 +25,7 @@ const COMMAND_FILES = [
   require('./commands/solicitudes'),
   require('./commands/staff'),
   require('./commands/tickets'),
+  require('./commands/astrix'),
 ];
 const COMPONENT_MODULES = [
   community,
@@ -37,6 +38,9 @@ const COMPONENT_MODULES = [
   moderation,
   require('./modules/welcome'),
   require('./modules/economy'),
+  require('./modules/shifts'),
+  require('./modules/suggestions'),
+  require('./modules/erlc'),
 ];
 
 const commands = [];
@@ -239,6 +243,7 @@ async function runScheduledTasks(client, { lockMs = 50_000 } = {}) {
     await moderation.expireDue(client).catch((e) => console.error('[tareas] sanciones', e?.message || e));
     await community.processDue(client).catch((e) => console.error('[tareas] comunidad', e?.message || e));
     await staff.processInactivity(client).catch((e) => console.error('[tareas] inactividad', e?.message || e));
+    await require('./modules/shifts').processShifts(client).catch((e) => console.error('[tareas] turnos', e?.message || e));
     await db.cleanup().catch(() => {});
   } finally {
     await db.kvDel('scheduler').catch(() => {});
