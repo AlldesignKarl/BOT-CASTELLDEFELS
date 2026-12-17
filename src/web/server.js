@@ -923,6 +923,18 @@ function createApp() {
     res.set({ 'Content-Type': img.mime, 'Cache-Control': 'public, max-age=31536000, immutable', 'Cross-Origin-Resource-Policy': 'cross-origin', 'Content-Security-Policy': "default-src 'none'" });
     return res.end(img.buf);
   });
+  // Transcripciones de tickets: se abren como página (no como archivo), en un entorno aislado sin scripts
+  app.get('/transcripcion/:guildId/:token', rateLimit({ windowMs: 60_000, limit: 60 }), async (req, res) => {
+    const html = await require('../bot/utils/transcriptStore').loadTranscript(req.params.guildId, req.params.token).catch(() => null);
+    res.set({ 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' });
+    if (!html) return res.status(404).type('text/plain; charset=utf-8').send('Esta transcripción no existe o el enlace no es correcto.');
+    res.set({
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; font-src https: data:",
+      'X-Content-Type-Options': 'nosniff',
+    });
+    return res.send(html);
+  });
   // Foto de perfil del bot en la web (assets/bot-avatar.png). Va aparte de logo.png, que es la marca de agua del DNI.
   app.get('/bot-avatar.png', (req, res) => {
     if (!BOT_AVATAR_FILE) return res.status(404).end();

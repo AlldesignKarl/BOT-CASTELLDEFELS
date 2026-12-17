@@ -7,7 +7,8 @@ const db = require('../../database');
 const { getConfig, nextCounter, slugify } = require('../../config');
 const { PRIORITIES } = require('../../config/schema');
 const { makeEmbed, fill, userVars, reply, truncate, toColor } = require('../utils/embeds');
-const { getTextChannel, dm, sendLog, button, row, buildModal, getModalValue, safeEmoji } = require('../utils/helpers');
+const { getTextChannel, dm, sendLog, button, linkButton, row, buildModal, getModalValue, safeEmoji } = require('../utils/helpers');
+const { saveTranscript } = require('../utils/transcriptStore');
 const { hasAnyRole, isOwner, hasAdminPerm } = require('../utils/permissions');
 const { createTranscript } = require('../utils/transcript');
 const { formatDuration, ts } = require('../utils/time');
@@ -434,7 +435,7 @@ async function closeTicket(channel, ticket, closer, reason) {
       transcript = await createTranscript(channel, {
         timezone: cfg.general.timezone,
         meta: {
-          Ticket: `#${ticket.number}`,
+          Ticket: `#${String(ticket.number).padStart(4, '0')}`,
           Categoría: cat?.name || ticket.category,
           Usuario: (await channel.guild.client.users.fetch(ticket.user_id).catch(() => null))?.tag || ticket.user_id,
           Prioridad: p.label,
@@ -447,16 +448,19 @@ async function closeTicket(channel, ticket, closer, reason) {
       });
     }
     const fileName = `ticket-${String(ticket.number).padStart(4, '0')}.html`;
-    await sendLog(channel.guild, cfg.tickets.logChannel, {
-      embeds: [summary],
-      files: transcript ? [new AttachmentBuilder(transcript.buffer, { name: fileName })] : [],
-    });
+    // Discord enseña los .html adjuntos como código: se guarda en la web y se abre con un botón
+    const saved = transcript ? await saveTranscript(channel.guild.id, transcript.buffer).catch((e) => { console.error('[tickets] guardar transcripción', e?.message); return null; }) : null;
+    const extras = () => {
+      if (saved) return { components: [row(linkButton(saved.url, 'Ver transcripción', '📄'))] };
+      return transcript ? { files: [new AttachmentBuilder(transcript.buffer, { name: fileName })] } : {};
+    };
+    await sendLog(channel.guild, cfg.tickets.logChannel, { embeds: [summary], ...extras() });
     if (cfg.tickets.dmTranscript) {
       const user = await channel.guild.client.users.fetch(ticket.user_id).catch(() => null);
       if (user) {
         await dm(user, {
           embeds: [summary.setDescription(`Tu ticket en **${channel.guild.name}** se ha cerrado. ¡Gracias por contactar con nosotros! 💙\nSi te atendieron bien puedes valorar al staff con \`/valorar-staff\`.`)],
-          files: transcript ? [new AttachmentBuilder(transcript.buffer, { name: fileName })] : [],
+          ...extras(),
         });
       }
     }
