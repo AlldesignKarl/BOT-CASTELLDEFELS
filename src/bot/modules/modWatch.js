@@ -284,7 +284,7 @@ async function tickGuild(client, gid, { getGuild, now = Date.now() } = {}) {
   const cfg = await loadConfig(gid, CFG_TTL);
   const logsOn = logs.isOn(cfg);
   const amOn = !!cfg.automod?.enabled;
-  const guardOn = guard.wantsAudit(cfg);
+  const guardOn = guard.wantsAudit(cfg) && await guard.premiumOk(gid);
   if (!logsOn && !amOn && !guardOn) return { skipped: 'desactivado' };
   const st = stateOf(gid);
   const out = {};

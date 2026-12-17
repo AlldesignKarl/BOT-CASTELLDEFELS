@@ -50,6 +50,11 @@ function on(cfg) {
   return !!cfg?.security?.enabled;
 }
 
+/** La seguridad es de ⭐ ASTRIX Premium: sin Premium no actúa (aunque esté activada en el panel). */
+async function premiumOk(gid) {
+  return require('./premium').isPremium(gid).catch(() => false);
+}
+
 /** ¿Es de confianza? El dueño, el propio bot y la lista de confianza. */
 function trusted(cfg, uid, { ownerId, botId }) {
   if (!uid) return true;
@@ -127,6 +132,7 @@ async function neutralize(client, guild, cfg, uid, why) {
  */
 async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.now() } = {}) {
   if (!wantsAudit(cfg) || !entries?.length) return [];
+  if (!(await premiumOk(gid))) return [];
   const s = cfg.security;
   const botId = client.user?.id;
   const fresh = entries.filter((e) => e.user_id && e.user_id !== botId && now - snowflakeTime(e.id) < FRESH_MS);
@@ -257,6 +263,7 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
 async function onJoins(client, gid, cfg, members, { now = Date.now() } = {}) {
   const removed = new Set();
   if (!wantsJoins(cfg) || !members?.length) return removed;
+  if (!(await premiumOk(gid))) return removed;
   const s = cfg.security;
   const humans = members.filter((m) => m?.user?.id && !m.user.bot);
   if (!humans.length) return removed;
@@ -397,6 +404,6 @@ function panelAllowed(cfg, uid, ownerId) {
 }
 
 module.exports = {
-  on, trusted, wantsAudit, wantsJoins, alertChannel, onAuditEntries, onJoins, lockdownStatus,
+  on, premiumOk, trusted, wantsAudit, wantsJoins, alertChannel, onAuditEntries, onJoins, lockdownStatus,
   commandAllowed, canEditSecurity, panelAllowed, _cmdHits: cmdHits,
 };

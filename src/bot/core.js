@@ -204,7 +204,8 @@ async function handleInteraction(interaction) {
       return;
     }
     // Seguridad: límite de comandos por persona
-    if (!require('./modules/guard').commandAllowed(interaction, cfg)) {
+    if (cfg.security?.enabled && cfg.security.cmdLimit && !require('./modules/guard').commandAllowed(interaction, cfg)
+      && await require('./modules/guard').premiumOk(interaction.guildId)) {
       await reply.error(interaction, '⏳ Vas demasiado rápido. Espera unos segundos antes de usar otro comando.');
       return;
     }

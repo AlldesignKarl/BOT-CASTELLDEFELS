@@ -369,6 +369,7 @@ const modules = [
     name: 'Seguridad',
     icon: '🔐',
     group: 'Moderación',
+    premium: true,
     description: 'Protege el servidor de gente que quiera destrozarlo: borrar canales o roles en masa, banear a todos, meter bots, darse administrador, raids de cuentas o abusar de los comandos. Solo el dueño y las personas de confianza pueden cambiar esta sección.',
     fields: [
       { key: 'enabled', type: 'boolean', label: 'Activada', default: true },
