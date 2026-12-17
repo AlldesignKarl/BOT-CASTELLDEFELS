@@ -229,6 +229,8 @@ function createApp() {
       const work = (async () => {
         // Foto de perfil del bot (assets/discord-avatar.png): solo la primera vez, luego no hace nada
         const avatarP = botAvatar.syncBotAvatar(client).catch(() => null);
+        // Icono de la aplicación (lista de comandos) y descripción del bot: también solo la primera vez
+        const profileP = botAvatar.syncAppProfile(client).catch(() => null);
         const [members, moderation] = await Promise.all([
           memberWatch.watchAll(client, {
             listBotGuilds: discord.listBotGuilds,
@@ -239,7 +241,7 @@ function createApp() {
           modWatch.tickAll(client, { listBotGuilds: discord.listBotGuilds, getGuild: (id) => discord.hydrateGuild(id) })
             .catch((e) => { console.error('[vigía moderación]', e?.message || e); return {}; }),
         ]);
-        return { ran: members.tasks, members, moderation, avatar: await avatarP };
+        return { ran: members.tasks, members, moderation, avatar: await avatarP, profile: await profileP };
       })();
       // Responde como mucho en 20 s (los avisos externos cortan a los 30 s) y sigue trabajando en segundo plano
       const result = await Promise.race([work, new Promise((r) => { setTimeout(() => r(null), 20_000); })]);
@@ -249,7 +251,7 @@ function createApp() {
       }
       const summary = {};
       for (const [id, r] of Object.entries(result.members?.guilds || {})) summary[id] = r;
-      return res.json({ ok: true, tasks: result.ran, members: summary, moderation: result.moderation, avatar: result.avatar || undefined });
+      return res.json({ ok: true, tasks: result.ran, members: summary, moderation: result.moderation, avatar: result.avatar || undefined, profile: result.profile || undefined });
     } catch (err) {
       console.error('[cron]', err);
       return res.status(500).json({ error: 'Error ejecutando las tareas' });
@@ -848,6 +850,30 @@ function createApp() {
     let buf = verifyPreviewCache.get(key);
     if (!buf) {
       buf = await require('../bot/modules/verification').verifyImage(req.guild, cfg, over).catch(() => null);
+      if (!buf) return res.status(503).json({ error: 'No se pudo generar la imagen' });
+      if (verifyPreviewCache.size > 40) verifyPreviewCache.clear();
+      verifyPreviewCache.set(key, buf);
+    }
+    res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=300' });
+    return res.send(buf);
+  });
+
+  api.get('/guilds/:guildId/vote-image.png', guildAccess, async (req, res) => {
+    const q = req.query;
+    const num = (x, min, max) => { const n = Math.round(Number(x)); return Number.isFinite(n) && n >= min && n <= max ? n : undefined; };
+    const cfg = getConfig(req.guild.id);
+    const over = {
+      color: /^#[0-9a-f]{6}$/i.test(String(q.color || '')) ? String(q.color) : undefined,
+      logoUrl: typeof q.logo === 'string' ? (/^https:\/\/\S{4,500}$/.test(q.logo) ? q.logo : '') : undefined,
+      title: typeof q.title === 'string' ? q.title.slice(0, 256) : undefined,
+      duration: num(q.duration, 1, 1440),
+      autoOpen: q.auto === '0' ? false : q.auto === '1' ? true : undefined,
+    };
+    const v = { required: num(q.required, 1, 1000) ?? cfg.server.voteRequired };
+    const key = JSON.stringify(['vote', req.guild.id, cfg.general?.serverName || req.guild.name, over, v.required, cfg.server.voteColor, cfg.server.voteTitle, cfg.server.voteLogoUrl, cfg.server.voteDurationMinutes, cfg.server.voteAutoOpen]);
+    let buf = verifyPreviewCache.get(key);
+    if (!buf) {
+      buf = await require('../bot/modules/community').voteImage(req.guild, cfg, v, over).catch(() => null);
       if (!buf) return res.status(503).json({ error: 'No se pudo generar la imagen' });
       if (verifyPreviewCache.size > 40) verifyPreviewCache.clear();
       verifyPreviewCache.set(key, buf);

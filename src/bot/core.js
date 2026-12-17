@@ -77,15 +77,84 @@ const commandsJson = () => commands.map((c) => c.data.toJSON());
 const commandsHash = () => crypto.createHash('sha1').update(JSON.stringify(commandsJson())).digest('hex');
 
 // ───────────────────────── Registro de comandos ─────────────────────────
-/** Registra los comandos en un servidor (solo si han cambiado). Funciona por REST en cualquier modo. */
+/**
+ * Los comandos solo se pueden registrar en la aplicación a la que pertenece el token, así que se usa
+ * siempre esa (la que dice Discord), no CLIENT_ID: si CLIENT_ID fuera de otra aplicación, Discord
+ * rechazaría el registro y se quedarían los comandos antiguos.
+ */
+let appIdMemo = null;
+async function resolveAppId(client) {
+  if (appIdMemo) return appIdMemo;
+  const app = await client.rest.get(Routes.currentApplication()).catch(() => null);
+  if (app?.id) appIdMemo = app.id;
+  return appIdMemo || client.application?.id || client.user?.id || process.env.CLIENT_ID;
+}
+
+/** Huella de lo que importa de cada comando, para comparar lo nuestro con lo que tiene Discord. */
+function commandsShape(list) {
+  const norm = (o, top) => ({
+    n: o.name,
+    d: o.description || '',
+    t: o.type || 1,
+    r: top ? null : !!o.required,
+    a: !!o.autocomplete,
+    ch: (o.channel_types || []).slice().sort(),
+    c: (o.choices || []).map((c) => [c.name, String(c.value)]),
+    mn: o.min_value ?? null,
+    mx: o.max_value ?? null,
+    ml: o.min_length ?? null,
+    xl: o.max_length ?? null,
+    p: top ? (o.default_member_permissions ?? null) : null,
+    o: (o.options || []).map((x) => norm(x, false)),
+  });
+  return JSON.stringify((list || []).map((c) => norm(c, true)).sort((a, b) => a.n.localeCompare(b.n)));
+}
+
+/** Lo que tiene Discord ahora mismo en este servidor, comparado con los comandos del bot. */
+async function commandsStatus(client, guildId) {
+  const appId = await resolveAppId(client);
+  const remote = await client.rest.get(Routes.applicationGuildCommands(appId, guildId));
+  const local = commandsJson();
+  const byName = new Map(remote.map((c) => [c.name, c]));
+  const changed = [];
+  for (const c of local) {
+    const r = byName.get(c.name);
+    if (!r || commandsShape([r]) !== commandsShape([c])) changed.push(c.name);
+  }
+  const extra = remote.filter((r) => !local.some((c) => c.name === r.name)).map((r) => r.name);
+  return { appId, upToDate: !changed.length && !extra.length, remote: remote.length, local: local.length, changed, extra };
+}
+
+const verified = new Map(); // servidor → huella ya comprobada en esta instancia
+const registering = new Map();
+
+/**
+ * Registra los comandos en un servidor si hace falta. La primera vez en cada instancia se comprueba en
+ * Discord lo que hay de verdad (no basta con lo guardado en la base de datos); después, nada.
+ * Devuelve true si se han subido de nuevo.
+ */
 async function registerCommands(client, guildId, { force = false } = {}) {
   const hash = commandsHash();
-  if (!force && !process.env.FORCE_REGISTER && (await getState(guildId, 'commandsHash')) === hash) return false;
-  const appId = process.env.CLIENT_ID || client.application?.id || client.user?.id;
-  await client.rest.put(Routes.applicationGuildCommands(appId, guildId), { body: commandsJson() });
-  await setState(guildId, 'commandsHash', hash);
-  console.log(`[comandos] ${commands.length} comandos registrados en ${guildId}`);
-  return true;
+  if (!force && !process.env.FORCE_REGISTER && verified.get(guildId) === hash) return false;
+  if (registering.has(guildId)) return registering.get(guildId);
+  const job = (async () => {
+    const appId = await resolveAppId(client);
+    if (!force && !process.env.FORCE_REGISTER) {
+      const remote = await client.rest.get(Routes.applicationGuildCommands(appId, guildId)).catch(() => null);
+      if (remote && commandsShape(remote) === commandsShape(commandsJson())) {
+        verified.set(guildId, hash);
+        if ((await getState(guildId, 'commandsHash').catch(() => null)) !== hash) await setState(guildId, 'commandsHash', hash).catch(() => {});
+        return false;
+      }
+    }
+    await client.rest.put(Routes.applicationGuildCommands(appId, guildId), { body: commandsJson() });
+    verified.set(guildId, hash);
+    await setState(guildId, 'commandsHash', hash).catch(() => {});
+    console.log(`[comandos] ${commands.length} comandos registrados en ${guildId} (aplicación ${appId})`);
+    return true;
+  })().finally(() => registering.delete(guildId));
+  registering.set(guildId, job);
+  return job;
 }
 
 // ───────────────────────── Enrutador de interacciones ─────────────────────────
@@ -184,5 +253,5 @@ async function maybeRunScheduledTasks(client, everyMs = 60_000) {
 
 module.exports = {
   commands, commandMap, componentHandlers, commandsJson, commandsHash,
-  registerCommands, handleInteraction, dispatch, runScheduledTasks, maybeRunScheduledTasks,
+  registerCommands, commandsStatus, commandsShape, handleInteraction, dispatch, runScheduledTasks, maybeRunScheduledTasks,
 };

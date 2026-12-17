@@ -1528,6 +1528,13 @@
     if (mod.key === 'verification' && c.captcha === 'questions' && desc === mod.fields.find((f) => f.key === 'description')?.default) {
       desc = `Para acceder a **{server}** tienes que pasar una pequeña entrevista.\n\n**1.** Pulsa el botón **${c.buttonLabel || 'Verificarme'}**.\n**2.** Te llegarán unas preguntas por mensaje privado.\n**3.** El staff revisará tus respuestas y te avisaremos por privado.\n\n🔒 Solo el staff verá tus respuestas.`;
     }
+    // Votación: como recién publicada, con los votos que pide ahora y el bloque de progreso que añade el bot
+    if (p.autoImage === 'vote' && desc) {
+      const need = Math.max(1, Number(c.voteRequired) || 10);
+      const mins = Math.max(1, Number(c.voteDurationMinutes) || 60);
+      const ends = mins % 60 === 0 ? `en ${mins / 60} ${mins === 60 ? 'hora' : 'horas'}` : `en ${mins} minutos`;
+      desc = `${String(desc).replace(/\{required\}/g, need).replace(/\{votes\}/g, '0')}\n\n**Progreso de la votación**\n⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛  **0/${need}** · 0 %\n⏳ Faltan **${need}** votos  ·  ⏰ Termina ${ends}`;
+    }
     if (desc) embed.append(h('div.d', { html: md(String(desc).slice(0, 4096)) }));
     if (p.days) {
       const days = [['lunes', 'Lunes'], ['martes', 'Martes'], ['miercoles', 'Miércoles'], ['jueves', 'Jueves'], ['viernes', 'Viernes'], ['sabado', 'Sábado'], ['domingo', 'Domingo']];
@@ -1546,6 +1553,13 @@
       im.addEventListener('error', () => im.remove());
       embed.append(im);
     }
+    // Votación de apertura sin imagen propia: la imagen decorada que pone el bot
+    if (p.autoImage === 'vote' && !img && c.voteAutoImage !== false) {
+      const qs = new URLSearchParams({ color: c.voteColor || '', logo: c.voteLogoUrl || '', title: c.voteTitle || '', required: c.voteRequired || '', duration: c.voteDurationMinutes || '', auto: c.voteAutoOpen === false ? '0' : '1' });
+      const im = h('img.img', { src: `/api/guilds/${G.guild.id}/vote-image.png?${qs}`, alt: 'Imagen de la votación' });
+      im.addEventListener('error', () => im.remove());
+      embed.append(im);
+    }
     if (img && /^https:\/\//.test(img) && (!mode || mode === 'embed')) {
       const im = h('img.img', { src: img, alt: '' });
       im.addEventListener('error', () => im.remove());
@@ -1556,7 +1570,7 @@
     const extras = [];
     const btns = [];
     if (p.button) {
-      const label = p.button in c ? c[p.button] : p.button;
+      const label = (p.button in c ? c[p.button] : p.button).replace('{required}', c.voteRequired ?? '');
       if (label) btns.push(h('span.dc-button', label));
     }
     for (const [toggle, labelKey, emoji] of p.toggleButtons || []) if (c[toggle]) btns.push(h('span.dc-button.grey', `${emoji} ${c[labelKey] || ''}`));

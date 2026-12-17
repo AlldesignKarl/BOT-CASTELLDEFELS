@@ -285,4 +285,4 @@ async function verifyCard(opts = {}) {
   return canvas.toBuffer('image/png');
 }
 
-module.exports = { verifyCard, STEPS };
+module.exports = { verifyCard, STEPS, loadLogo, sparkles, corners };

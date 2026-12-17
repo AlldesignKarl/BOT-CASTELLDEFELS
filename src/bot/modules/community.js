@@ -1,6 +1,6 @@
 /** Sorteos, encuestas, anuncios, eventos y estado del servidor. */
 const crypto = require('crypto');
-const { ButtonStyle, MessageFlags } = require('discord.js');
+const { ButtonStyle, MessageFlags, AttachmentBuilder } = require('discord.js');
 const db = require('../../database');
 const { getConfig } = require('../../config');
 const { makeEmbed, fill, userVars, reply, truncate } = require('../utils/embeds');
@@ -9,6 +9,8 @@ const { getTextChannel, button, linkButton, row, debounce, disableComponents, bu
 const { canUse } = require('../utils/permissions');
 const { ts } = require('../utils/time');
 const { withBanner, keepBanner } = require('../utils/premium');
+const { voteCard } = require('../utils/voteCard');
+const { storeImage } = require('../utils/storedImages');
 
 async function fetchMessage(guild, channelId, messageId) {
   const ch = await getTextChannel(guild, channelId);
@@ -351,12 +353,14 @@ async function votePayload(cfg, guild, v) {
   const vars = { ...userVars(null, guild, cfg), required: v.required, votes, connect: c.connectInfo };
   const pct = Math.min(1, votes / v.required);
   const filled = Math.round(pct * 10);
-  const bar = '🟩'.repeat(filled) + '⬛'.repeat(10 - filled);
-  let status = `⏰ Termina ${ts(v.ends_at, 'R')}`;
+  const done = v.ended ? v.result === 'success' : votes >= v.required;
+  const bar = (done ? '🟩' : '🟦').repeat(filled) + '⬛'.repeat(10 - filled);
+  const left = Math.max(0, v.required - votes);
+  let status = `⏳ ${left === 1 ? 'Falta **1** voto' : `Faltan **${left}** votos`}  ·  ⏰ Termina ${ts(v.ends_at, 'R')}`;
   if (v.ended) status = v.result === 'success' ? '✅ **¡Votación superada! El servidor se abre.**' : v.result === 'cancelled' ? '🚫 **Votación cancelada.**' : '❌ **No se alcanzaron los votos necesarios.**';
   const embed = makeEmbed(cfg, {
     title: fill(c.voteTitle, vars),
-    description: `${fill(c.voteDescription, vars)}\n\n${bar}  **${votes}/${v.required}**\n\n${status}`,
+    description: `${fill(c.voteDescription, vars)}\n\n**Progreso de la votación**\n${bar}  **${votes}/${v.required}** · ${Math.round(pct * 100)} %\n${status}`,
     color: v.ended ? (v.result === 'success' ? '#22C55E' : '#64748B') : c.voteColor,
     image: c.voteImage,
     thumbnail: guild.iconURL({ size: 256 }),
@@ -371,11 +375,46 @@ async function votePayload(cfg, guild, v) {
   };
 }
 
+/** Imagen decorada de la votación (con el logo), tal cual la ve la gente abajo del mensaje. */
+function voteImage(guild, cfg, v = {}, over = {}) {
+  const c = cfg.server;
+  return voteCard({
+    serverName: cfg.general?.serverName || guild.name,
+    logoUrl: over.logoUrl ?? c.voteLogoUrl,
+    accent: over.color ?? c.voteColor,
+    title: over.title ?? c.voteTitle,
+    required: v.required ?? c.voteRequired,
+    durationMinutes: v.created_at && v.ends_at ? Math.round((v.ends_at - v.created_at) / 60_000) : (over.duration ?? c.voteDurationMinutes),
+    autoOpen: over.autoOpen ?? c.voteAutoOpen,
+    result: v.ended ? v.result : null,
+  });
+}
+
+const useVoteImage = (cfg) => !cfg.server.voteImage && cfg.server.voteAutoImage !== false;
+
+/** Pone la imagen decorada abajo del mensaje: enlace fijo si se puede guardar; si no, como adjunto. */
+async function attachVoteImage(guild, cfg, v, payload) {
+  const buf = await voteImage(guild, cfg, v).catch((e) => { console.error('[votación] imagen', e.message); return null; });
+  if (!buf) return null;
+  const stored = await storeImage(guild.id, buf).catch(() => null);
+  if (stored?.url) {
+    payload.embeds[0].setImage(stored.url);
+    return payload;
+  }
+  payload.embeds[0].setImage('attachment://votacion.png');
+  return { ...payload, files: [new AttachmentBuilder(buf, { name: 'votacion.png' })], attachments: [] };
+}
+
 async function refreshVote(guild, id) {
   const v = await getVote(id);
   if (!v) return;
   const msg = await fetchMessage(guild, v.channel_id, v.message_id);
-  if (msg) await msg.edit(keepBanner(msg, await votePayload(getConfig(guild.id), guild, v))).catch(() => {});
+  if (!msg) return;
+  const cfg = getConfig(guild.id);
+  const payload = await votePayload(cfg, guild, v);
+  // Al terminar, la imagen se vuelve a dibujar una vez con el sello del resultado
+  const final = v.ended && useVoteImage(cfg) ? await attachVoteImage(guild, cfg, v, payload) : null;
+  await msg.edit(final || keepBanner(msg, payload)).catch(() => {});
 }
 
 async function startVote(guild, creator, { required, durationMinutes, channelId } = {}) {
@@ -389,7 +428,9 @@ async function startVote(guild, creator, { required, durationMinutes, channelId 
   const info = (await db.run('INSERT INTO server_votes (guild_id, channel_id, required, ends_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id', guild.id, channel.id, required || c.voteRequired, now + (durationMinutes || c.voteDurationMinutes) * 60_000, creator.id, now));
   const v = await getVote(info.lastId);
   const mention = serverMention(cfg);
-  const msg = await channel.send(await withBanner(guild, { ...mention, ...await votePayload(cfg, guild, v) }, { kind: 'vote', subtitle: '¡Vota para abrir el servidor!' }));
+  const payload = { ...mention, ...await votePayload(cfg, guild, v) };
+  const withImage = useVoteImage(cfg) ? await attachVoteImage(guild, cfg, v, payload) : null;
+  const msg = await channel.send(withImage || await withBanner(guild, payload, { kind: 'vote', subtitle: '¡Vota para abrir el servidor!' }));
   (await db.run('UPDATE server_votes SET message_id = ? WHERE id = ?', msg.id, v.id));
   return channel;
 }
@@ -453,7 +494,7 @@ module.exports = {
   createPoll, endPoll, getPoll,
   prepareAnnouncement, announcementModal,
   createEvent,
-  announceStatus, startVote, finishVote, getVote, STATUS_KEYS,
+  announceStatus, startVote, finishVote, getVote, voteImage, STATUS_KEYS,
   processDue, canManage, disableComponents, MessageFlags,
   components: { gw: handleGiveaway, poll: handlePoll, ann: handleAnnouncement, evt: handleEvent, svote: handleVote },
 };

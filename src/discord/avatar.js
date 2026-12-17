@@ -86,4 +86,65 @@ async function syncBotAvatar(client) {
   return state.running;
 }
 
-module.exports = { syncBotAvatar, _state: state, _reset() { Object.assign(state, { done: null, running: null, waitUntil: 0, last: null }); cached = null; } };
+// ───────── Perfil de la aplicación: icono (el que sale en la lista de comandos) y descripción ─────────
+/** Texto de «Acerca de mí» del bot. Se puede cambiar con la variable BOT_DESCRIPTION. */
+const DESCRIPTION = (process.env.BOT_DESCRIPTION || '🌴 Bot oficial de Castelldefels RP\n✨ Creada por Lafu').replace(/\\n/g, '\n').slice(0, 400);
+const APP_KEY = 'bot:appProfile';
+const APP_WAIT_KEY = 'bot:appProfile:wait';
+const appState = { done: null, running: null, waitUntil: 0, last: null };
+
+function appWanted() {
+  const img = image();
+  return { img, hash: crypto.createHash('sha256').update(`${img ? img.hash : '-'}|${DESCRIPTION}`).digest('hex').slice(0, 16) };
+}
+
+/**
+ * Pone el logo como icono de la aplicación y la descripción («Creada por Lafu»). Una sola vez por cada
+ * combinación de imagen + texto. No lanza errores. Con force se intenta aunque ya conste como hecho.
+ */
+async function syncAppProfile(client, { force = false } = {}) {
+  const { img, hash } = appWanted();
+  if (!force && appState.done === hash) return { ok: true, already: true };
+  if (!force && Date.now() < appState.waitUntil) return { ok: false, waiting: true, last: appState.last };
+  if (appState.running) return appState.running;
+  appState.running = (async () => {
+    try {
+      if (!force) {
+        const saved = await db.kvGet(APP_KEY);
+        if (saved?.hash === hash) { appState.done = hash; return { ok: true, already: true }; }
+        const wait = await db.kvGet(APP_WAIT_KEY);
+        if (wait?.until > Date.now()) { appState.waitUntil = wait.until; appState.last = wait.error; return { ok: false, waiting: true, last: wait.error }; }
+      }
+      if (!(await db.lock('bot:appProfile:try', 120_000))) { appState.waitUntil = Date.now() + 120_000; return { ok: false, busy: true }; }
+      try {
+        const body = { description: DESCRIPTION };
+        if (img) body.icon = `data:image/png;base64,${img.buf.toString('base64')}`;
+        const raw = await client.rest.patch(Routes.currentApplication(), { body, signal: AbortSignal.timeout(15_000) });
+        await db.kvSet(APP_KEY, { hash, icon: raw?.icon || null, at: Date.now() });
+        await db.kvDel(APP_WAIT_KEY).catch(() => {});
+        appState.done = hash;
+        appState.last = null;
+        appState.waitUntil = 0;
+        console.log('[perfil del bot] icono y descripción puestos en Discord');
+        return { ok: true, changed: true, icon: raw?.icon || null, description: raw?.description ?? DESCRIPTION };
+      } catch (err) {
+        const error = errorText(err).replace('cambiar la foto', 'cambiar el perfil');
+        const slow = /tan seguido|a tiempo/.test(error);
+        const until = Date.now() + (slow ? 60 : 30) * 60_000;
+        appState.waitUntil = until;
+        appState.last = error;
+        await db.kvSet(APP_WAIT_KEY, { until, error }, until - Date.now()).catch(() => {});
+        console.error('[perfil del bot]', error);
+        return { ok: false, error };
+      } finally {
+        await db.kvDel('bot:appProfile:try').catch(() => {});
+      }
+    } catch (err) {
+      appState.waitUntil = Date.now() + 5 * 60_000;
+      return { ok: false, error: String(err?.message || err).slice(0, 200) };
+    }
+  })().finally(() => { appState.running = null; });
+  return appState.running;
+}
+
+module.exports = { syncBotAvatar, syncAppProfile, DESCRIPTION, _appState: appState, _state: state, _reset() { Object.assign(state, { done: null, running: null, waitUntil: 0, last: null }); Object.assign(appState, { done: null, running: null, waitUntil: 0, last: null }); cached = null; } };

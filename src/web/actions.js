@@ -23,6 +23,23 @@ async function actor(guild, userId) {
 }
 
 const ACTIONS = {
+  'sync-commands': async ({ guild }) => {
+    const core = require('../bot/core');
+    let uploaded;
+    try {
+      uploaded = await core.registerCommands(guild.client, guild.id, { force: true });
+    } catch (err) {
+      const why = err?.status === 403 || err?.code === 50001 ? 'el bot no tiene permiso para crear comandos aquí (vuelve a invitarlo con el permiso «applications.commands»)'
+        : err?.status === 401 ? 'Discord no acepta el token del bot' : String(err?.rawError?.message || err?.message || err).slice(0, 200);
+      throw new Error(`Discord no ha aceptado los comandos: ${why}`);
+    }
+    const st = await core.commandsStatus(guild.client, guild.id);
+    if (!st.upToDate) throw new Error(`Discord ha respondido, pero algunos comandos no coinciden todavía: ${[...st.changed, ...st.extra].map((n) => `/${n}`).join(', ')}. Vuelve a pulsar en un minuto.`);
+    // De paso, el icono de la aplicación (lo que sale junto a los comandos) y la descripción del bot
+    const profile = await require('../discord/avatar').syncAppProfile(guild.client, { force: true }).catch((e) => ({ ok: false, error: e.message }));
+    const prof = profile.ok ? ' Icono y descripción del bot puestos.' : ` (El icono y la descripción no se han podido poner ahora: ${profile.error || 'Discord está ocupado'}; se reintentará solo.)`;
+    return { message: `✅ ${uploaded ? 'Comandos subidos' : 'Comandos comprobados'}: Discord tiene los ${st.remote} comandos al día.${prof} Si aún ves lo antiguo, recarga Discord (Ctrl + R en PC, o cierra y abre la app en el móvil).` };
+  },
   'test-welcome': async ({ guild, userId }) => {
     const { member } = await actor(guild, userId);
     if (!member) throw new Error('Tienes que estar en el servidor para enviar la prueba.');
