@@ -38,7 +38,7 @@ function exemptRoles(cfg) {
 function desiredRules(cfg) {
   const a = cfg.automod;
   const on = !!a.enabled;
-  const server = cfg.general.serverName || 'el servidor';
+  const server = cfg.general.serverName || require('../utils/guildNames').get(cfg._guildId) || 'el servidor';
   const blockMsg = String(a.blockMessage || '').replaceAll('{server}', server).slice(0, 150);
   const block = { type: ACTION.BLOCK, metadata: blockMsg ? { custom_message: blockMsg } : {} };
   const alert = a.alertChannel ? [{ type: ACTION.ALERT, metadata: { channel_id: a.alertChannel } }] : [];

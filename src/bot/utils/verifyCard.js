@@ -1,12 +1,10 @@
 /**
- * Imagen del panel de verificación: el logo de Castelldefels RP en grande, con halo, órbitas y escudo,
+ * Imagen del panel de verificación: el logo del servidor en grande, con halo, órbitas y escudo,
  * el nombre del servidor y los pasos para verificarse. Va abajo del mensaje (como imagen del embed).
  */
-const path = require('path');
 const { lib, fetchImage, roundRect, fitText, cleanText, rgba } = require('./images');
 const { BRAND, premiumBackground, brandLine, gradientText, pill, spacedText } = require('./premium');
 
-const DEFAULT_LOGO = path.join(__dirname, '..', '..', '..', 'assets', 'discord-avatar.png');
 const GREEN = '#22C55E';
 
 const STEPS = {
@@ -16,15 +14,42 @@ const STEPS = {
   questions: ['PULSA «VERIFICARME»', 'RESPONDE POR PRIVADO', 'EL STAFF TE ACEPTA'],
 };
 
-let defaultLogo = null;
-async function loadLogo(url) {
-  const canvasLib = lib();
+/** Logo del servidor; si no hay (o no carga), un emblema con sus iniciales. */
+async function loadLogo(url, serverName = '', accent = BRAND.orange) {
   if (url) {
     const img = await fetchImage(url);
     if (img) return img;
   }
-  if (!defaultLogo) defaultLogo = await canvasLib.loadImage(DEFAULT_LOGO).catch(() => null);
-  return defaultLogo;
+  return initialsLogo(serverName, accent);
+}
+
+function initialsLogo(serverName, accent) {
+  const canvasLib = lib();
+  const S = 512;
+  const cv = canvasLib.createCanvas(S, S);
+  const ctx = cv.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, S, S);
+  g.addColorStop(0, '#16161c');
+  g.addColorStop(1, '#0a0a0d');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, S, S);
+  const glow = ctx.createRadialGradient(S / 2, S / 2, 20, S / 2, S / 2, S / 2);
+  glow.addColorStop(0, rgba(/^#[0-9a-f]{6}$/i.test(accent) ? accent : BRAND.orange, 0.35));
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, S, S);
+  const words = cleanText(serverName || '').replace(/[^\p{L}\p{N} ]/gu, ' ').split(/\s+/).filter(Boolean);
+  const ini = (words.length > 1 ? words.slice(0, 2).map((w) => w[0]).join('') : (words[0] || 'RP').slice(0, 2)).toUpperCase();
+  ctx.font = `${ini.length > 1 ? 210 : 260}px CastBlack`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const tg = ctx.createLinearGradient(S * 0.2, 0, S * 0.8, 0);
+  tg.addColorStop(0, '#FFFFFF');
+  tg.addColorStop(0.55, '#FFE3C7');
+  tg.addColorStop(1, '#BDE9FF');
+  ctx.fillStyle = tg;
+  ctx.fillText(ini, S / 2, S / 2 + 12);
+  return cv;
 }
 
 /** Marca de verificado (escudo verde con ✓). */
@@ -121,7 +146,7 @@ async function verifyCard(opts = {}) {
   const H = 640;
   const canvas = canvasLib.createCanvas(W, H);
   const ctx = canvas.getContext('2d');
-  const logo = await loadLogo(opts.logoUrl);
+  const logo = await loadLogo(opts.logoUrl, opts.serverName, accent);
   premiumBackground(ctx, W, H, accent, BRAND.orange);
 
   const cx = W / 2;
@@ -224,7 +249,7 @@ async function verifyCard(opts = {}) {
   ctx.font = '20px CastSemi';
   ctx.fillStyle = accent;
   spacedText(ctx, 'VERIFICACIÓN', cx, 430, 9, 'center');
-  const name = cleanText(opts.serverName || 'Castelldefels RP').toUpperCase() || 'CASTELLDEFELS RP';
+  const name = cleanText(opts.serverName || 'Servidor de rol').toUpperCase() || 'SERVIDOR DE ROL';
   const size = fitText(ctx, name, 'CastBlack', 66, W - 220, 30);
   const nw = ctx.measureText(name).width;
   ctx.save();
@@ -285,4 +310,4 @@ async function verifyCard(opts = {}) {
   return canvas.toBuffer('image/png');
 }
 
-module.exports = { verifyCard, STEPS, loadLogo, sparkles, corners };
+module.exports = { verifyCard, STEPS, loadLogo, initialsLogo, sparkles, corners };

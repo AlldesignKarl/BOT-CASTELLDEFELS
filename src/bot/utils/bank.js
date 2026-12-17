@@ -150,7 +150,7 @@ function drawBankCard(ctx, { x, y, w, h, angle = -0.05, tier, holder, userId, se
   // Contenido
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  const bank = `BANCO ${cleanText(serverName || 'Castelldefels RP').toUpperCase()}`;
+  const bank = `BANCO ${cleanText(serverName || 'Servidor de rol').toUpperCase()}`;
   ctx.fillStyle = '#FFFFFF';
   ctx.fillText(fitLine(ctx, bank, 'CastBlack', 22, w * 0.62, 12), 34, 52);
   ctx.font = '13px CastBold';
@@ -447,7 +447,7 @@ async function receiptCard(opts) {
   const lx = rx + 26;
   const lw = rw - 52;
   ctx.fillStyle = '#121218';
-  ctx.fillText(fitLine(ctx, `BANCO ${cleanText(opts.serverName || 'Castelldefels RP').toUpperCase()}`, 'CastBlack', 18, lw, 11), lx, ry + 40);
+  ctx.fillText(fitLine(ctx, `BANCO ${cleanText(opts.serverName || 'Servidor de rol').toUpperCase()}`, 'CastBlack', 18, lw, 11), lx, ry + 40);
   ctx.font = '13px CastMono';
   ctx.fillStyle = '#5B5B66';
   const now = new Date();
@@ -505,7 +505,7 @@ async function leaderboardCard(opts) {
   ctx.textAlign = 'left';
   ctx.font = '15px CastBold';
   ctx.fillStyle = GOLD;
-  spacedText(ctx, `${cleanText(opts.serverName || 'Castelldefels RP').toUpperCase()} · ECONOMÍA`, 144, 76, 3);
+  spacedText(ctx, `${cleanText(opts.serverName || 'Servidor de rol').toUpperCase()} · ECONOMÍA`, 144, 76, 3);
   ctx.save();
   ctx.font = '50px CastBlack';
   ctx.shadowColor = rgba(GOLD, 0.45);

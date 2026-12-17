@@ -72,7 +72,7 @@ async function startBot() {
     const invite = `https://discord.com/oauth2/authorize?client_id=${c.application?.id || c.user.id}&scope=bot+applications.commands&permissions=${BOT_PERMISSIONS}`;
     console.log(`🔗 Enlace para meter el bot en vuestro servidor:\n   ${invite}`);
     if (!c.guilds.cache.size) console.log('ℹ️  El bot todavía no está en ningún servidor: abre el enlace de arriba y elige vuestro servidor.');
-    c.user.setPresence({ activities: [{ name: process.env.BOT_STATUS || 'Castelldefels RP', type: ActivityType.Watching }], status: 'online' });
+    c.user.setPresence({ activities: [{ name: process.env.BOT_STATUS || `${require('../brand').name} · servidores de rol`, type: ActivityType.Watching }], status: 'online' });
     for (const guild of c.guilds.cache.values()) {
       await core.registerCommands(c, guild.id).catch((e) => console.error(`[comandos] ${guild.name}:`, e.message));
       await guild.members.fetch().catch((e) => console.warn(`[miembros] ${guild.name}: ${e.message} (¿activaste el intent SERVER MEMBERS?)`));

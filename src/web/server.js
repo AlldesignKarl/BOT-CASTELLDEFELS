@@ -15,11 +15,14 @@ const storedImages = require('../bot/utils/storedImages');
 
 const DISCORD_API = 'https://discord.com/api/v10';
 
-// Foto de perfil del bot que enseña la web (si existe assets/bot-avatar.png). Lleva versión para que el navegador la cachee.
-const BOT_AVATAR_FILE = (() => { const f = path.join(__dirname, '..', '..', 'assets', 'bot-avatar.png'); return fs.existsSync(f) ? f : null; })();
-const BOT_AVATAR = BOT_AVATAR_FILE
-  ? `/bot-avatar.png?v=${crypto.createHash('sha256').update(fs.readFileSync(BOT_AVATAR_FILE)).digest('hex').slice(0, 10)}`
-  : null;
+// Logo de la marca (ASTRIX) para la web: assets/brand-logo.png si existe; si no, el SVG
+const BRAND_LOGO = (() => {
+  for (const [f, type] of [['brand-logo.png', 'image/png'], ['brand-logo.svg', 'image/svg+xml']]) {
+    const p = path.join(__dirname, '..', '..', 'assets', f);
+    if (fs.existsSync(p)) return { file: p, type };
+  }
+  return null;
+})();
 
 // ───────────────────────── Sesiones en la base de datos ─────────────────────────
 class DbStore extends session.Store {
@@ -530,7 +533,7 @@ function createApp() {
       res.json({ user: req.session.user, guilds: list, botGuildCount: inBot.size, bot: {
         id: botUser.id,
         name: botUser.globalName || botUser.username,
-        avatar: BOT_AVATAR || botUser.displayAvatarURL({ size: 128 }),
+        avatar: botUser.displayAvatarURL({ size: 128 }),
         // true si DISCORD_TOKEN es de otra aplicación distinta a CLIENT_ID (error típico al copiar claves)
         mismatch: !!process.env.CLIENT_ID && process.env.CLIENT_ID.trim() !== botUser.id,
       } });
@@ -589,7 +592,7 @@ function createApp() {
       guild: { id: g.id, name: g.name, icon: g.iconURL({ size: 128 }), members: g.memberCount },
       bot: {
         name: client.user.username,
-        avatar: BOT_AVATAR || client.user.displayAvatarURL({ size: 128 }),
+        avatar: client.user.displayAvatarURL({ size: 128 }),
         highestRole: me?.roles.highest.name || '—',
         // Rol propio del bot (el que crea Discord al invitarlo): es el que hay que hacer administrador
         managedRole: me?.roles.cache.find((r) => r.managed && r.tags?.botId === client.user.id)?.name || me?.roles.highest.name || client.user.username,
@@ -637,6 +640,17 @@ function createApp() {
       keepAlive(logs.onPanelChange(req.guild.client, req.guild.id, req.session.user, modName).catch(() => {}));
       // Automoderación: las reglas se ponen en Discord al momento (y si algo falla se dice qué)
       let notice = null;
+      // Perfil del bot en este servidor: se pone en Discord al guardar (y si Discord no lo acepta, se dice por qué)
+      if (req.params.module === 'botProfile') {
+        const applying = require('../bot/modules/botProfile').applyBotProfile(req.guild, { profile: saved });
+        keepAlive(applying.catch(() => {})); // si Discord tarda, se termina igualmente en segundo plano
+        const r = await Promise.race([
+          applying,
+          new Promise((ok) => { setTimeout(() => ok(null), 12_000); }),
+        ]).catch((e) => ({ ok: false, message: e.message }));
+        notice = !r ? { type: 'warn', text: 'Discord está tardando: el perfil se terminará de aplicar en unos segundos.' }
+          : { type: r.ok ? 'ok' : 'warn', text: r.ok ? r.message : `Guardado, pero ${r.message.charAt(0).toLowerCase()}${r.message.slice(1)}` };
+      }
       if (req.params.module === 'automod' || (req.params.module === 'general' && getConfig(req.guild.id).automod?.enabled)) {
         const sync = await Promise.race([
           automod.syncRules(req.guild.client, req.guild.id),
@@ -935,10 +949,10 @@ function createApp() {
     });
     return res.send(html);
   });
-  // Foto de perfil del bot en la web (assets/bot-avatar.png). Va aparte de logo.png, que es la marca de agua del DNI.
-  app.get('/bot-avatar.png', (req, res) => {
-    if (!BOT_AVATAR_FILE) return res.status(404).end();
-    return res.sendFile(BOT_AVATAR_FILE, { maxAge: req.query.v ? '365d' : '1h', immutable: !!req.query.v });
+  app.get('/brand-logo', (req, res) => {
+    if (!BRAND_LOGO) return res.status(404).end();
+    res.set({ 'Content-Type': BRAND_LOGO.type, 'Cache-Control': 'public, max-age=3600', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" });
+    return res.sendFile(BRAND_LOGO.file);
   });
   app.get('/logo.png', (req, res) => {
     const logo = path.join(__dirname, '..', '..', 'assets', 'logo.png');

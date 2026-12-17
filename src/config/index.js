@@ -172,6 +172,39 @@ function build(stored) {
 }
 
 /**
+ * Antes el bot era solo de Castelldefels RP y sus textos venían por defecto. Ahora los valores por
+ * defecto son genéricos (el nombre y el icono de cada servidor), así que a los servidores que ya
+ * existían se les guardan, una sola vez, los de antes: para ellos no cambia nada.
+ */
+const BRAND_CUTOFF = 1797534894248;
+const brandChecked = new Set();
+async function keepOldBrand(guildId, stored) {
+  brandChecked.add(guildId);
+  try {
+    const row = await db.get('SELECT updated_at FROM guild_config WHERE guild_id = ?', guildId);
+    if (!row || Number(row.updated_at) >= BRAND_CUTOFF) return; // servidor nuevo: valores genéricos
+    const general = { ...(stored.general || {}) };
+    if (!('serverName' in general)) general.serverName = 'Castelldefels RP';
+    if (!('footerText' in general)) general.footerText = 'Castelldefels RP';
+    if (!('logoUrl' in general)) {
+      const file = require('path').join(__dirname, '..', '..', 'assets', 'castelldefels-logo.png');
+      if (require('fs').existsSync(file)) {
+        const out = await require('../bot/utils/storedImages').storeImage(guildId, require('fs').readFileSync(file)).catch(() => null);
+        if (out?.url) general.logoUrl = out.url;
+      }
+    }
+    stored.general = general;
+    stored.documents = { ...(stored.documents || {}) };
+    if (!('issuerName' in stored.documents)) stored.documents.issuerName = 'Ayuntamiento de Castelldefels RP';
+    stored._fix = { ...(stored._fix || {}), brand: 1 };
+    await db.run('UPDATE guild_config SET data = ?, updated_at = ? WHERE guild_id = ?', JSON.stringify(stored), Date.now(), guildId);
+  } catch (err) {
+    brandChecked.delete(guildId);
+    console.error('[config] marca anterior', err?.message || err);
+  }
+}
+
+/**
  * Carga (o refresca) la configuración de un servidor desde la base de datos.
  * Se llama al empezar cada interacción, evento o petición del panel; después
  * `getConfig` la lee de memoria sin esperar.
@@ -186,7 +219,9 @@ async function loadConfig(guildId, maxAgeMs = 0) {
     stored._fix = { ...(stored._fix || {}), docsOn: 1 };
     await db.run('UPDATE guild_config SET data = ?, updated_at = ? WHERE guild_id = ?', JSON.stringify(stored), Date.now(), guildId).catch(() => {});
   }
+  if (!stored._fix?.brand && Object.keys(stored).length && !brandChecked.has(guildId)) await keepOldBrand(guildId, stored);
   const cfg = build(stored);
+  Object.defineProperty(cfg, '_guildId', { value: String(guildId), enumerable: false });
   cache.set(guildId, { cfg, at: Date.now() });
   if (cache.size > 500) cache.delete(cache.keys().next().value);
   return cfg;

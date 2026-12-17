@@ -23,6 +23,19 @@ async function actor(guild, userId) {
 }
 
 const ACTIONS = {
+  'apply-bot-profile': async ({ guild }) => {
+    const r = await require('../bot/modules/botProfile').applyBotProfile(guild, { force: true });
+    if (!r.ok) throw new Error(r.message);
+    return { message: r.message };
+  },
+  'reset-bot-profile': async ({ guild }) => {
+    const { setModule } = require('../config');
+    const empty = { nick: '', avatarImage: '', bannerImage: '', bio: '' };
+    await setModule(guild.id, 'botProfile', empty);
+    const r = await require('../bot/modules/botProfile').applyBotProfile(guild, { force: true, profile: empty });
+    if (!r.ok) throw new Error(r.message);
+    return { message: 'Listo: en este servidor el bot vuelve a tener su nombre, foto y descripción normales.', config: empty };
+  },
   'sync-commands': async ({ guild }) => {
     const core = require('../bot/core');
     let uploaded;

@@ -38,10 +38,16 @@ function errorText(err) {
   return msg.slice(0, 200);
 }
 
-/** Pone la foto de assets/discord-avatar.png al bot si aún no se ha puesto. No lanza errores. */
+const BOT_NAME = (process.env.BRAND_NAME || 'ASTRIX').slice(0, 32);
+
+/**
+ * Pone la foto de assets/discord-avatar.png y el nombre de la marca (ASTRIX) al bot si aún no se han
+ * puesto. No lanza errores.
+ */
 async function syncBotAvatar(client) {
-  const img = image();
-  if (!img) return { skipped: 'sin-imagen' };
+  const file = image();
+  if (!file) return { skipped: 'sin-imagen' };
+  const img = { ...file, hash: crypto.createHash('sha256').update(`${file.hash}|${BOT_NAME}`).digest('hex').slice(0, 16) };
   if (state.done === img.hash) return { ok: true, already: true };
   if (Date.now() < state.waitUntil) return { ok: false, waiting: true, last: state.last };
   if (state.running) return state.running;
@@ -54,10 +60,21 @@ async function syncBotAvatar(client) {
       // Solo una instancia lo intenta a la vez
       if (!(await db.lock('bot:discordAvatar:try', 120_000))) { state.waitUntil = Date.now() + 120_000; return { ok: false, busy: true }; }
       try {
-        const raw = await client.rest.patch(Routes.user('@me'), {
-          body: { avatar: `data:image/png;base64,${img.buf.toString('base64')}` },
-          signal: AbortSignal.timeout(15_000), // si Discord nos hace esperar por límite, no colgamos la función
-        });
+        const avatar = `data:image/png;base64,${img.buf.toString('base64')}`;
+        let raw;
+        let nameError = null;
+        try {
+          raw = await client.rest.patch(Routes.user('@me'), {
+            body: { avatar, username: BOT_NAME },
+            signal: AbortSignal.timeout(15_000), // si Discord nos hace esperar por límite, no colgamos la función
+          });
+        } catch (err) {
+          // Si lo que no acepta es el nombre (p. ej. demasiados bots con ese nombre), se pone al menos la foto
+          if (!/username/i.test(JSON.stringify(err?.rawError?.errors || {}))) throw err;
+          nameError = errorText(err);
+          raw = await client.rest.patch(Routes.user('@me'), { body: { avatar }, signal: AbortSignal.timeout(15_000) });
+        }
+        if (nameError) console.error('[foto del bot] el nombre no se ha podido cambiar:', nameError);
         try { if (client.user && raw) client.user._patch(raw); } catch { /* solo caché */ }
         await db.kvSet(KEY, { hash: img.hash, avatar: raw?.avatar || null, at: Date.now() });
         await db.kvDel(WAIT_KEY).catch(() => {});
@@ -88,7 +105,8 @@ async function syncBotAvatar(client) {
 
 // ───────── Perfil de la aplicación: icono (el que sale en la lista de comandos) y descripción ─────────
 /** Texto de «Acerca de mí» del bot. Se puede cambiar con la variable BOT_DESCRIPTION. */
-const DESCRIPTION = (process.env.BOT_DESCRIPTION || '🌴 Bot oficial de Castelldefels RP\n✨ Creada por Lafu').replace(/\\n/g, '\n').slice(0, 400);
+const BRAND = require('../brand');
+const DESCRIPTION = (process.env.BOT_DESCRIPTION || `⭐ ${BRAND.name} · ${BRAND.tagline}\n✨ Creada por ${BRAND.creator}`).replace(/\\n/g, '\n').slice(0, 400);
 const APP_KEY = 'bot:appProfile';
 const APP_WAIT_KEY = 'bot:appProfile:wait';
 const appState = { done: null, running: null, waitUntil: 0, last: null };

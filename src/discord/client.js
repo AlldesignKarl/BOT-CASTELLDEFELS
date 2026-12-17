@@ -87,6 +87,7 @@ async function hydrateGuild(guildId, { force = false } = {}) {
     const [channels, me] = await Promise.all([channelsP, meP]);
     raw.member_count = raw.approximate_member_count ?? raw.member_count;
     const guild = c.guilds._add(raw);
+    require('../bot/utils/guildNames').set(guild.id, guild.name);
     // Sustituye los canales en caché por los actuales
     const ids = new Set(channels.map((ch) => ch.id));
     for (const ch of [...guild.channels.cache.values()]) {

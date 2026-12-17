@@ -175,6 +175,7 @@ async function handleInteraction(interaction) {
     return;
   }
   // En modo Vercel ya se ha cargado hace un instante (a la vez que el servidor de Discord): no se repite la consulta
+  require('./utils/guildNames').set(interaction.guildId, interaction.guild?.name);
   const cfg = await loadConfig(interaction.guildId, 3000);
   const ctx = { client: interaction.client, cfg, commands };
 

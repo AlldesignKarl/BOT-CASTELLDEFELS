@@ -74,7 +74,7 @@ function verifyImage(guild, cfg, over = {}) {
   const c = cfg.verification;
   return verifyCard({
     serverName: cfg.general?.serverName || guild.name,
-    logoUrl: over.logoUrl ?? c.logoUrl,
+    logoUrl: over.logoUrl || c.logoUrl || cfg.general?.logoUrl || guild.iconURL?.({ extension: 'png', size: 512 }) || null,
     accent: over.color ?? c.color,
     mode: over.mode ?? c.captcha,
     buttonLabel: over.buttonLabel ?? c.buttonLabel,

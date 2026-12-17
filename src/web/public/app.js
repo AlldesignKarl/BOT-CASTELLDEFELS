@@ -1,4 +1,4 @@
-/* Panel web de Castelldefels RP · sin dependencias */
+/* Panel web de ASTRIX · sin dependencias */
 (() => {
   'use strict';
 
@@ -146,15 +146,21 @@
     return img;
   }
 
-  /** Emblema de la marca: la foto de perfil del bot (/bot-avatar.png); si no hay, 🏰. */
+  const BRAND = 'ASTRIX';
+  /** Emblema de la marca (/brand-logo: el logo de ASTRIX). */
   function emblem(attrs) {
-    const box = h('div.emblem', attrs || {}, '🏰');
+    const box = h('div.emblem', attrs || {}, '✦');
     const img = new Image();
     img.onload = () => { box.replaceChildren(img); box.classList.add('has-img'); };
-    img.src = state.me?.bot?.avatar?.startsWith('/bot-avatar.png') ? state.me.bot.avatar : '/bot-avatar.png';
+    img.src = '/brand-logo';
     img.alt = '';
     return box;
   }
+  /** Cómo se ve el bot en el servidor abierto (con su perfil propio si se ha puesto). */
+  const botLook = (c) => {
+    const bp = c || state.guild?.config?.botProfile || {};
+    return { name: (bp.nick || '').trim() || state.me.bot.name, avatar: /^https?:\/\//.test(bp.avatarImage || '') ? bp.avatarImage : state.me.bot.avatar };
+  };
 
   // ───────────────────────── Estado ─────────────────────────
   const state = { me: null, guild: null, page: 'overview', draft: null, dirty: false };
@@ -269,20 +275,20 @@
     const demoEmbed = h('div.dc', h('div.dc-msg',
       emblem({ style: 'width:40px;height:40px;border-radius:50%' }),
       h('div', { style: 'flex:1;min-width:0' },
-        h('div', h('span.dc-name', 'Castelldefels RP'), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 21:00')),
+        h('div', h('span.dc-name', BRAND), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 21:00')),
         h('div.dc-embed', { style: 'border-left-color:#22C55E' },
           h('div.t', '🟢 ¡Servidor abierto!'),
           h('div.d', { html: 'El servidor ya está <b>abierto</b>. ¡Os esperamos en la ciudad! 🌴\n\n<b>Conexión:</b> <code>connect cfx.re/join/…</code>' }),
-          h('div.card-ph', { html: '🏖️ Castelldefels RP<small>Imagen del anuncio</small>' }),
-          h('div.f', 'Castelldefels RP · Estado del servidor')),
+          h('div.card-ph', { html: '🏙️ Tu servidor RP<small>Imagen del anuncio</small>' }),
+          h('div.f', 'Tu servidor RP · Estado del servidor')),
         h('div.dc-buttons', h('span.dc-button.grey', '🔗 Conectarse')))));
     $app.replaceChildren(h('div.landing',
       h('div.glow.a'), h('div.glow.b'), h('div.grid-bg'),
-      h('nav.l-nav', h('div.brand', emblem(), h('div', h('span.name-full', 'Castelldefels RP'), h('small', 'Panel del bot'))), h('div.spacer'), h('a.btn.small', { href: '/login' }, 'Entrar')),
+      h('nav.l-nav', h('div.brand', emblem(), h('div', h('span.name-full', BRAND), h('small', 'Panel del bot'))), h('div.spacer'), h('a.btn.small', { href: '/login' }, 'Entrar')),
       h('section.hero',
         h('div',
           h('div.pill', h('b', 'NUEVO'), 'Todo el bot configurable desde la web'),
-          h('h1', 'El bot de ', h('span.grad-text', 'Castelldefels RP')),
+          h('h1', h('span.grad-text', BRAND), h('br'), 'el bot todo en uno para tu servidor de rol'),
           h('p.sub', 'Bienvenidas, verificación, sanciones, tickets, DNI y carnets, economía, eventos y apertura del servidor. Todo en un mismo sitio, sin tocar código.'),
           err ? h('div.alert', '⚠️ ', errors[err] || 'Ha ocurrido un error al iniciar sesión.') : null,
           h('div.cta',
@@ -302,7 +308,7 @@
           h('div.step', h('b', 'Añade el bot'), h('span', 'Pulsa «Añadir a Discord», elige vuestro servidor y autoriza. Los permisos ya vienen marcados.')),
           h('div.step', h('b', 'Inicia sesión'), h('span', 'Entra con tu cuenta de Discord. Solo verás los servidores que puedes administrar.')),
           h('div.step', h('b', 'Configura y publica'), h('span', 'Elige canales y roles, mira la vista previa y publica los paneles con un botón.')))),
-      h('footer.l-foot', 'Castelldefels RP · Panel de configuración del bot')));
+      h('footer.l-foot', `${BRAND} · Creado por Lafu`)));
     showSetup();
   }
 
@@ -359,7 +365,7 @@
     const u = state.me?.user;
     return h('div.topbar',
       extra,
-      h('div.brand', { onclick: () => go('#/') }, emblem(), h('div', h('span.name-full', 'Castelldefels RP'), h('small', 'Panel del bot'))),
+      h('div.brand', { onclick: () => go('#/') }, emblem(), h('div', h('span.name-full', BRAND), h('small', 'Panel del bot'))),
       h('div.spacer'),
       u ? h('div.user-chip', imgOr(userAvatar(u), (u.globalName || u.username)[0]), h('span.uname', u.globalName || u.username), h('a.btn.small.ghost', { href: '/logout', title: 'Cerrar sesión', onclick: () => { localStorage.removeItem('castell:auto'); localStorage.removeItem('castell:lastGuild'); } }, 'Salir')) : null);
   }
@@ -415,7 +421,7 @@
         h('div',
           h('b', `El bot ha entrado en ${goneName}, pero ya no está dentro`),
           h('p', 'Discord confirmó la invitación, pero al comprobarlo justo después el bot ya había salido. El bot no se va solo: alguien o algo lo ha expulsado. Para saber quién, en Discord abre Ajustes del servidor → Registro de auditoría y mira las últimas entradas de «Expulsar» o «Añadir bot».'),
-          h('p', 'Si es un bot de seguridad (anti-raid / anti-nuke), añade «Castelldefels RP BOT» a su lista blanca o pide al dueño del servidor que lo invite él, y vuelve a pulsar «Invitar el bot».'))) : null,
+          h('p', `Si es un bot de seguridad (anti-raid / anti-nuke), añade «${state.me.bot.name}» a su lista blanca o pide al dueño del servidor que lo invite él, y vuelve a pulsar «Invitar el bot».`))) : null,
       diagBox,
       !withBot.length && state.me.botGuildCount > 0 && !gone ? h('div.callout.warn',
         h('div.callout-icon', '🔑'),
@@ -423,7 +429,7 @@
           h('p', 'Para que salga aquí necesitas en ese servidor ser el dueño, tener Administrador o «Gestionar servidor», o un rol de los «Roles del panel». Pide a quien lo tenga que te lo dé y pulsa 🔄 Actualizar.'))) : null,
       !withBot.length && !state.me.botGuildCount && guilds.length && !gone ? h('div.callout',
         h('div.callout-icon', '👉'),
-        h('div', h('b', 'Falta un paso: meter el bot en vuestro servidor'), h('p', 'Pulsa «Invitar el bot» en el servidor de Castelldefels RP, elige «Autorizar» en Discord y volverás aquí con el panel abierto.'))) : null,
+        h('div', h('b', 'Falta un paso: meter el bot en vuestro servidor'), h('p', 'Pulsa «Invitar el bot» en vuestro servidor, elige «Autorizar» en Discord y volverás aquí con el panel abierto.'))) : null,
       guilds.length
         ? [section('Con el bot', withBot), section('Puedes añadir el bot', without)]
         : h('div.card.empty-state', h('div.big', '🏝️'), h('p', 'No tienes servidores que puedas gestionar todavía.'), h('a.btn.primary', { href: '/invite' }, 'Añadir el bot a un servidor'))));
@@ -701,6 +707,8 @@
           try {
             const r = await api('POST', `/guilds/${G.guild.id}/actions/${a.id}`, {});
             toast(r.message || 'Hecho');
+            // La acción ha cambiado la configuración (p. ej. «Quitar la personalización»): se vuelve a pintar
+            if (r.config) { G.config[mod.key] = r.config; main.replaceChildren(); renderModule(main, mod); }
           } catch (err) { if (err.data?.access) accessDiagnosis(err.data.access, err.message); else toast(err.message, 'error'); }
         });
       },
@@ -747,7 +755,7 @@
       renderPreview(preview, mod, state.draft);
       main.append(h('div.grid2', h('div', cards), h('div.sticky', h('div.card',
         h('div.card-head', tile('👁️', mod.group, 'sm'), h('div.grow', h('h3', 'Vista previa'), h('p', 'Así se verá en Discord'))),
-        preview, h('p.preview-note', 'Las variables se sustituyen por datos de ejemplo.')))));
+        preview, mod.preview?.profile ? null : h('p.preview-note', 'Las variables se sustituyen por datos de ejemplo.')))));
     } else {
       append(main, [cards]);
     }
@@ -1510,11 +1518,27 @@
   function renderPreview(box, mod, c) {
     const G = state.guild;
     const p = mod.preview;
+    // Perfil del bot en este servidor: tarjeta de perfil como la de Discord
+    if (p.profile) {
+      const look = botLook(c);
+      const banner = /^https?:\/\//.test(c.bannerImage || '') ? h('div.pf-banner', { style: `background-image:url("${c.bannerImage.replace(/"/g, '%22')}")` }) : h('div.pf-banner.plain');
+      box.replaceChildren(h('div.pf-card',
+        banner,
+        h('div.pf-av', imgOr(look.avatar, '🤖')),
+        h('div.pf-body',
+          h('div.pf-name', look.name, h('span.dc-tag', 'APP')),
+          h('div.pf-user', state.me.bot.name),
+          h('div.pf-sep'),
+          h('div.pf-h', 'Acerca de mí'),
+          h('div.pf-bio', { html: md(String(c.bio || '').trim() || 'Descripción normal del bot (la de todos los servidores).') }),
+          h('div.pf-note', `Así se ve en ${G.guild.name}. En los demás servidores el bot sigue igual.`))));
+      return;
+    }
     if (p.layout && c[p.layout] === 'modern') {
       box.replaceChildren(h('div.dc-msg',
-        imgOr(state.me.bot.avatar, '🤖'),
+        imgOr(botLook().avatar, '🤖'),
         h('div', { style: 'min-width:0;flex:1' },
-          h('div', h('span.dc-name', state.me.bot.name), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 20:00')),
+          h('div', h('span.dc-name', botLook().name), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 20:00')),
           modernPreview(c))));
       return;
     }
@@ -1583,9 +1607,9 @@
       }
     }
     box.replaceChildren(h('div.dc-msg',
-      imgOr(state.me.bot.avatar, '🤖'),
+      imgOr(botLook().avatar, '🤖'),
       h('div', { style: 'min-width:0;flex:1' },
-        h('div', h('span.dc-name', state.me.bot.name), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 20:00')),
+        h('div', h('span.dc-name', botLook().name), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 20:00')),
         mode === 'card' ? h('div', { style: 'max-width:520px;display:grid' }, cardPh()) : embed,
         extras)));
   }

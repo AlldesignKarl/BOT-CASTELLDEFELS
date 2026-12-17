@@ -1,5 +1,5 @@
 /**
- * Conexión con la PDA (tablet) de Castelldefels RP.
+ * Conexión con la PDA (tablet) del servidor (la usa Castelldefels RP; otros servidores pueden poner la suya).
  * Cuando alguien se hace el DNI con el bot, se manda a la PDA: al entrar allí con Discord ya lo tiene,
  * con el mismo número. La PDA nunca pisa un DNI que la persona ya haya completado allí.
  */

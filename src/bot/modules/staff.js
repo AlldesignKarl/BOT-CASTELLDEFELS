@@ -109,7 +109,7 @@ function staffTeamsPayload(guild) {
     thumbnail: guild.iconURL({ size: 256 }),
     fields: fields.length ? fields : [{ name: 'Sin equipos', value: 'Configura los equipos y sus roles en el panel web.' }],
   });
-  embed.setFooter({ text: `${cfg.general.footerText || guild.name} · Actualizado` });
+  embed.setFooter({ text: `${cfg.general.footerText || cfg.general.serverName || guild.name} · Actualizado` });
   return { embeds: [embed] };
 }
 

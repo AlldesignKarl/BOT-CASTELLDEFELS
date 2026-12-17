@@ -1,6 +1,8 @@
-# 🏰 Bot de Castelldefels RP
+# ✦ ASTRIX
 
-Bot de Discord para **Castelldefels RP** con panel web para configurarlo todo desde el móvil o la tablet: bienvenidas y despedidas, verificación con captcha, normativa en PDF, sanciones normales y administrativas, ban y blacklist, **registros (logs)** de todo lo que pasa y **automoderación** (insultos, spam, flood, invitaciones) con castigos por acumulación, **seguridad** (antinuke, bots no autorizados, administrador, antirraid, edad mínima de la cuenta, límite de comandos y panel solo para el dueño), staff (valoraciones, equipos, ascensos, inactividad), tickets con categorías/prioridad/reclamo (Fundación privada), DNI, carnet de conducir y licencia de armas (el DNI llega solo a la **PDA** de Castelldefels RP), economía completa, sorteos, encuestas, anuncios, eventos, apertura del servidor con votación, roles, donaciones, accesorios, texturas y horarios.
+**ASTRIX** es un bot de Discord todo en uno para servidores de rol (creado por Lafu), con panel web para configurarlo todo desde el móvil o la tablet: bienvenidas y despedidas, verificación con captcha, normativa en PDF, sanciones normales y administrativas, ban y blacklist, **registros (logs)** de todo lo que pasa y **automoderación** (insultos, spam, flood, invitaciones) con castigos por acumulación, **seguridad** (antinuke, bots no autorizados, administrador, antirraid, edad mínima de la cuenta, límite de comandos y panel solo para el dueño), staff (valoraciones, equipos, ascensos, inactividad), tickets con categorías/prioridad/reclamo (Fundación privada), DNI, carnet de conducir y licencia de armas (el DNI puede llegar solo a la **PDA** del servidor), economía completa, sorteos, encuestas, anuncios, eventos, apertura del servidor con votación, roles, donaciones, accesorios, texturas y horarios.
+
+Cada servidor puede darle al bot **su propio nombre, foto, banner y biografía** desde el panel (módulo **Perfil del bot**): solo se ve en ese servidor.
 
 Funciona de **dos formas** (podéis usar una o las dos):
 

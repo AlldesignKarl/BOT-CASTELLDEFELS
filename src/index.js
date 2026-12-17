@@ -11,7 +11,7 @@ process.on('uncaughtException', (err) => console.error('[excepción]', err));
 const companion = process.argv.includes('--companion') || process.env.MODE === 'companion';
 
 (async () => {
-  console.log(companion ? '🤝 Iniciando la pieza 24/7 de Castelldefels RP...' : '🚀 Iniciando el bot de Castelldefels RP...');
+  console.log(companion ? '🤝 Iniciando la pieza 24/7 de ASTRIX...' : '🚀 Iniciando ASTRIX...');
   const { startBot } = require('./bot');
   await startBot();
   if (!companion && process.env.DISABLE_DASHBOARD !== 'true') require('./web/server').startWeb();

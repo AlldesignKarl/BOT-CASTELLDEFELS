@@ -109,7 +109,7 @@ async function ticketCard(opts) {
   await serverBadge(ctx, x, 64, 56, { iconUrl: opts.serverIcon, name: opts.serverName, accent });
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  const sName = fitLine(ctx, cleanText(opts.serverName || 'Castelldefels RP').toUpperCase(), 'CastBold', 23, maxW - 80, 14);
+  const sName = fitLine(ctx, cleanText(opts.serverName || 'Servidor de rol').toUpperCase(), 'CastBold', 23, maxW - 80, 14);
   ctx.fillStyle = 'rgba(255,255,255,0.9)';
   ctx.fillText(sName, x + 74, 92);
   ctx.font = '17px CastSemi';

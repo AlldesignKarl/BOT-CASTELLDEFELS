@@ -37,7 +37,7 @@ function userVars(user, guild, cfg) {
     'user.tag': u?.tag || u?.username || '',
     'user.id': u?.id || '',
     'user.avatar': u?.displayAvatarURL?.({ extension: 'png', size: 256 }) || '',
-    server: cfg?.general?.serverName || guild?.name || '',
+    server: cfg?.general?.serverName || guild?.name || require('./guildNames').get(cfg?._guildId) || '',
     'server.name': guild?.name || '',
     memberCount: guild?.memberCount ?? '',
     date: formatDate(new Date(), cfg?.general?.timezone),
@@ -69,7 +69,7 @@ function makeEmbed(cfg, opts = {}) {
     })));
   }
   if (opts.footer !== false) {
-    const text = opts.footer || cfg?.general?.footerText;
+    const text = opts.footer || cfg?.general?.footerText || cfg?.general?.serverName || require('./guildNames').get(cfg?._guildId);
     if (text) {
       const icon = cfg?.general?.footerIcon;
       e.setFooter({ text: truncate(text, 2048), iconURL: icon && isValidUrl(icon) ? icon : undefined });

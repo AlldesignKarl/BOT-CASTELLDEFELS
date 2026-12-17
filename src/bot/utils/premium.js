@@ -382,7 +382,7 @@ async function memberCard(opts) {
   // ── Cabecera: servidor + estado ──
   const mx = X0 + 40;
   await serverBadge(ctx, mx, Y0 + 32, 46, { iconUrl: opts.serverIcon, name: opts.serverName, accent });
-  const sName = cleanText(opts.serverName || 'Castelldefels RP').toUpperCase();
+  const sName = cleanText(opts.serverName || 'Servidor de rol').toUpperCase();
   fitText(ctx, sName, 'CastBlack', 22, 380, 13);
   ctx.fillStyle = '#FFFFFF';
   ctx.fillText(sName, mx + 62, Y0 + 54);
@@ -567,7 +567,7 @@ const KINDS = {
   staff: { eyebrow: 'Equipo de staff', accent: '#A855F7' },
   donations: { eyebrow: 'Donaciones', accent: '#EC4899' },
   schedule: { eyebrow: 'Horarios', accent: BRAND.sea },
-  default: { eyebrow: 'Castelldefels RP', accent: BRAND.orange },
+  default: { eyebrow: 'Servidor de rol', accent: BRAND.orange },
 };
 
 /**
@@ -605,7 +605,7 @@ async function bannerImage(opts) {
   await serverBadge(ctx, x, 62, 58, { iconUrl: opts.serverIcon, name: opts.serverName, accent });
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  const sName = cleanText(opts.serverName || 'Castelldefels RP').toUpperCase();
+  const sName = cleanText(opts.serverName || 'Servidor de rol').toUpperCase();
   fitText(ctx, sName, 'CastBold', 24, 560, 14);
   ctx.fillStyle = 'rgba(255,255,255,0.88)';
   ctx.fillText(sName, x + 76, 92);

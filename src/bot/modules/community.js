@@ -45,7 +45,7 @@ async function giveawayPayload(cfg, g) {
     title: `🎉 ${g.prize}`,
     description: lines.join('\n'),
     color: ended ? '#64748B' : cfg.giveaways.color,
-    footer: `ID del sorteo: ${g.id} · ${cfg.general.footerText || ''}`,
+    footer: `ID del sorteo: ${g.id} · ${cfg.general.footerText || cfg.general.serverName || require("../utils/guildNames").get(cfg._guildId)}`,
   });
   return {
     embeds: [embed],
@@ -232,7 +232,7 @@ async function handleAnnouncement(interaction, action, args) {
     description: getModalValue(interaction, 'content'),
     color: opts.color || cfg.announcements.color,
     image: opts.image,
-    footer: `Anuncio de ${interaction.member.displayName} · ${cfg.general.footerText || ''}`,
+    footer: `Anuncio de ${interaction.member.displayName} · ${cfg.general.footerText || cfg.general.serverName || interaction.guild.name}`,
   });
   const mentions = [];
   if (opts.everyone) mentions.push('@everyone');
@@ -380,7 +380,7 @@ function voteImage(guild, cfg, v = {}, over = {}) {
   const c = cfg.server;
   return voteCard({
     serverName: cfg.general?.serverName || guild.name,
-    logoUrl: over.logoUrl ?? c.voteLogoUrl,
+    logoUrl: over.logoUrl || c.voteLogoUrl || cfg.general?.logoUrl || guild.iconURL?.({ extension: 'png', size: 512 }) || null,
     accent: over.color ?? c.voteColor,
     title: over.title ?? c.voteTitle,
     required: v.required ?? c.voteRequired,

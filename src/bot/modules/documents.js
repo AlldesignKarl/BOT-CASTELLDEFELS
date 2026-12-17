@@ -85,7 +85,7 @@ async function renderDoc(guild, member, doc) {
   const d = doc.data;
   const user = member?.user || await guild.client.users.fetch(doc.user_id).catch(() => null);
   const photoUrl = user?.displayAvatarURL({ extension: 'png', size: 512 });
-  const serverName = cfg.general.serverName;
+  const serverName = cfg.general.serverName || guild.name;
   let buffer = null;
 
   try {
@@ -104,7 +104,7 @@ async function renderDoc(guild, member, doc) {
       });
     } else {
       buffer = await documentCard({
-        kind: 'armas', accent: c.cardColor, title: 'Licencia de armas', subtitle: `${serverName} · Roleplay`, issuer: c.issuerName, emblem: serverName,
+        kind: 'armas', accent: c.cardColor, title: 'Licencia de armas', subtitle: `${serverName} · Roleplay`, issuer: c.issuerName || `Ayuntamiento de ${serverName}`, emblem: serverName,
         number: doc.number, signature: signatureOf(d), photoUrl, status: doc.status, badge: d.tipo,
         fields: [
           { label: 'Apellidos', value: d.apellidos, wide: true },

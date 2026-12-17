@@ -1,5 +1,5 @@
 /**
- * Imagen de la votación de apertura: el logo de Castelldefels RP con halo y órbitas, una urna,
+ * Imagen de la votación de apertura: el logo del servidor con halo y órbitas, una urna,
  * la pregunta, los votos que hacen falta y cómo funciona. Va abajo del mensaje (imagen del embed).
  * Es fija durante la votación (el recuento en directo va en el texto del mensaje) y se vuelve a
  * dibujar una sola vez al terminar, con el sello del resultado.
@@ -131,7 +131,7 @@ async function voteCard(opts = {}) {
   const H = 640;
   const canvas = canvasLib.createCanvas(W, H);
   const ctx = canvas.getContext('2d');
-  const logo = await loadLogo(opts.logoUrl);
+  const logo = await loadLogo(opts.logoUrl, opts.serverName, accent);
   premiumBackground(ctx, W, H, accent, BRAND.orange);
 
   const cx = 300;
@@ -254,7 +254,7 @@ async function voteCard(opts = {}) {
   });
   ctx.restore();
 
-  const server = cleanText(opts.serverName || 'Castelldefels RP').toUpperCase() || 'CASTELLDEFELS RP';
+  const server = cleanText(opts.serverName || 'Servidor de rol').toUpperCase() || 'SERVIDOR DE ROL';
   ctx.font = '21px CastBold';
   ctx.fillStyle = 'rgba(255,255,255,0.62)';
   fitText(ctx, server, 'CastBold', 21, tw, 14);
