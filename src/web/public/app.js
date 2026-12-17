@@ -740,7 +740,7 @@
       h('div.mod-hero', tile(mod.icon, mod.group, 'lg'), h('div.grow', h('h2', mod.name), h('p', mod.description || '')), enable),
       actions.length ? h('div.actions-bar', actions) : null,
       ['welcome', 'goodbye'].includes(mod.key) ? memberWatchBox(G.guild.id, G.config[mod.key], mod.key) : null,
-      ['logs', 'automod'].includes(mod.key) ? modWatchBox(G.guild.id, mod.key) : null,
+      ['logs', 'automod', 'security'].includes(mod.key) ? modWatchBox(G.guild.id, mod.key) : null,
     ]);
     if (mod.preview) {
       preview = h('div.dc');
@@ -831,8 +831,19 @@
         if (!ok) warn = true;
         rows.push(h('div.mw-line', { class: ok ? 'ok' : 'bad' }, h('span.mw-ico', icon), h('div.grow', h('b', title), text ? h('div.help', text) : null, extra)));
       };
+      if (key === 'security' && !G.viewer?.canEditSecurity) {
+        row('🔒', 'Solo el dueño del servidor y las personas de confianza pueden cambiar esta sección', 'Puedes verla, pero no guardar cambios. Así nadie puede desactivar la seguridad para hacer de las suyas.', false);
+      }
       if (!cfg.enabled) {
-        row('ℹ️', key === 'logs' ? 'Los registros están desactivados' : 'La automoderación está desactivada', 'Actívala arriba a la derecha y pulsa «Guardar cambios».', false);
+        row('ℹ️', key === 'logs' ? 'Los registros están desactivados' : key === 'security' ? 'La seguridad está desactivada' : 'La automoderación está desactivada', 'Actívala arriba a la derecha y pulsa «Guardar cambios».', false);
+      } else if (key === 'security' && st.security) {
+        const sec = st.security;
+        if (sec.lockdownUntil) row('🚨', `Cierre por raid activo hasta las ${new Date(sec.lockdownUntil).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`, 'A quien entra ahora se le aplica la medida del antirraid.', false);
+        row(sec.alertChannel ? '📍' : '⚠️', sec.alertChannel ? `Las alertas se publican en ${chName(sec.alertChannel)}` : 'Falta elegir el canal de alertas', sec.alertChannel ? null : 'Elige un canal abajo (o el de moderación en Registros) y guarda.', !!sec.alertChannel);
+        if (sec.missing.length) row('🔑', 'Al bot le faltan permisos', `Dale al rol del bot: ${sec.missing.join(', ')} (o Administrador).`, false);
+        else row('✅', 'El bot tiene todos los permisos que necesita');
+        if (sec.above.length) row('⬆️', 'El rol del bot no está arriba del todo', `Quien tenga estos roles no se puede frenar: ${sec.above.join(', ')}. Ajustes del servidor → Roles → arrastra el rol del bot por encima de ellos.`, false);
+        else row('✅', 'El rol del bot está por encima de los demás');
       } else if (key === 'logs') {
         const ch = cfg.channel || G.config.general.logChannel;
         row(ch ? '📍' : '⚠️', ch ? `Se publican en ${chName(ch)}` : 'Falta elegir el canal de registros', ch ? 'Los comandos del bot y los cambios del panel salen al momento.' : 'Elige el canal abajo y guarda.', !!ch);
@@ -847,7 +858,7 @@
         }
       }
       if (cfg.enabled) {
-        const what = key === 'logs' ? 'baneos, roles, canales, mensajes borrados, entradas y salidas' : 'flood y castigos por acumulación';
+        const what = key === 'logs' ? 'baneos, roles, canales, mensajes borrados, entradas y salidas' : key === 'security' ? 'el antinuke, los bots, los permisos y los raids' : 'flood y castigos por acumulación';
         if (cron.companion) row('✅', 'Cada minuto: funcionando (pieza 24/7)', `Se revisan ${what}.`);
         else if (cron.active) row('✅', `Cada minuto: funcionando · última revisión ${ago(cron.lastTick)}`, `Se revisan ${what}.`);
         else {
@@ -871,7 +882,7 @@
       }, '🔄 Revisar ahora');
       box.replaceChildren(h('div.callout-icon', warn ? '⚠️' : '🛡️'), h('div.grow', rows), run);
     };
-    const load = () => api('GET', `/guilds/${guildId}/modwatch${key === 'automod' ? '?rules=1' : ''}`).then(draw).catch(() => { box.remove(); });
+    const load = () => api('GET', `/guilds/${guildId}/modwatch${key === 'automod' ? '?rules=1' : key === 'security' ? '?security=1' : ''}`).then(draw).catch(() => { box.remove(); });
     load();
     return box;
   }
@@ -882,7 +893,7 @@
   function renderField(f, obj, onChange, mod) {
     const set = (v) => { obj[f.key] = v; onChange(); };
     const val = obj[f.key];
-    const wide = ['text', 'list', 'roles', 'channels', 'tags'].includes(f.type) || (f.type === 'string' && (f.max || 0) > 120) || f.type === 'url';
+    const wide = ['text', 'list', 'roles', 'channels', 'tags', 'users'].includes(f.type) || (f.type === 'string' && (f.max || 0) > 120) || f.type === 'url';
     const wrap = h(`div.field${wide ? '.wide' : ''}`);
     const add = (...xs) => append(wrap, xs);
     const label = h('label', f.label);
@@ -987,6 +998,9 @@
         return wrap;
       case 'tags':
         add(label, tagsEditor(f, obj, onChange), help);
+        return wrap;
+      case 'users':
+        add(label, usersEditor(f, obj, onChange), help);
         return wrap;
       case 'list':
         add(listEditor(f, obj, onChange, mod));
@@ -1275,6 +1289,40 @@
       box.replaceChildren(chips, adder);
     };
     draw();
+    return box;
+  }
+
+  // Lista de personas (por ID de Discord); se enseña su nombre
+  const userNames = new Map();
+  function usersEditor(f, obj, onChange) {
+    const box = h('div');
+    const draw = () => {
+      const list = obj[f.key] || [];
+      const chips = h('div.chips');
+      list.forEach((id) => {
+        const u = userNames.get(id);
+        chips.append(h('span.chip', { title: id }, u?.name ? `👤 ${u.name}${u.inGuild ? '' : ' (no está en el servidor)'}` : `👤 ${id}`,
+          h('button', { type: 'button', onclick: () => { obj[f.key] = list.filter((x) => x !== id); onChange(); draw(); } }, '✕')));
+      });
+      const input = h('input.input', { type: 'text', placeholder: 'ID de Discord (p. ej. 123456789012345678)', maxlength: 30, inputmode: 'numeric' });
+      const add = () => {
+        const v = input.value.trim().replace(/^<@!?(\d+)>$/, '$1');
+        if (!/^\d{16,21}$/.test(v)) { toast('Pon el ID de Discord: clic derecho en el usuario → Copiar ID (activa el Modo desarrollador)', 'error'); return; }
+        if (!list.includes(v) && list.length < (f.max || 25)) { obj[f.key] = [...list, v]; onChange(); resolve([v]); }
+        input.value = '';
+      };
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+      box.replaceChildren(chips, h('div.row', h('div.grow', input), h('button.btn', { type: 'button', onclick: add }, 'Añadir')));
+    };
+    const resolve = (ids) => {
+      const missing = ids.filter((id) => !userNames.has(id));
+      if (!missing.length) { draw(); return; }
+      api('GET', `/guilds/${state.guild.guild.id}/users?ids=${missing.join(',')}`)
+        .then((r) => { for (const u of r.users || []) userNames.set(u.id, u); draw(); })
+        .catch(() => draw());
+    };
+    draw();
+    resolve(obj[f.key] || []);
     return box;
   }
 

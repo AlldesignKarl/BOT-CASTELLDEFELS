@@ -89,6 +89,11 @@ function sanitizeField(field, value, ctx = {}) {
     case 'category':
     case 'role':
       return typeof value === 'string' && SNOWFLAKE.test(value) ? value : null;
+    case 'users': {
+      if (!Array.isArray(value)) return def;
+      const ids = value.map((v) => String(v ?? '').trim().replace(/^<@!?(\d+)>$/, '$1')).filter((v) => SNOWFLAKE.test(v));
+      return [...new Set(ids)].slice(0, field.max || 25);
+    }
     case 'channels':
     case 'roles': {
       if (!Array.isArray(value)) return def;

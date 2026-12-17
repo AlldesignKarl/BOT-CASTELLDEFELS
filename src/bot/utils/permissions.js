@@ -6,7 +6,7 @@ function hasAnyRole(member, roles) {
 }
 
 function isOwner(member) {
-  return !!member && member.guild?.ownerId === member.id;
+  return !!member?.id && member.guild?.ownerId === member.id;
 }
 
 function hasAdminPerm(member) {

@@ -126,6 +126,11 @@ async function handleInteraction(interaction) {
       await reply.error(interaction, (cc.blockedMessage || 'Usa los comandos en {channels}').replace('{channels}', list));
       return;
     }
+    // Seguridad: límite de comandos por persona
+    if (!require('./modules/guard').commandAllowed(interaction, cfg)) {
+      await reply.error(interaction, '⏳ Vas demasiado rápido. Espera unos segundos antes de usar otro comando.');
+      return;
+    }
     // Registro: quién usa cada comando (después de responder, para no retrasar la respuesta)
     keepAlive(require('./modules/logs').onCommand(interaction).catch(() => {}));
     await cmd.execute(interaction, ctx);

@@ -341,6 +341,61 @@ const modules = [
     ],
   },
 
+  // ───────────────────────── SEGURIDAD ─────────────────────────
+  {
+    key: 'security',
+    name: 'Seguridad',
+    icon: '🔐',
+    group: 'Moderación',
+    description: 'Protege el servidor de gente que quiera destrozarlo: borrar canales o roles en masa, banear a todos, meter bots, darse administrador, raids de cuentas o abusar de los comandos. Solo el dueño y las personas de confianza pueden cambiar esta sección.',
+    fields: [
+      { key: 'enabled', type: 'boolean', label: 'Activada', default: true },
+      { key: 'alertChannel', type: 'channel', label: 'Canal de alertas de seguridad', default: null, section: '⚙️ General', help: 'Si no eliges ninguno, se usa el canal de moderación de Registros o el de la automoderación. Recomendado: un canal privado del staff.' },
+      { key: 'alertRoles', type: 'roles', label: 'Roles a los que se menciona en cada alerta', default: [], section: '⚙️ General' },
+      { key: 'trustedUsers', type: 'users', label: 'Personas de confianza', default: [], max: 25, section: '⚙️ General', help: 'El dueño del servidor siempre es de confianza. Estas personas no activan las protecciones y pueden cambiar esta sección. Pon su ID de Discord (clic derecho en el usuario → Copiar ID).' },
+
+      { key: 'antinuke', type: 'boolean', label: 'Antinuke: frenar a quien destroza el servidor', default: true, section: '💣 Antinuke', help: 'Si alguien que no es de confianza hace muchas de estas cosas en poco tiempo, el bot le quita los permisos al momento y avisa.' },
+      { key: 'nukeMinutes', type: 'number', label: 'En cuántos minutos se cuentan', default: 5, min: 1, max: 60, section: '💣 Antinuke' },
+      { key: 'nukeChannelDelete', type: 'number', label: 'Canales borrados', default: 4, min: 1, max: 50, section: '💣 Antinuke' },
+      { key: 'nukeRoleDelete', type: 'number', label: 'Roles borrados', default: 4, min: 1, max: 50, section: '💣 Antinuke' },
+      { key: 'nukeBans', type: 'number', label: 'Baneos y expulsiones', default: 8, min: 1, max: 100, section: '💣 Antinuke' },
+      { key: 'nukeChannelCreate', type: 'number', label: 'Canales creados', default: 10, min: 1, max: 100, section: '💣 Antinuke' },
+      { key: 'nukeWebhooks', type: 'number', label: 'Webhooks creados', default: 5, min: 1, max: 50, section: '💣 Antinuke' },
+      {
+        key: 'nukeAction', type: 'select', label: 'Qué se le hace', default: 'roles', section: '💣 Antinuke',
+        options: [
+          { value: 'roles', label: '🧹 Quitarle todos los roles' },
+          { value: 'kick', label: '👢 Expulsarle' },
+          { value: 'ban', label: '⛔ Banearle' },
+        ],
+      },
+      { key: 'nukeUndoBans', type: 'boolean', label: 'Desbanear a la gente que haya baneado', default: true, section: '💣 Antinuke' },
+
+      { key: 'blockBots', type: 'boolean', label: 'Expulsar bots añadidos por alguien que no es de confianza', default: true, section: '🤖 Bots y permisos', help: 'Los bots maliciosos son la forma más común de destrozar un servidor.' },
+      { key: 'adminGuard', type: 'boolean', label: 'Quitar el «Administrador» si lo da alguien que no es de confianza', default: true, section: '🤖 Bots y permisos', help: 'Si alguien da un rol con Administrador o le pone Administrador a un rol, el bot lo deshace y avisa. Dar roles de moderación normales sí se puede.' },
+
+      { key: 'antiraid', type: 'boolean', label: 'Antirraid: frenar entradas masivas', default: true, section: '🚪 Antirraid' },
+      { key: 'raidJoins', type: 'number', label: 'Entradas que cuentan como raid', default: 10, min: 3, max: 100, section: '🚪 Antirraid' },
+      { key: 'raidSeconds', type: 'number', label: 'En cuántos segundos', default: 60, min: 10, max: 600, section: '🚪 Antirraid' },
+      {
+        key: 'raidAction', type: 'select', label: 'Qué se hace con quien entra durante el raid', default: 'kick', section: '🚪 Antirraid',
+        options: [
+          { value: 'kick', label: '👢 Expulsarles' },
+          { value: 'timeout', label: '🔇 Aislarles 1 hora' },
+          { value: 'alert', label: '📣 Solo avisar' },
+        ],
+      },
+      { key: 'lockdownMinutes', type: 'number', label: 'Minutos que dura el cierre tras un raid', default: 10, min: 1, max: 1440, section: '🚪 Antirraid', help: 'Mientras dura, a quien entra se le aplica lo mismo.' },
+      { key: 'minAccountAge', type: 'number', label: 'Edad mínima de la cuenta de Discord (días · 0 = no)', default: 0, min: 0, max: 365, section: '🚪 Antirraid', help: 'Las cuentas más nuevas se expulsan al entrar (se les avisa por privado). Frena multicuentas y trolls. Recomendado: 3 días.' },
+
+      { key: 'cmdLimit', type: 'boolean', label: 'Límite de comandos por persona (antiabuso)', default: true, section: '⌨️ Comandos', help: 'El staff no tiene límite.' },
+      { key: 'cmdMax', type: 'number', label: 'Comandos como máximo', default: 6, min: 2, max: 50, section: '⌨️ Comandos' },
+      { key: 'cmdSeconds', type: 'number', label: 'Cada cuántos segundos', default: 15, min: 5, max: 300, section: '⌨️ Comandos' },
+
+      { key: 'panelOwnerOnly', type: 'boolean', label: 'Panel web solo para el dueño y las personas de confianza', default: false, section: '🌐 Panel web', help: 'Si lo activas, ni los administradores ni los roles con acceso al panel pueden entrar. Cuidado: si no eres el dueño ni estás en la lista de confianza, te quedarás fuera.' },
+    ],
+  },
+
   // ───────────────────────── REGISTROS (LOGS) ─────────────────────────
   {
     key: 'logs',

@@ -108,6 +108,7 @@ function createApp() {
   const core = require('../bot/core');
   const discord = require('../discord/client');
   const botAvatar = require('../discord/avatar');
+  const guard = require('../bot/modules/guard');
   const memberWatch = require('../bot/modules/memberWatch');
   const modWatch = require('../bot/modules/modWatch');
   const automod = require('../bot/modules/automod');
@@ -416,6 +417,8 @@ function createApp() {
   /** Comprueba en vivo que el usuario puede gestionar el servidor. */
   async function canManageGuild(userId, guild) {
     if (guild.ownerId === userId) return true;
+    // «Panel solo para el dueño y las personas de confianza»
+    if (!guard.panelAllowed(getConfig(guild.id), userId, guild.ownerId)) return false;
     const member = await guild.members.fetch({ user: userId, force: true }).catch(() => null);
     if (!member) return false;
     if (member.permissions.has(PermissionFlagsBits.Administrator) || member.permissions.has(PermissionFlagsBits.ManageGuild)) return true;
@@ -488,7 +491,11 @@ function createApp() {
         const manage = g.owner || (perms & 0x8n) === 0x8n || (perms & 0x20n) === 0x20n;
         if (inBot.has(g.id)) {
           let allowed = manage;
-          if (!allowed) {
+          if (allowed && !g.owner) {
+            // Con «Panel solo para el dueño», ni los administradores entran (salvo los de confianza)
+            await loadConfig(g.id, 60_000).catch(() => null);
+            allowed = guard.panelAllowed(getConfig(g.id), req.session.user.id, null);
+          } else if (!allowed) {
             const guild = await discord.hydrateGuild(g.id).catch(() => null);
             if (guild) {
               await loadConfig(guild.id, 10_000);
@@ -597,6 +604,7 @@ function createApp() {
       roles,
       config: cfg,
       schema: modules,
+      viewer: { owner: g.ownerId === req.session.user.id, canEditSecurity: guard.canEditSecurity(cfg, req.session.user.id, g.ownerId) },
       commands: core.commands.map((c) => c.data.name).sort(),
       commandList: core.commands.map((c) => {
         const json = c.data.toJSON();
@@ -614,6 +622,10 @@ function createApp() {
   api.put('/guilds/:guildId/config/:module', writeLimit, guildAccess, async (req, res) => {
     if (!modules.some((m) => m.key === req.params.module)) return res.status(404).json({ error: 'Módulo desconocido' });
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) return res.status(400).json({ error: 'Datos no válidos' });
+    // La seguridad solo la cambian el dueño y las personas de confianza (así un admin no puede desactivarla)
+    if (req.params.module === 'security' && !guard.canEditSecurity(getConfig(req.guild.id), req.session.user.id, req.guild.ownerId)) {
+      return res.status(403).json({ error: 'Solo el dueño del servidor y las personas de confianza pueden cambiar la seguridad.' });
+    }
     try {
       const saved = await setModule(req.guild.id, req.params.module, req.body);
       console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) guardó ${req.params.module} en ${req.guild.id}`);
@@ -798,7 +810,37 @@ function createApp() {
       rules,
       logs: { enabled: !!cfg.logs?.enabled, channel: cfg.logs?.channel || cfg.general?.logChannel || null },
       automod: { enabled: !!cfg.automod?.enabled },
+      security: req.query.security ? await securityStatus(req.guild, cfg) : undefined,
     });
+  });
+
+  /** Estado de la seguridad para el panel: permisos del bot, posición de su rol y cierre por raid. */
+  async function securityStatus(g, cfg) {
+    const me = g.members.me;
+    const P = PermissionFlagsBits;
+    const need = [['ViewAuditLog', 'Ver el registro de auditoría'], ['KickMembers', 'Expulsar miembros'], ['BanMembers', 'Banear miembros'], ['ManageRoles', 'Gestionar roles'], ['ModerateMembers', 'Aislar temporalmente a miembros']];
+    const missing = me ? need.filter(([k]) => !me.permissions.has(P[k])).map(([, label]) => label) : need.map(([, l]) => l);
+    const top = me?.roles.highest.position ?? 0;
+    // Roles por encima del bot (que no son de otros bots): a quien los tenga no le puede quitar roles ni expulsar
+    const above = [...g.roles.cache.values()].filter((r) => r.id !== g.id && !r.managed && r.position > top).sort((a, b) => b.position - a.position).map((r) => r.name).slice(0, 8);
+    return {
+      missing,
+      above,
+      lockdownUntil: await guard.lockdownStatus(g.id),
+      alertChannel: guard.alertChannel(cfg),
+    };
+  }
+
+  // Nombres de usuarios a partir de su ID (para la lista de personas de confianza)
+  api.get('/guilds/:guildId/users', guildAccess, async (req, res) => {
+    const ids = String(req.query.ids || '').split(',').filter((x) => /^\d{16,21}$/.test(x)).slice(0, 25);
+    const out = [];
+    for (const id of ids) {
+      const m = await req.guild.client.rest.get(Routes.guildMember(req.guild.id, id)).catch(() => null);
+      const u = m?.user || await req.guild.client.rest.get(Routes.user(id)).catch(() => null);
+      out.push(u ? { id, name: m?.nick || u.global_name || u.username, username: u.username, inGuild: !!m } : { id, name: null });
+    }
+    res.json({ users: out });
   });
   api.post('/guilds/:guildId/modwatch/run', writeLimit, guildAccess, async (req, res) => {
     try {

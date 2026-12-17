@@ -14,6 +14,7 @@ const db = require('../../database');
 const { loadConfig } = require('../../config');
 const logs = require('./logs');
 const automod = require('./automod');
+const guard = require('./guard');
 
 const CFG_TTL = 60 * 60_000;
 const SAVED_CURSOR_MAX_AGE = 6 * 3_600_000; // tras un reinicio, se recupera lo pendiente de las últimas 6 h
@@ -111,10 +112,12 @@ async function pollAudit(client, gid, cfg, st, { getGuild, now }) {
 
   const items = [];
   const strikes = [];
+  const claimed = [];
   const punishOn = cfg.automod?.enabled && cfg.automod?.punish;
   for (const e of entries) {
     // Aunque haya dos instancias a la vez, cada entrada se procesa una sola vez
     if (!(await db.lock(`al:${gid}:${e.id}`, 3 * 86_400_000))) continue;
+    claimed.push(e);
     const item = logs.describe(e, ctx);
     if (!item) continue;
     if (item.strike && punishOn && item.offender && now - logs.snowflakeTime(e.id) < STRIKE_MAX_AGE) {
@@ -129,10 +132,12 @@ async function pollAudit(client, gid, cfg, st, { getGuild, now }) {
     if (prev && s.t - prev.t < 5000) continue;
     merged.push(s);
   }
+  // Seguridad (antinuke, bots, administrador): antes que nada, para frenar cuanto antes
+  const guarded = guard.wantsAudit(cfg) ? await guard.onAuditEntries(client, gid, cfg, claimed, { getGuild, now }).catch((e) => { console.error('[seguridad]', gid, e?.message || e); return []; }) : [];
   const sent = items.length ? await logs.send(client, gid, items, cfg) : 0;
   const punished = merged.length ? await automod.addStrikes(client, gid, merged, { getGuild }) : [];
   await db.kvSet(`modwatch:audit:${gid}`, { id: A.cursor, at: now }, 7 * 86_400_000).catch(() => {});
-  return { entries: entries.length, logged: sent, strikes: merged.length, punished: punished.filter((p) => p.applied).length };
+  return { entries: entries.length, logged: sent, strikes: merged.length, punished: punished.filter((p) => p.applied).length, security: guarded.length };
 }
 
 // ───────────────────────── 2. Flood ─────────────────────────
@@ -279,7 +284,8 @@ async function tickGuild(client, gid, { getGuild, now = Date.now() } = {}) {
   const cfg = await loadConfig(gid, CFG_TTL);
   const logsOn = logs.isOn(cfg);
   const amOn = !!cfg.automod?.enabled;
-  if (!logsOn && !amOn) return { skipped: 'desactivado' };
+  const guardOn = guard.wantsAudit(cfg);
+  if (!logsOn && !amOn && !guardOn) return { skipped: 'desactivado' };
   const st = stateOf(gid);
   const out = {};
   out.audit = await pollAudit(client, gid, cfg, st, { getGuild, now }).catch((e) => { console.error('[vigía moderación] auditoría', gid, e?.message || e); return { skipped: 'error' }; });

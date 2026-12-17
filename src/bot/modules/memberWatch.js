@@ -55,6 +55,7 @@ function needsWatch(cfg) {
     || cfg.welcome?.autoRoles?.length
     || (cfg.verification?.enabled && cfg.verification?.unverifiedRole)
     || logs.wants(cfg, 'members')
+    || require('./guard').wantsJoins(cfg)
   );
 }
 
@@ -137,11 +138,16 @@ async function watchGuild(client, guildId, { hydrateGuild, now = Date.now() } = 
   }
 
   const massLeave = left.length > Math.max(MAX_LEAVES_PER_TICK, prev.members.size * 0.2);
-  const recent = joined
+  const allRecent = joined
     .map((id) => current.get(id))
     .filter((m) => !m.joined_at || now - Date.parse(m.joined_at) < RECENT_JOIN_MS)
-    .sort((a, b) => Date.parse(a.joined_at || 0) - Date.parse(b.joined_at || 0))
-    .slice(-MAX_JOINS_PER_TICK);
+    .sort((a, b) => Date.parse(a.joined_at || 0) - Date.parse(b.joined_at || 0));
+  // Seguridad (antirraid, edad de la cuenta): a quien se expulsa no se le da la bienvenida
+  const guard = require('./guard');
+  const kicked = guard.wantsJoins(cfg)
+    ? await guard.onJoins(client, guildId, cfg, allRecent, { now }).catch((e) => { console.error('[seguridad] entradas', e?.message || e); return new Set(); })
+    : new Set();
+  const recent = allRecent.filter((m) => !kicked.has(m.user.id)).slice(-MAX_JOINS_PER_TICK);
 
   let welcomed = 0;
   let farewelled = 0;

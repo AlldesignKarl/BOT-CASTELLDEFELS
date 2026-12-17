@@ -23,11 +23,49 @@ try {
 
 const available = () => !!canvasLib;
 
+/**
+ * ¿Es una dirección de internet normal? Evita que una URL del panel apunte a direcciones internas
+ * (localhost, red privada, metadatos del servidor…).
+ */
+function privateIp(ip) {
+  const v = String(ip).toLowerCase().replace(/^::ffff:/, '');
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(v)) {
+    const [a, b] = v.split('.').map(Number);
+    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+  }
+  return v === '::' || v === '::1' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80');
+}
+async function publicUrl(raw) {
+  let u;
+  try { u = new URL(raw); } catch { return false; }
+  if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password) return false;
+  if (process.env.IMAGE_FETCH_ALLOW_PRIVATE === '1') return true; // solo para pruebas locales
+  const host = u.hostname.replace(/^\[|\]$/g, '');
+  if (/^(localhost|.*\.localhost|.*\.local|.*\.internal)$/i.test(host)) return false;
+  try {
+    const addrs = await require('dns').promises.lookup(host, { all: true });
+    return addrs.length > 0 && !addrs.some((x) => privateIp(x.address));
+  } catch {
+    return false;
+  }
+}
+
 async function fetchImage(url) {
   if (!canvasLib || !url) return null;
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
-    if (!res.ok) return null;
+    // Se siguen como mucho 3 redirecciones, comprobando cada destino
+    let res = null;
+    let target = String(url);
+    for (let hop = 0; hop < 4; hop++) {
+      if (!(await publicUrl(target))) return null;
+      res = await fetch(target, { signal: AbortSignal.timeout(8000), redirect: 'manual' });
+      const loc = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
+      if (!loc) break;
+      target = new URL(loc, target).toString();
+      res = null;
+    }
+    if (!res || !res.ok) return null;
     const len = Number(res.headers.get('content-length') || 0);
     if (len > 8 * 1024 * 1024) return null;
     const buf = Buffer.from(await res.arrayBuffer());
@@ -480,6 +518,7 @@ async function documentCard(opts) {
 }
 
 module.exports = {
+  _publicUrl: publicUrl,
   available, welcomeCard, captchaImage, randomCode, documentCard,
   // utilidades compartidas con rpCards.js
   lib: () => canvasLib, fetchImage, roundRect, drawCover, fitText, cleanText, rgba, shade,

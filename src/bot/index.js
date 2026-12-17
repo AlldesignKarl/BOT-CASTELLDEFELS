@@ -7,7 +7,7 @@
  *  - Todo en uno en tu propio PC/servidor (sin Vercel): también atiende los comandos.
  */
 const { Client, GatewayIntentBits, Partials, Events, ActivityType } = require('discord.js');
-const { loadConfig } = require('../config');
+const { loadConfig, getConfig } = require('../config');
 const core = require('./core');
 const welcome = require('./modules/welcome');
 const staff = require('./modules/staff');
@@ -90,6 +90,14 @@ async function startBot() {
   client.on(Events.InteractionCreate, (interaction) => core.dispatch(interaction));
 
   client.on(Events.GuildMemberAdd, (m) => withConfig(m.guild.id, 'entrada', async () => {
+    // Seguridad (antirraid, edad de la cuenta): si se le expulsa, no hay bienvenida
+    const guard = require('./modules/guard');
+    const cfg = getConfig(m.guild.id);
+    if (guard.wantsJoins(cfg)) {
+      const raw = { user: { id: m.user.id, bot: m.user.bot, username: m.user.username }, joined_at: m.joinedAt?.toISOString() };
+      const kicked = await guard.onJoins(client, m.guild.id, cfg, [raw]).catch(() => new Set());
+      if (kicked.has(m.user.id)) return;
+    }
     await welcome.onMemberJoin(m);
     await logs.onJoin(client, m.guild.id, { user: m.user.toJSON ? { ...m.user.toJSON(), global_name: m.user.globalName } : m.user, joined_at: m.joinedAt?.toISOString() });
   }));
