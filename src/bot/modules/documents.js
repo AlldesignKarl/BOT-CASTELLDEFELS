@@ -176,49 +176,84 @@ function dniModal(targetId) {
 }
 
 /** Fecha de nacimiento para una edad: siempre da esa edad exacta hoy (día al azar dentro del año). */
+function ageOn(today, birth) {
+  const [ty, tm, td] = today.split('-').map(Number);
+  const [by, bm, bd] = birth.split('-').map(Number);
+  return ty - by - (tm < bm || (tm === bm && td < bd) ? 1 : 0);
+}
+
 function birthForAge(today, age) {
   const [y, m, d] = today.split('-').map(Number);
   const back = `${y - age}-${String(m).padStart(2, '0')}-${String(m === 2 && d === 29 ? 28 : d).padStart(2, '0')}`;
   return addDaysIso(back, -(1 + crypto.randomInt(364)));
 }
 
+/** Formulario del DNI enviado (el de la ventana emergente). */
 async function handleDniModal(interaction, legacyTargetId) {
-  const cfg = getConfig(interaction.guildId);
-  // ID de Discord escrita en el formulario (acepta también una mención <@id>)
   const rawId = getModalValue(interaction, 'discordId');
-  const targetId = rawId ? (rawId.match(/\d{17,21}/)?.[0] || '') : legacyTargetId;
-  if (!/^\d{17,21}$/.test(targetId || '')) return reply.error(interaction, 'La **ID de Discord** no es válida. Es un número de 17-20 cifras (clic derecho en el usuario → Copiar ID).');
+  const full = getModalValue(interaction, 'nombreCompleto').replace(/\s+/g, ' ').trim();
+  if (full) {
+    const words = full.split(' ');
+    if (words.length < 2) return reply.error(interaction, 'Pon el **nombre y al menos un apellido** del personaje (ej: *Lafu Rockstar*).');
+    const edadTxt = getModalValue(interaction, 'edad');
+    return issueDni(interaction, {
+      targetRaw: rawId || legacyTargetId,
+      nombre: words[0],
+      apellidos: words.slice(1).join(' '),
+      edad: /^\s*\d{1,3}\s*(años)?\s*$/i.test(edadTxt) ? Number(edadTxt.replace(/\D/g, '')) : NaN,
+      sexo: getModalValue(interaction, 'sexo'),
+      nacionalidad: getModalValue(interaction, 'nacionalidad'),
+    });
+  }
+  // Formulario antiguo (por si alguien lo tenía abierto al actualizar el bot)
+  return issueDni(interaction, {
+    targetRaw: legacyTargetId,
+    nombre: getModalValue(interaction, 'nombre'),
+    apellidos: getModalValue(interaction, 'apellidos'),
+    fecha: getModalValue(interaction, 'nacimiento'),
+    sexo: getModalValue(interaction, 'sexo'),
+    nacionalidad: getModalValue(interaction, 'nacionalidad'),
+  });
+}
+
+/**
+ * Crea un DNI (desde /dni crear con sus opciones o desde el formulario).
+ * f: { targetRaw (ID o mención; vacío = quien lo pide), nombre, apellidos, edad?, fecha? (dd/mm/aaaa), sexo, nacionalidad }
+ */
+async function issueDni(interaction, f) {
+  const cfg = getConfig(interaction.guildId);
+  if (!cfg.documents.enabled) return reply.error(interaction, 'La documentación está desactivada en este servidor. Un administrador la puede activar en el panel del bot: **Documentación → Activado**.');
+  const raw = String(f.targetRaw || interaction.user.id);
+  const targetId = raw.match(/\d{17,21}/)?.[0] || '';
+  if (!/^\d{17,21}$/.test(targetId)) return reply.error(interaction, 'La **ID de Discord** no es válida. Es un número de 17-20 cifras (clic derecho en el usuario → Copiar ID).');
   const self = targetId === interaction.user.id;
-  if (!self && !isIssuer(interaction.member, cfg)) return reply.error(interaction, 'Solo puedes crear **tu** DNI (deja tu ID de Discord). Las autoridades pueden crear el de otros.');
+  const issuer = isIssuer(interaction.member, cfg);
+  if (!self && !issuer) return reply.error(interaction, 'Solo puedes crear **tu** DNI. Las autoridades pueden crear el de otros.');
+  if (self && !cfg.documents.dniSelfCreate && !issuer) return reply.error(interaction, 'El DNI lo tiene que expedir una autoridad. Abre un ticket o acude al ayuntamiento en rol.');
   if (!self) {
     const member = await interaction.guild.members.fetch(targetId).catch(() => null);
     if (!member) return reply.error(interaction, 'Esa ID de Discord no es de nadie de este servidor.');
     if (member.user.bot) return reply.error(interaction, 'Los bots no tienen DNI. 🤖');
   }
   if (await getDoc(interaction.guildId, targetId, 'dni')) return reply.error(interaction, self ? 'Ya tienes DNI. Míralo con `/dni ver`.' : `<@${targetId}> ya tiene DNI.`);
+
+  const nombre = String(f.nombre || '').replace(/\s+/g, ' ').trim();
+  const apellidos = String(f.apellidos || '').replace(/\s+/g, ' ').trim();
+  if (!/^[\p{L}' -]{2,30}$/u.test(nombre) || !/^[\p{L}' -]{2,40}$/u.test(apellidos)) return reply.error(interaction, 'El nombre y los apellidos solo pueden tener letras (nombre de 2 a 30 y apellidos de 2 a 40).');
   const today = todayIn(cfg.general.timezone);
-  let nombre;
-  let apellidos;
+  const hasAge = f.edad !== undefined && f.edad !== null;
+  if (hasAge && (!Number.isInteger(f.edad) || f.edad < 14 || f.edad > 99)) return reply.error(interaction, 'La **edad** tiene que ser un número entre 14 y 99.');
   let nacimiento;
-  const full = getModalValue(interaction, 'nombreCompleto').replace(/\s+/g, ' ').trim();
-  if (full) {
-    const words = full.split(' ');
-    if (words.length < 2) return reply.error(interaction, 'Pon el **nombre y al menos un apellido** del personaje (ej: *Lafu Rockstar*).');
-    nombre = words[0];
-    apellidos = words.slice(1).join(' ');
-    const edad = Number(getModalValue(interaction, 'edad').replace(/\D/g, ''));
-    if (!Number.isInteger(edad) || edad < 14 || edad > 99 || !/^\s*\d{1,3}\s*(años)?\s*$/i.test(getModalValue(interaction, 'edad'))) return reply.error(interaction, 'La **edad** tiene que ser un número entre 14 y 99.');
-    nacimiento = birthForAge(today, edad);
-  } else {
-    // Formulario antiguo (por si alguien lo tenía abierto al actualizar el bot)
-    nombre = getModalValue(interaction, 'nombre').replace(/\s+/g, ' ');
-    apellidos = getModalValue(interaction, 'apellidos').replace(/\s+/g, ' ');
-    nacimiento = parseDate(getModalValue(interaction, 'nacimiento'));
-    if (!nacimiento || nacimiento >= today || nacimiento < '1900-01-01') return reply.error(interaction, 'La fecha de nacimiento no es válida. Usa el formato **dd/mm/aaaa**.');
-  }
-  const sexo = getModalValue(interaction, 'sexo') || 'M';
-  const nacionalidad = nationalityCode(getModalValue(interaction, 'nacionalidad'));
-  if (!/^[\p{L}' -]{2,30}$/u.test(nombre) || !/^[\p{L}' -]{2,40}$/u.test(apellidos)) return reply.error(interaction, 'El nombre y los apellidos solo pueden tener letras.');
+  if (f.fecha) {
+    nacimiento = parseDate(f.fecha);
+    if (!nacimiento || nacimiento >= today || nacimiento < '1900-01-01') return reply.error(interaction, 'La **fecha de nacimiento** no es válida. Usa el formato **dd/mm/aaaa** (ej: 10/03/2002).');
+    const real = ageOn(today, nacimiento);
+    if (hasAge && real !== f.edad) return reply.error(interaction, `La fecha de nacimiento (${isoToEs(nacimiento)}) da **${real} años**, pero has puesto **${f.edad}**. Corrige una de las dos (o deja la fecha vacía).`);
+    if (real < 14) return reply.error(interaction, 'El personaje tiene que tener al menos 14 años.');
+  } else if (hasAge) nacimiento = birthForAge(today, f.edad);
+  else return reply.error(interaction, 'Pon la **edad** del personaje.');
+  const sexo = ['M', 'F', 'X'].includes(f.sexo) ? f.sexo : 'M';
+  const nacionalidad = nationalityCode(f.nacionalidad || 'Española');
 
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const number = await uniqueDniNumber(interaction.guildId);
@@ -296,6 +331,7 @@ module.exports = {
   logDoc,
   isIssuer,
   dniModal,
+  issueDni,
   issueCarnet,
   issueArmas,
   components: { doc: handle },

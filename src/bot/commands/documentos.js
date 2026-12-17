@@ -33,8 +33,15 @@ module.exports = [
     data: new SlashCommandBuilder()
       .setName('dni')
       .setDescription('Documento Nacional de Identidad del roleplay')
-      .addSubcommand((s) => s.setName('crear').setDescription('Crea tu DNI')
-        .addUserOption((o) => o.setName('usuario').setDescription('Crear el DNI de otra persona (solo autoridades)')))
+      .addSubcommand((s) => s.setName('crear').setDescription('Crea el DNI de tu personaje')
+        .addStringOption((o) => o.setName('nombre').setDescription('Nombre del personaje (ej: Lafu)').setRequired(true).setMinLength(2).setMaxLength(30))
+        .addStringOption((o) => o.setName('apellidos').setDescription('Apellidos del personaje (ej: Rockstar Rollies)').setRequired(true).setMinLength(2).setMaxLength(40))
+        .addIntegerOption((o) => o.setName('edad').setDescription('Edad del personaje').setRequired(true).setMinValue(14).setMaxValue(99))
+        .addStringOption((o) => o.setName('sexo').setDescription('Sexo del personaje').setRequired(true)
+          .addChoices({ name: 'Masculino', value: 'M' }, { name: 'Femenino', value: 'F' }, { name: 'Otro', value: 'X' }))
+        .addStringOption((o) => o.setName('nacionalidad').setDescription('Nacionalidad (si no la pones: española)').setMaxLength(30))
+        .addStringOption((o) => o.setName('fecha_nacimiento').setDescription('dd/mm/aaaa (opcional: si no, se calcula con la edad)').setMinLength(8).setMaxLength(10))
+        .addUserOption((o) => o.setName('usuario').setDescription('De quién es el DNI (por defecto, tú; otra persona: solo autoridades)')))
       .addSubcommand((s) => viewSub(s, 'un DNI'))
       .addSubcommand((s) => s.setName('eliminar').setDescription('Elimina el DNI de alguien (solo autoridades)')
         .addUserOption((o) => o.setName('usuario').setDescription('Usuario').setRequired(true))),
@@ -43,13 +50,23 @@ module.exports = [
       const sub = interaction.options.getSubcommand();
       if (sub === 'ver') return viewDoc(interaction, cfg, 'dni');
       if (sub === 'crear') {
-        const target = interaction.options.getUser('usuario') || interaction.user;
-        const self = target.id === interaction.user.id;
-        if (!self && !docs.isIssuer(interaction.member, cfg)) return reply.error(interaction, 'Solo las autoridades pueden crear el DNI de otra persona.');
-        if (self && !cfg.documents.dniSelfCreate && !docs.isIssuer(interaction.member, cfg)) return reply.error(interaction, 'El DNI lo tiene que expedir una autoridad. Abre un ticket o acude al ayuntamiento en rol.');
+        const o = interaction.options;
+        const target = o.getUser('usuario') || interaction.user;
         if (target.bot) return reply.error(interaction, 'Los bots no tienen DNI. 🤖');
-        if (await docs.getDoc(interaction.guildId, target.id, 'dni')) return reply.error(interaction, self ? 'Ya tienes DNI. Míralo con `/dni ver`.' : `${target} ya tiene DNI.`);
-        return interaction.showModal(docs.dniModal(target.id));
+        // Sin datos (comando antiguo aún en caché de Discord): se abre el formulario
+        if (!o.getString('nombre')) {
+          if (await docs.getDoc(interaction.guildId, target.id, 'dni')) return reply.error(interaction, target.id === interaction.user.id ? 'Ya tienes DNI. Míralo con `/dni ver`.' : `${target} ya tiene DNI.`);
+          return interaction.showModal(docs.dniModal(target.id));
+        }
+        return docs.issueDni(interaction, {
+          targetRaw: target.id,
+          nombre: o.getString('nombre'),
+          apellidos: o.getString('apellidos'),
+          edad: o.getInteger('edad'),
+          sexo: o.getString('sexo'),
+          nacionalidad: o.getString('nacionalidad'),
+          fecha: o.getString('fecha_nacimiento'),
+        });
       }
       if (sub === 'eliminar') {
         if (!docs.isIssuer(interaction.member, cfg)) return reply.error(interaction, 'Solo las autoridades pueden eliminar documentos.');
