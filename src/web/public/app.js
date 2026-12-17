@@ -965,7 +965,7 @@
         input.addEventListener('input', () => { set(input.value.trim()); showImg(); });
         showImg();
         // Campos de imagen: también se puede subir desde el ordenador o el móvil (enlace fijo que no caduca)
-        if (/(image|background|icon)$|^watermark/i.test(f.key) && state.guild) {
+        if (/(image|background|icon|logoUrl)$|^watermark/i.test(f.key) && state.guild) {
           const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp', hidden: true });
           const upBtn = h('button.btn.small', { type: 'button' }, '📤 Subir imagen');
           const clear = h('button.btn.small.ghost', { type: 'button' }, 'Quitar');
@@ -1539,6 +1539,13 @@
     const cardPh = () => h('div.card-ph', { html: `🖼️ Imagen generada<small>${md(c.cardTitle || '')}</small>` });
     if (mode && mode.includes('card')) embed.append(cardPh());
     const img = get(p.image);
+    // Verificación sin imagen propia: la imagen decorada con el logo, tal cual la genera el bot
+    if (p.autoImage === 'verify' && !img && c.autoImage !== false) {
+      const qs = new URLSearchParams({ color: c.color || '', mode: c.captcha || 'image', logo: c.logoUrl || '', label: c.buttonLabel || '' });
+      const im = h('img.img', { src: `/api/guilds/${G.guild.id}/verify-image.png?${qs}`, alt: 'Imagen de verificación' });
+      im.addEventListener('error', () => im.remove());
+      embed.append(im);
+    }
     if (img && /^https:\/\//.test(img) && (!mode || mode === 'embed')) {
       const im = h('img.img', { src: img, alt: '' });
       im.addEventListener('error', () => im.remove());

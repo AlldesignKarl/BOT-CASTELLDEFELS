@@ -833,6 +833,29 @@ function createApp() {
   }
 
   // Nombres de usuarios a partir de su ID (para la lista de personas de confianza)
+  // Vista previa de la imagen de verificación (con lo que se está editando, antes de guardar)
+  const verifyPreviewCache = new Map();
+  api.get('/guilds/:guildId/verify-image.png', guildAccess, async (req, res) => {
+    const q = req.query;
+    const over = {
+      color: /^#[0-9a-f]{6}$/i.test(String(q.color || '')) ? String(q.color) : undefined,
+      mode: ['image', 'math', 'button', 'questions'].includes(q.mode) ? q.mode : undefined,
+      logoUrl: typeof q.logo === 'string' ? (/^https:\/\/\S{4,500}$/.test(q.logo) ? q.logo : '') : undefined,
+      buttonLabel: typeof q.label === 'string' ? q.label.slice(0, 80) : undefined,
+    };
+    const cfg = getConfig(req.guild.id);
+    const key = JSON.stringify([req.guild.id, cfg.general?.serverName || req.guild.name, over, cfg.verification.color, cfg.verification.captcha, cfg.verification.logoUrl, cfg.verification.buttonLabel]);
+    let buf = verifyPreviewCache.get(key);
+    if (!buf) {
+      buf = await require('../bot/modules/verification').verifyImage(req.guild, cfg, over).catch(() => null);
+      if (!buf) return res.status(503).json({ error: 'No se pudo generar la imagen' });
+      if (verifyPreviewCache.size > 40) verifyPreviewCache.clear();
+      verifyPreviewCache.set(key, buf);
+    }
+    res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=300' });
+    return res.send(buf);
+  });
+
   api.get('/guilds/:guildId/users', guildAccess, async (req, res) => {
     const ids = String(req.query.ids || '').split(',').filter((x) => /^\d{16,21}$/.test(x)).slice(0, 25);
     const out = [];

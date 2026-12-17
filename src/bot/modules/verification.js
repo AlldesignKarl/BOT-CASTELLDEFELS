@@ -10,6 +10,8 @@ const { captchaImage, randomCode } = require('../utils/images');
 const { botCanManageRole, canUse } = require('../utils/permissions');
 const { ts } = require('../utils/time');
 const { withBanner, keepBanner } = require('../utils/premium');
+const { verifyCard } = require('../utils/verifyCard');
+const { storeImage } = require('../utils/storedImages');
 
 // Captchas pendientes y bloqueos: se guardan en la base de datos (válido con varias instancias en Vercel)
 const CAPTCHA_TTL = 5 * 60_000;
@@ -47,8 +49,36 @@ async function publishPanel(guild, channelId) {
   const cfg = getConfig(guild.id);
   const channel = await getTextChannel(guild, channelId || cfg.verification.channel);
   if (!channel) throw new Error('No hay canal de verificación configurado o el bot no puede verlo.');
-  await channel.send(await withBanner(guild, panelPayload(guild), { kind: 'verify', subtitle: 'Pulsa el botón para acceder al servidor' }));
+  const payload = panelPayload(guild);
+  const c = cfg.verification;
+  // Imagen decorada con el logo, abajo del mensaje (si no se ha puesto una imagen propia)
+  if (!c.image && c.autoImage !== false) {
+    const buf = await verifyImage(guild, cfg).catch((e) => { console.error('[verificacion] imagen', e.message); return null; });
+    if (buf) {
+      const stored = await storeImage(guild.id, buf).catch(() => null);
+      if (stored?.url) payload.embeds[0].setImage(stored.url);
+      else {
+        payload.embeds[0].setImage('attachment://verificacion.png');
+        payload.files = [new AttachmentBuilder(buf, { name: 'verificacion.png' })];
+      }
+      await channel.send(payload);
+      return channel;
+    }
+  }
+  await channel.send(c.image ? payload : await withBanner(guild, payload, { kind: 'verify', subtitle: 'Pulsa el botón para acceder al servidor' }));
   return channel;
+}
+
+/** Imagen del panel de verificación con la configuración actual (o la que se esté probando en el panel). */
+function verifyImage(guild, cfg, over = {}) {
+  const c = cfg.verification;
+  return verifyCard({
+    serverName: cfg.general?.serverName || guild.name,
+    logoUrl: over.logoUrl ?? c.logoUrl,
+    accent: over.color ?? c.color,
+    mode: over.mode ?? c.captcha,
+    buttonLabel: over.buttonLabel ?? c.buttonLabel,
+  });
 }
 
 async function logVerification(guild, text, color) {
@@ -453,4 +483,4 @@ async function handleQuestions(interaction, action, args, ctx = {}) {
   return null;
 }
 
-module.exports = { publishPanel, panelPayload, components: { verify: handle, vq: handleQuestions }, handleQuestions, MessageFlags };
+module.exports = { publishPanel, panelPayload, verifyImage, components: { verify: handle, vq: handleQuestions }, handleQuestions, MessageFlags };
