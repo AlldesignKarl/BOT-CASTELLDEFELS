@@ -777,3 +777,12 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 700; fo
 .code-row .code-actions { display: inline-flex; gap: 4px; margin-left: auto; flex: none; }
 .code-row .code-actions .btn { min-width: 0; padding: 6px 9px; }
 @media (max-width: 900px) { .prem-buy { grid-template-columns: 1fr; } .prem-hero { padding: 22px; } .prem-hero h2 { font-size: 26px; } }
+
+/* Creador: aviso de cada minuto (cron-job.org) */
+.cron-card { margin-bottom: 18px; }
+.cron-card .mw-lines { margin: 4px 0 10px; }
+.cron-steps { margin: 6px 0 14px; padding-left: 22px; color: var(--muted, #A1A1AA); line-height: 1.6; }
+.cron-steps li + li { margin-top: 4px; }
+.cron-steps a { color: #FFC53D; font-weight: 600; }
+.cron-steps b { color: #fff; }
+.mw-row .help { margin: 0; }

@@ -677,6 +677,7 @@
     });
     main.lastChild.replaceWith(h('div',
       h('div.mod-hero', tile('👑', 'Configuración', 'lg'), h('div.grow', h('h2', 'Creador · ASTRIX Premium'), h('p', 'Solo tú ves esta página. Cobra como quieras (PayPal, Ko-fi, Bizum…) y entrega un código: el servidor lo canjea y Premium se activa solo.'))),
+      cronCard(),
       h('div.grid2',
         h('div',
           h('div.card', h('div.card-head', tile('🎟️', 'Configuración', 'sm'), h('div.grow', h('h3', 'Crear códigos'), h('p', 'Cada código vale para un servidor, una sola vez'))),
@@ -705,7 +706,66 @@
           h('div.card', h('div.card-head', tile('⭐', 'Configuración', 'sm'), h('div.grow', h('h3', `Servidores Premium · ${d.servers.filter((x) => x.active).length}`))),
             d.servers.length ? d.servers.map((x) => h('div.code-row', h('b.grow', x.name || x.guildId), h(`span.badge${x.active ? '.ok' : ''}`, x.active ? (x.lifetime ? 'Para siempre' : `Hasta ${new Date(x.until).toLocaleDateString('es-ES')}`) : 'Caducado'))) : h('p.muted', 'Ningún servidor todavía.'))))));
     const list = h('div.code-list', d.codes.map(codeRow));
-    main.querySelectorAll('.card')[1].append(list);
+    main.querySelectorAll('.grid2 .card')[1].append(list);
+  }
+
+  // Tarjeta del creador: aviso de cada minuto con cron-job.org (el bot crea la tarea con la API)
+  function cronCard() {
+    const card = h('div.card.cron-card', h('div.card-head', tile('⏱️', 'Configuración', 'sm'), h('div.grow', h('h3', 'Aviso de cada minuto'), h('p', 'Bienvenidas, registros, seguridad y ER:LC en Vercel'))), h('div.loader', h('div.spinner'), 'Comprobando…'));
+    const ago = (t) => {
+      const s = Math.round((Date.now() - t) / 1000);
+      if (s < 0) { const f = -s; return f < 60 ? `en ${f} s` : `en ${Math.round(f / 60)} min`; }
+      return s < 60 ? `hace ${s} s` : s < 3600 ? `hace ${Math.round(s / 60)} min` : s < 86400 ? `hace ${Math.round(s / 3600)} h` : `hace ${Math.round(s / 86400)} días`;
+    };
+    const draw = (d) => {
+      const body = [];
+      const line = (icon, title, text, ok = true) => body.push(h('div.mw-line', { class: ok ? 'ok' : 'bad' }, h('span.mw-ico', icon), h('div.grow', h('b', title), text ? h('div.help', text) : null)));
+      const w = d.watch || {};
+      if (w.companion) line('✅', 'Funcionando con la pieza 24/7', 'No hace falta nada más.');
+      else if (w.active) line('✅', `Funcionando · última revisión ${ago(w.lastTick)}`, 'El bot recibe el aviso cada minuto.');
+      else line('🕒', w.lastTick ? `Parado · última revisión ${ago(w.lastTick)}` : 'Aún no llega ningún aviso', d.connected ? 'Si acabas de activarlo, espera 1 o 2 minutos y pulsa «Comprobar».' : 'Actívalo abajo: tardas 2 minutos.', false);
+      if (d.connected) {
+        if (d.error) line('⚠️', d.missing ? 'La tarea ya no existe en cron-job.org' : 'No se pudo leer la tarea', d.missing ? 'Pulsa «Volver a configurar» y se crea otra.' : d.error, false);
+        else {
+          line(d.enabled ? (d.lastStatus === 1 || d.lastStatus === 0 ? '🟢' : '🔴') : '⏸️', `Tarea de cron-job.org nº ${d.jobId}: ${d.enabled ? d.lastStatusText : 'pausada'}`,
+            [d.lastExecution ? `Última vez ${ago(d.lastExecution)}` : null, d.nextExecution ? `próxima ${ago(d.nextExecution)}` : null].filter(Boolean).join(' · ') || null, d.enabled && d.lastStatus <= 1);
+        }
+        if (d.secretChanged) line('🔑', 'Has cambiado CRON_SECRET en Vercel', 'Pulsa «Volver a configurar» para que la tarea use el nuevo.', false);
+      }
+      const key = h('input.input', { type: 'password', placeholder: d.connected ? 'Clave guardada (pega otra solo si quieres cambiarla)' : 'Pega aquí la clave de la API de cron-job.org', autocomplete: 'off', spellcheck: 'false', maxlength: 200 });
+      const activate = h('button.btn.primary', {
+        onclick: (e) => busy(e.currentTarget, async () => {
+          try {
+            const r = await api('POST', '/creator/cron', { apiKey: key.value.trim() || undefined });
+            key.value = '';
+            toast(r.created ? `Tarea creada en cron-job.org (nº ${r.jobId}) ✅` : `Tarea nº ${r.jobId} configurada ✅`, 'ok');
+            if (r.disabledDuplicates) toast(`He pausado ${r.disabledDuplicates} tarea(s) repetida(s) que tenías a mano`, 'ok');
+            load(true);
+          } catch (err) { toast(err.message, 'error'); }
+        }),
+      }, d.connected ? '🔧 Volver a configurar' : '⚡ Activar automáticamente');
+      const extra = d.connected ? [
+        h('button.btn', { onclick: (e) => busy(e.currentTarget, () => load(true)) }, '🔄 Comprobar'),
+        h('button.btn.ghost', {
+          onclick: (e) => busy(e.currentTarget, async () => {
+            if (!confirm('¿Olvidar la clave de cron-job.org? La tarea sigue funcionando allí; solo dejarás de verla aquí.')) return;
+            try { await api('DELETE', '/creator/cron'); toast('Clave olvidada', 'ok'); load(true); } catch (err) { toast(err.message, 'error'); }
+          }),
+        }, 'Olvidar clave'),
+      ] : [];
+      const steps = d.connected ? null : h('ol.cron-steps',
+        h('li', 'Entra en ', h('a', { href: 'https://cron-job.org/', target: '_blank', rel: 'noopener' }, 'cron-job.org'), ' y crea una cuenta gratis (o inicia sesión).'),
+        h('li', 'Dentro de tu cuenta ve a ', h('b', 'Settings'), ' → apartado ', h('b', 'API'), ' y crea una clave nueva. No le pongas restricción de IP.'),
+        h('li', 'Copia la clave, pégala aquí abajo y pulsa ', h('b', '⚡ Activar automáticamente'), '. El bot crea la tarea solo.'));
+      card.replaceChildren(...[card.firstChild, h('div.mw-lines', body), steps,
+        h('div.field', h('label', '🔑 Clave de la API de cron-job.org'), key, h('div.help', 'Solo la usa el bot para crear y revisar la tarea. No se muestra nunca, ni aquí ni a nadie.')),
+        h('div.prem-links', activate, extra)].filter(Boolean));
+    };
+    const load = async (fresh) => {
+      try { draw(await api('GET', `/creator/cron${fresh ? '?fresh=1' : ''}`)); } catch (err) { card.lastChild.replaceWith(h('p.muted', err.message)); }
+    };
+    load(false);
+    return card;
   }
 
   const crumbs = (...items) => h('div.crumbs', h('a', { onclick: () => go(`#/g/${state.guild.guild.id}`) }, state.guild.guild.name), items.map((i) => [h('span', '›'), h('span', i)]));
@@ -923,6 +983,16 @@
   }
 
   // ───────── Bienvenidas automáticas: estado del aviso cada minuto ─────────
+  // Botón «Activar automáticamente» (solo el creador del bot: la tarea de cron-job.org es de todo el bot)
+  function autoCronHint() {
+    const G = state.guild;
+    if (G?.viewer?.creator) {
+      return h('div.mw-row', h('button.btn.small.primary', { onclick: () => go(`#/g/${G.guild.id}/creator`) }, '⚡ Activarlo automáticamente'),
+        h('span.help', 'Pegas una clave de cron-job.org y el bot crea la tarea solo.'));
+    }
+    return h('div.help', 'El creador del bot puede activarlo automáticamente desde su página «Creador».');
+  }
+
   function memberWatchBox(guildId, modCfg = {}, key = 'welcome') {
     const box = h('div.callout.mw', h('div.callout-icon', '⏳'), h('div.grow', h('b', 'Comprobando las bienvenidas automáticas…')));
     const ago = (t) => {
@@ -962,6 +1032,7 @@
         const code = h('code.mw-url', url);
         parts.push(h('div.mw-row', code, h('button.btn.small', { onclick: () => { navigator.clipboard?.writeText(url); toast('Dirección copiada'); } }, '📋 Copiar')));
         if (st.hasSecret) parts.push(h('div.help', 'Cambia TU_CRON_SECRET por el valor que pusiste en Vercel en la variable CRON_SECRET.'));
+        parts.push(autoCronHint());
       }
       const run = h('button.btn.small', {
         onclick: (e) => busy(e.currentTarget, async () => {
@@ -1033,7 +1104,7 @@
         else {
           const url = `${cron.cronUrl}${cron.hasSecret ? '?key=TU_CRON_SECRET' : ''}`;
           row('🕒', cron.lastTick ? `Cada minuto: parado · última revisión ${ago(cron.lastTick)}` : 'Cada minuto: aún sin activar', `Sin el aviso de cada minuto no salen ${what}. Crea una tarea gratis en cron-job.org que abra esta dirección cada minuto (la misma de las bienvenidas):`, false,
-            h('div.mw-row', h('code.mw-url', url), h('button.btn.small', { onclick: () => { navigator.clipboard?.writeText(url); toast('Dirección copiada'); } }, '📋 Copiar')));
+            [h('div.mw-row', h('code.mw-url', url), h('button.btn.small', { onclick: () => { navigator.clipboard?.writeText(url); toast('Dirección copiada'); } }, '📋 Copiar')), autoCronHint()]);
         }
         if (audit?.ok === false && audit.reason === 'permiso') row('🔒', 'El bot no puede leer el registro de auditoría', 'Dale el permiso «Ver el registro de auditoría» (o Administrador) al rol del bot.', false);
         if (key === 'automod' && cfg.flood && flood?.messagesSeen > 3 && !flood.contentSeen) row('💡', 'Para detectar mensajes repetidos, activa «Message Content Intent»', 'Portal de desarrolladores de Discord → tu app → Bot → Privileged Gateway Intents → Message Content Intent. El flood por rapidez ya funciona sin esto.', false);

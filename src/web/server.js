@@ -114,6 +114,7 @@ function createApp() {
   const botAvatar = require('../discord/avatar');
   const guard = require('../bot/modules/guard');
   const memberWatch = require('../bot/modules/memberWatch');
+  const cronJob = require('../bot/modules/cronJob');
   const modWatch = require('../bot/modules/modWatch');
   const automod = require('../bot/modules/automod');
   const logs = require('../bot/modules/logs');
@@ -777,6 +778,26 @@ function createApp() {
       .sort((a, b) => (a.rawPosition ?? a.position ?? 0) - (b.rawPosition ?? b.position ?? 0))
       .map((c) => ({ id: c.id, name: c.name, parent: c.parent?.name || null }));
     return res.json({ channels: list, saved: await premiumMod.announceChannel(guild.id) });
+  });
+
+  // Aviso de cada minuto automático (cron-job.org): el creador pega la clave y el bot crea la tarea
+  api.get('/creator/cron', creatorOnly, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const [job, watch] = await Promise.all([cronJob.status({ fresh: !!req.query.fresh }), memberWatch.watchStatus(null)]);
+    res.json({ ...job, cronUrl: `${publicBaseUrl(req)}/api/cron`, hasSecret: !!process.env.CRON_SECRET, watch });
+  });
+  api.post('/creator/cron', writeLimit, creatorOnly, async (req, res) => {
+    try {
+      const r = await cronJob.setup({ apiKey: req.body?.apiKey, cronUrl: `${publicBaseUrl(req)}/api/cron`, by: req.session.user.id });
+      console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) activó el aviso de cada minuto en cron-job.org (tarea ${r.jobId})`);
+      res.json({ ok: true, ...r });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+  api.delete('/creator/cron', writeLimit, creatorOnly, async (req, res) => {
+    await cronJob.forget();
+    res.json({ ok: true });
   });
 
   api.post('/guilds/:guildId/actions/:action', writeLimit, guildAccess, async (req, res) => {
