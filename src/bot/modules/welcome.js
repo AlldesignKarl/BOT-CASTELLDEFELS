@@ -23,6 +23,7 @@ async function buildMemberMessage(member, kind) {
       name: vars['user.name'],
       subtitle: fill(c.cardSubtitle, vars),
       background: c.cardBackground,
+      style: c.cardStyle,
       accent: c.color,
       serverName: vars.server || member.guild.name,
       serverIcon: member.guild.iconURL?.({ extension: 'png', size: 256 }),

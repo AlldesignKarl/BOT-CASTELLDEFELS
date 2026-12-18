@@ -285,6 +285,7 @@ function photoBackdrop(ctx, img, W, H, accent, { gray = false } = {}) {
  *         serverName, serverIcon, memberCount, date, userId }
  */
 async function memberCard(opts) {
+  if (opts.style !== 'pase') return photoMemberCard(opts);
   const canvasLib = lib();
   if (!canvasLib) return null;
   const goodbye = opts.kind === 'goodbye';
@@ -553,6 +554,209 @@ async function memberCard(opts) {
   return canvas.toBuffer('image/png');
 }
 
+// ───────────────────────── Bienvenida / despedida con foto ─────────────────────────
+const path = require('path');
+const DEFAULT_PHOTO = path.join(__dirname, '..', '..', '..', 'assets', 'card-bg-default.jpg');
+let defaultPhoto = null;
+async function loadDefaultPhoto(canvasLib) {
+  if (defaultPhoto) return defaultPhoto;
+  try { defaultPhoto = await canvasLib.loadImage(require('fs').readFileSync(DEFAULT_PHOTO)); } catch { defaultPhoto = null; }
+  return defaultPhoto;
+}
+const mix = (hex, to, t) => {
+  const a = parseInt(hex.slice(1), 16);
+  const b = parseInt(to.slice(1), 16);
+  const ch = (sh) => Math.round(((a >> sh) & 255) * (1 - t) + ((b >> sh) & 255) * t);
+  return `#${[16, 8, 0].map((sh) => ch(sh).toString(16).padStart(2, '0')).join('')}`;
+};
+
+/**
+ * Foto de fondo a pantalla completa, el avatar en el centro con un aro de luz y el texto grande debajo
+ * (1280×640). Sin fondo propio usa la foto de ASTRIX (assets/card-bg-default.jpg).
+ */
+async function photoMemberCard(opts) {
+  const canvasLib = lib();
+  if (!canvasLib) return null;
+  const goodbye = opts.kind === 'goodbye';
+  const accent = /^#[0-9a-f]{6}$/i.test(opts.accent || '') ? opts.accent : (goodbye ? '#F43F5E' : '#3B9CFF');
+  const W = 1280;
+  const H = 640;
+  const canvas = canvasLib.createCanvas(W, H);
+  const ctx = canvas.getContext('2d');
+  const [custom, avatar] = await Promise.all([opts.background ? fetchImage(opts.background) : null, fetchImage(opts.avatarUrl)]);
+  const bg = custom || await loadDefaultPhoto(canvasLib);
+
+  // ── Fondo: la foto entera, un poco más oscura en los bordes y abajo para que se lea el texto ──
+  ctx.fillStyle = '#05060A';
+  ctx.fillRect(0, 0, W, H);
+  if (bg) {
+    if (goodbye) ctx.filter = 'grayscale(0.55) brightness(0.85)';
+    drawCover(ctx, bg, 0, 0, W, H);
+    ctx.filter = 'none';
+  } else premiumBackground(ctx, W, H, accent, BRAND.sea);
+  ctx.fillStyle = goodbye ? 'rgba(8,6,10,0.30)' : 'rgba(4,6,14,0.18)';
+  ctx.fillRect(0, 0, W, H);
+  const vig = ctx.createRadialGradient(W / 2, H * 0.42, H * 0.25, W / 2, H * 0.5, W * 0.7);
+  vig.addColorStop(0, 'rgba(0,0,0,0)');
+  vig.addColorStop(1, 'rgba(0,0,0,0.62)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, W, H);
+  const low = ctx.createLinearGradient(0, H * 0.5, 0, H);
+  low.addColorStop(0, 'rgba(0,0,0,0)');
+  low.addColorStop(1, 'rgba(0,0,0,0.78)');
+  ctx.fillStyle = low;
+  ctx.fillRect(0, H * 0.5, W, H * 0.5);
+  // Luz del color del módulo detrás del avatar
+  const ax = W / 2;
+  const ay = 238;
+  const r = 128;
+  const halo = ctx.createRadialGradient(ax, ay, r * 0.6, ax, ay, r * 2.6);
+  halo.addColorStop(0, rgba(accent, 0.12));
+  halo.addColorStop(1, rgba(accent, 0));
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, W, H);
+
+  // ── Servidor (arriba a la izquierda) ──
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+  await serverBadge(ctx, 34, 30, 44, { iconUrl: opts.serverIcon, name: opts.serverName, accent });
+  const sName = cleanText(opts.serverName || 'Servidor de rol').toUpperCase();
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.8)';
+  ctx.shadowBlur = 10;
+  fitText(ctx, sName, 'CastBlack', 22, 420, 13);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(sName, 92, 58);
+  ctx.font = '13px CastBold';
+  ctx.fillStyle = mix(accent, '#FFFFFF', 0.45);
+  spacedText(ctx, goodbye ? 'HA SALIDO DEL SERVIDOR' : 'NUEVO MIEMBRO', 92, 79, 3);
+  ctx.restore();
+  // Número de miembro (arriba a la derecha)
+  const count = Number(opts.memberCount) || 0;
+  if (count) {
+    const txt = goodbye ? `AHORA SOMOS ${count.toLocaleString('es-ES')}` : `MIEMBRO #${count.toLocaleString('es-ES')}`;
+    ctx.font = '17px CastBold';
+    const tw = ctx.measureText(txt).width + 2 * (txt.length - 1) + 40;
+    roundRect(ctx, W - 34 - tw, 34, tw, 42, 21);
+    ctx.fillStyle = 'rgba(8,10,18,0.55)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    spacedText(ctx, txt, W - 34 - tw / 2, 61, 2, 'center');
+  }
+
+  // ── Avatar con aro de luz ──
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(ax, ay, r + 26, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+  ctx.save();
+  ctx.shadowColor = rgba(accent, 0.35);
+  ctx.shadowBlur = 22;
+  const ring = ctx.createLinearGradient(ax - r, ay - r, ax + r, ay + r);
+  ring.addColorStop(0, mix(accent, '#FFFFFF', 0.7));
+  ring.addColorStop(0.5, mix(accent, '#FFFFFF', 0.35));
+  ring.addColorStop(1, mix(accent, '#000000', 0.2));
+  ctx.fillStyle = ring;
+  ctx.beginPath(); ctx.arc(ax, ay, r + 8, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = '#07080D';
+  ctx.beginPath(); ctx.arc(ax, ay, r + 3, 0, Math.PI * 2); ctx.fill();
+  ctx.save();
+  ctx.beginPath(); ctx.arc(ax, ay, r, 0, Math.PI * 2); ctx.clip();
+  if (avatar) {
+    if (goodbye) ctx.filter = 'grayscale(0.8)';
+    ctx.drawImage(avatar, ax - r, ay - r, r * 2, r * 2);
+    ctx.filter = 'none';
+  } else {
+    const ag = ctx.createLinearGradient(ax - r, ay - r, ax + r, ay + r);
+    ag.addColorStop(0, mix(accent, '#000000', 0.35));
+    ag.addColorStop(1, '#0B0B10');
+    ctx.fillStyle = ag;
+    ctx.fillRect(ax - r, ay - r, r * 2, r * 2);
+    ctx.font = '110px CastBlack';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(cleanText(opts.name).charAt(0).toUpperCase() || '?', ax, ay + 6);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+  }
+  const gl = ctx.createLinearGradient(ax - r, ay - r, ax + r * 0.2, ay + r * 0.3);
+  gl.addColorStop(0, 'rgba(255,255,255,0.16)');
+  gl.addColorStop(0.5, 'rgba(255,255,255,0)');
+  ctx.fillStyle = gl;
+  ctx.fillRect(ax - r, ay - r, r * 2, r * 2);
+  ctx.restore();
+
+  // ── Textos: título en mayúsculas espaciadas, nombre elegante y subtítulo fino ──
+  ctx.textAlign = 'left';
+  const title = cleanText(opts.title).toUpperCase() || (goodbye ? 'HASTA PRONTO' : 'BIENVENIDO/A');
+  const spacing = 9;
+  let tSize = 34;
+  ctx.font = `${tSize}px CastBold`;
+  const spacedW = () => ctx.measureText(title).width + spacing * Math.max(0, title.length - 1);
+  while (spacedW() > W - 360 && tSize > 16) { tSize -= 1; ctx.font = `${tSize}px CastBold`; }
+  const tW = spacedW();
+  const ty = 456;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.8)';
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = mix(accent, '#FFFFFF', 0.65);
+  spacedText(ctx, title, ax, ty, spacing, 'center');
+  ctx.restore();
+  // Líneas finas a los lados del título
+  for (const dir of [-1, 1]) {
+    const x1 = ax + dir * (tW / 2 + 22);
+    const x2 = ax + dir * (tW / 2 + 22 + 90);
+    const lg = ctx.createLinearGradient(x1, 0, x2, 0);
+    lg.addColorStop(0, rgba(mix(accent, '#FFFFFF', 0.4), 0.6));
+    lg.addColorStop(1, rgba(accent, 0));
+    ctx.fillStyle = lg;
+    ctx.fillRect(Math.min(x1, x2), ty - tSize * 0.36, Math.abs(x2 - x1), 2);
+  }
+
+  ctx.textAlign = 'center';
+  const name = cleanText(opts.name) || 'Usuario';
+  const ns = fitText(ctx, name, 'CastSemi', 58, W - 300, 22);
+  const ny = ty + 22 + ns * 0.95;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.85)';
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = 3;
+  const nameG = ctx.createLinearGradient(0, ny - ns, 0, ny);
+  nameG.addColorStop(0, '#FFFFFF');
+  nameG.addColorStop(1, mix(accent, '#FFFFFF', 0.9));
+  ctx.fillStyle = nameG;
+  ctx.fillText(name, ax, ny);
+  ctx.restore();
+
+  const sub = cleanText(opts.subtitle);
+  if (sub) {
+    ctx.textAlign = 'left';
+    ctx.font = '19px CastRegular';
+    let sSize = 19;
+    while (ctx.measureText(sub).width + 2 * (sub.length - 1) > W - 360 && sSize > 12) { sSize -= 1; ctx.font = `${sSize}px CastRegular`; }
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.9)';
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = 'rgba(255,255,255,0.78)';
+    spacedText(ctx, sub, ax, Math.min(H - 30, ny + 40), 2, 'center');
+    ctx.restore();
+  }
+  // Línea de luz abajo
+  const line = ctx.createLinearGradient(W * 0.3, 0, W * 0.7, 0);
+  line.addColorStop(0, rgba(accent, 0));
+  line.addColorStop(0.5, rgba(accent, 0.35));
+  line.addColorStop(1, rgba(accent, 0));
+  ctx.fillStyle = line;
+  ctx.fillRect(W * 0.3, H - 6, W * 0.4, 3);
+  return canvas.toBuffer('image/png');
+}
+
 // ───────────────────────── Cabeceras de paneles ─────────────────────────
 const KINDS = {
   verify: { eyebrow: 'Verificación', accent: '#22C55E' },
@@ -691,7 +895,7 @@ function keepBanner(msg, payload) {
 }
 
 module.exports = {
-  memberCard, bannerImage, withBanner, keepBanner, KINDS,
+  memberCard, photoMemberCard, bannerImage, withBanner, keepBanner, KINDS,
   // Piezas para otros diseños (banco, ranking...)
   BRAND, premiumBackground, photoBackdrop, brandLine, gradientText, pill, serverBadge, spacedText, barcode, drawGlyph, fitLine,
 };

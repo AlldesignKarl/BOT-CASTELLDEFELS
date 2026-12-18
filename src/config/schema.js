@@ -107,7 +107,14 @@ const modules = [
       { key: 'color', type: 'color', label: 'Color', default: '#22C55E' },
       { key: 'thumbnail', type: 'boolean', label: 'Mostrar avatar en miniatura', default: true },
       { key: 'image', type: 'url', label: 'Imagen fija (sustituye a la imagen generada)', default: '' },
-      { key: 'cardBackground', type: 'url', label: 'Fondo de la imagen generada', default: '' },
+      {
+        key: 'cardStyle', type: 'select', label: 'Diseño de la imagen generada', default: 'foto',
+        options: [
+          { value: 'foto', label: 'Foto de fondo con el avatar en el centro' },
+          { value: 'pase', label: 'Pase de acceso (diseño anterior)' },
+        ],
+      },
+      { key: 'cardBackground', type: 'url', label: 'Fondo de la imagen generada', default: '', help: 'Vacío = la foto de noche nevada con la policía que trae el bot.' },
       { key: 'cardTitle', type: 'string', label: 'Título de la imagen generada', default: 'BIENVENIDO/A', max: 40 },
       { key: 'cardSubtitle', type: 'string', label: 'Subtítulo de la imagen generada', default: 'Eres el miembro #{memberCount}', max: 80 },
       { key: 'autoRoles', type: 'roles', label: 'Roles automáticos al entrar', default: [] },
@@ -142,7 +149,14 @@ const modules = [
       { key: 'color', type: 'color', label: 'Color', default: '#EF4444' },
       { key: 'thumbnail', type: 'boolean', label: 'Mostrar avatar en miniatura', default: true },
       { key: 'image', type: 'url', label: 'Imagen fija (sustituye a la imagen generada)', default: '' },
-      { key: 'cardBackground', type: 'url', label: 'Fondo de la imagen generada', default: '' },
+      {
+        key: 'cardStyle', type: 'select', label: 'Diseño de la imagen generada', default: 'foto',
+        options: [
+          { value: 'foto', label: 'Foto de fondo con el avatar en el centro' },
+          { value: 'pase', label: 'Pase de acceso (diseño anterior)' },
+        ],
+      },
+      { key: 'cardBackground', type: 'url', label: 'Fondo de la imagen generada', default: '', help: 'Vacío = la foto de noche nevada con la policía que trae el bot.' },
       { key: 'cardTitle', type: 'string', label: 'Título de la imagen generada', default: 'HASTA PRONTO', max: 40 },
       { key: 'cardSubtitle', type: 'string', label: 'Subtítulo de la imagen generada', default: 'Ahora somos {memberCount}', max: 80 },
     ],
