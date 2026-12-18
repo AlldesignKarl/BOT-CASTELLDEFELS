@@ -12,9 +12,15 @@
  *   al mes. Si cada minuto se consultara, nunca dormiría y se acabarían las horas (el bot dejaría de ir).
  *   Así, en una revisión normal NO se toca la base de datos: solo cuando de verdad entra o sale alguien.
  *
+ * Vercel puede usar una instancia NUEVA (memoria vacía) en cualquier aviso. Para que no se pierda nada:
+ *  - Entradas: no hace falta la lista anterior. Discord dice cuándo entró cada miembro (joined_at): a quien
+ *    entró hace menos de 10 min y aún no se ha saludado (reclamo en la base de datos) se le da la bienvenida.
+ *  - Salidas: la última lista también se guarda en la base de datos, pero SOLO cuando cambia (alguien entra
+ *    o sale) o cuando no hay ninguna. Una instancia nueva la lee una vez y así detecta quién se ha ido.
+ *
  * Seguridad:
- *  - Si no hay revisión reciente (menos de 3 min) en esta instancia, solo se toma la foto: nunca se saluda
- *    o despide en bloque a partir de una lista vieja.
+ *  - Nunca se saluda a gente antigua (solo a quien entró hace menos de 10 min) ni se despide a partir de
+ *    una lista de hace más de 30 min.
  *  - Cada bienvenida/despedida se «reclama» en la base de datos antes de enviarse: aunque Vercel use dos
  *    instancias a la vez, nunca sale dos veces.
  *  - Si la lista llega vacía o falla la descarga, no se hace nada.
@@ -37,7 +43,9 @@ const TASKS_EVERY_MS = 60 * 60_000; // tareas programadas (sorteos, sanciones...
 const ACTIVE_WINDOW_MS = 75 * 60_000;
 const HEARTBEAT_KEY = 'companion:heartbeat';
 
+const SNAP_MAX_AGE_MS = 30 * 60_000; // lista guardada en la base de datos: válida para despedidas 30 min
 const statusKey = (gid) => `memberwatch:status:${gid}`;
+const snapKey = (gid) => `memberwatch:snap:${gid}`;
 
 // Estado en memoria de esta instancia
 const snapshots = new Map(); // guildId → { at, members: Map(id → joined_at) }
@@ -112,16 +120,35 @@ async function watchGuild(client, guildId, { hydrateGuild, now = Date.now() } = 
     return { skipped: 'lista-vacia' };
   }
 
-  const prev = snapshots.get(guildId);
-  snapshots.set(guildId, { at: now, members: new Map([...current].map(([id, m]) => [id, m.joined_at || ''])) });
+  const ids = new Map([...current].map(([id, m]) => [id, m.joined_at || '']));
+  // Lista anterior: la de la memoria si es reciente; si no (instancia nueva), la guardada en la base de datos
+  let prev = snapshots.get(guildId);
+  let prevFrom = 'memoria';
   if (!prev || now - prev.at > STALE_MS) {
-    remember(guildId, { ok: true, members: current.size, baseline: true });
-    return { baseline: true, members: current.size };
+    prev = null;
+    const saved = await db.kvGet(snapKey(guildId)).catch(() => null);
+    if (saved?.m && now - Number(saved.at) < SNAP_MAX_AGE_MS) {
+      prev = { at: Number(saved.at), members: new Map(Object.entries(saved.m)) };
+      prevFrom = 'base de datos';
+    }
   }
+  // La lista nueva se da por buena solo cuando ya se ha atendido a quien entró o salió
+  const keep = () => snapshots.set(guildId, { at: now, members: ids });
 
-  const joined = [...current.keys()].filter((id) => !prev.members.has(id));
-  const left = [...prev.members.keys()].filter((id) => !current.has(id));
+  // Entradas: quien entró hace menos de 10 min y no estaba en la lista anterior (o no hay lista)
+  const joined = [...current.values()]
+    .filter((m) => m.joined_at && now - Date.parse(m.joined_at) < RECENT_JOIN_MS && !(prev && prev.members.has(m.user.id)))
+    .map((m) => m.user.id);
+  const left = prev ? [...prev.members.keys()].filter((id) => !current.has(id)) : [];
+  const saveSnap = () => { keep(); return db.kvSet(snapKey(guildId), { at: now, m: Object.fromEntries(ids) }, 7 * 86_400_000).catch(() => {}); };
   if (!joined.length && !left.length) {
+    if (!prev) {
+      // Primera lista (no había ninguna): se guarda para poder detectar salidas desde otra instancia
+      await saveSnap();
+      remember(guildId, { ok: true, members: current.size, baseline: true });
+      return { baseline: true, members: current.size };
+    }
+    keep();
     remember(guildId, { ok: true, members: current.size });
     return { joined: 0, left: 0, members: current.size };
   }
@@ -129,10 +156,12 @@ async function watchGuild(client, guildId, { hydrateGuild, now = Date.now() } = 
   // ── Ha entrado o salido alguien: a partir de aquí sí se usa la base de datos ──
   const cfg = await loadConfig(guildId, 60_000);
   if (!needsWatch(cfg)) {
+    await saveSnap();
     remember(guildId, { ok: true, members: current.size, idle: true });
     return { skipped: 'sin-modulos', members: current.size };
   }
   if (await companionAlive()) {
+    await saveSnap();
     remember(guildId, { ok: true, members: current.size, companion: true });
     return { silent: true, members: current.size };
   }
@@ -140,7 +169,6 @@ async function watchGuild(client, guildId, { hydrateGuild, now = Date.now() } = 
   const massLeave = left.length > Math.max(MAX_LEAVES_PER_TICK, prev.members.size * 0.2);
   const allRecent = joined
     .map((id) => current.get(id))
-    .filter((m) => !m.joined_at || now - Date.parse(m.joined_at) < RECENT_JOIN_MS)
     .sort((a, b) => Date.parse(a.joined_at || 0) - Date.parse(b.joined_at || 0));
   // Seguridad (antirraid, edad de la cuenta): a quien se expulsa no se le da la bienvenida
   const guard = require('./guard');
@@ -189,7 +217,8 @@ async function watchGuild(client, guildId, { hydrateGuild, now = Date.now() } = 
       }
     }
   }
-  remember(guildId, { ok: true, members: current.size, joined: joined.length, left: left.length, welcomed, farewelled, massLeave });
+  remember(guildId, { ok: true, members: current.size, joined: joined.length, left: left.length, welcomed, farewelled, massLeave, prevFrom });
+  await saveSnap();
   await persistStatus([guildId]);
   return { joined: welcomed, left: farewelled, members: current.size, massLeave, event: true };
 }
