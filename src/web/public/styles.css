@@ -752,6 +752,7 @@ body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-i
 .prem-hero.on { border-color: rgba(34, 197, 94, .45); }
 .prem-glow { position: absolute; inset: -40% auto auto -10%; width: 60%; height: 180%; background: radial-gradient(closest-side, rgba(255, 176, 32, .28), transparent); pointer-events: none; }
 .prem-star { position: relative; width: 74px; height: 74px; border-radius: 22px; display: grid; place-items: center; font-size: 38px; background: rgba(255, 176, 32, .14); box-shadow: inset 0 0 0 1px rgba(255, 176, 32, .4), 0 0 40px -6px rgba(255, 176, 32, .7); flex: none; }
+.prem-star img { width: 60px; height: 60px; object-fit: contain; filter: drop-shadow(0 0 10px rgba(255, 190, 60, .55)); }
 .prem-hero .grow { position: relative; flex: 1; min-width: 220px; }
 .prem-hero h2 { margin: 2px 0 6px; font-size: 32px; letter-spacing: -.8px; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .prem-hero p { margin: 0; color: #d6d6dc; }

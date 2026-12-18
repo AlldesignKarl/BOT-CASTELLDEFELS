@@ -590,7 +590,7 @@
     main.lastChild.replaceWith(h('div.prem',
       h(`div.prem-hero${st.active ? '.on' : ''}`,
         h('div.prem-glow'),
-        h('div.prem-star', '⭐'),
+        h('div.prem-star', h('img', { src: '/brand-logo-gold', alt: 'ASTRIX', onerror: (e) => { e.currentTarget.replaceWith('⭐'); } })),
         h('div.grow',
           h('div.prem-eyebrow', st.active ? 'TU SERVIDOR ES PREMIUM' : 'MEJORA TU SERVIDOR'),
           h('h2', 'ASTRIX Premium'),

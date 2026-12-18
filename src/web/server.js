@@ -1077,6 +1077,13 @@ function createApp() {
     res.set({ 'Content-Type': BRAND_LOGO.type, 'Cache-Control': 'public, max-age=3600', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" });
     return res.sendFile(BRAND_LOGO.file);
   });
+  // Logo de ASTRIX en dorado (página Premium)
+  app.get('/brand-logo-gold', (req, res) => {
+    const p = path.join(__dirname, '..', '..', 'assets', 'brand-logo-gold.png');
+    if (!fs.existsSync(p)) return res.status(404).end();
+    res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600' });
+    return res.sendFile(p);
+  });
   app.get('/logo.png', (req, res) => {
     const logo = path.join(__dirname, '..', '..', 'assets', 'logo.png');
     if (fs.existsSync(logo)) return res.sendFile(logo, { maxAge: '1h' });
