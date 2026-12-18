@@ -94,16 +94,13 @@ async function vote(guild, id, userId, value) {
   const s = await get(id);
   if (!s || s.guild_id !== guild.id) throw new Error('No existe esa sugerencia.');
   if (!['pendiente', 'estudio'].includes(s.status)) throw new Error('Esa sugerencia ya está cerrada.');
-  const cur = await db.get('SELECT vote FROM suggestion_votes WHERE suggestion_id = ? AND user_id = ?', id, userId);
-  let result;
-  if (cur && Number(cur.vote) === value) {
-    await db.run('DELETE FROM suggestion_votes WHERE suggestion_id = ? AND user_id = ?', id, userId);
-    result = 'removed';
-  } else {
-    await db.run('INSERT INTO suggestion_votes (suggestion_id, user_id, vote) VALUES (?, ?, ?) ON CONFLICT (suggestion_id, user_id) DO UPDATE SET vote = excluded.vote', id, userId, value);
-    result = cur ? 'changed' : 'added';
+  // El voto es definitivo: no se puede quitar ni cambiar
+  const added = (await db.run('INSERT INTO suggestion_votes (suggestion_id, user_id, vote) VALUES (?, ?, ?) ON CONFLICT (suggestion_id, user_id) DO NOTHING', id, userId, value)).changes;
+  if (!added) {
+    const cur = await db.get('SELECT vote FROM suggestion_votes WHERE suggestion_id = ? AND user_id = ?', id, userId);
+    return { s, result: 'already', vote: Number(cur?.vote) };
   }
-  return { s, result };
+  return { s, result: 'added' };
 }
 
 async function review(guild, id, reviewerId, status, note) {
@@ -171,9 +168,10 @@ async function handle(interaction, action, args) {
       return reply.success(interaction, `¡Gracias! Tu sugerencia **#${s.number}** ya está publicada en <#${s.channel_id}> para que la comunidad la vote. 💡`);
     }
     if (action === 'up' || action === 'down') {
-      const { s, result } = await vote(guild, id, interaction.user.id, action === 'up' ? 1 : -1);
+      const { s, result, vote: prev } = await vote(guild, id, interaction.user.id, action === 'up' ? 1 : -1);
+      if (result === 'already') return reply.info(interaction, `✅ Ya has votado ${prev === 1 ? '**a favor** 👍' : '**en contra** 👎'}. El voto es definitivo y no se puede quitar ni cambiar.`);
       await interaction.update(await payload(guild, s));
-      const txt = result === 'removed' ? 'Has quitado tu voto.' : action === 'up' ? 'Has votado **a favor** 👍' : 'Has votado **en contra** 👎';
+      const txt = `${action === 'up' ? 'Has votado **a favor** 👍' : 'Has votado **en contra** 👎'}. El voto es definitivo.`;
       keepAlive(interaction.followUp({ content: txt, flags: 64 }).catch(() => {}));
       return null;
     }

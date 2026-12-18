@@ -186,17 +186,13 @@ async function handlePoll(interaction, action, args) {
   if (!p || p.ended) return reply.error(interaction, 'Esta encuesta ya está cerrada.');
   const options = JSON.parse(p.options);
   if (!(idx >= 0 && idx < options.length)) return reply.error(interaction, 'Opción no válida.');
-  const has = (await db.get('SELECT 1 FROM poll_votes WHERE poll_id = ? AND user_id = ? AND option_index = ?', id, interaction.user.id, idx));
-  let msg;
-  if (has) {
-    (await db.run('DELETE FROM poll_votes WHERE poll_id = ? AND user_id = ? AND option_index = ?', id, interaction.user.id, idx));
-    msg = `Has quitado tu voto de **${options[idx]}**.`;
-  } else {
-    if (!p.multiple) (await db.run('DELETE FROM poll_votes WHERE poll_id = ? AND user_id = ?', id, interaction.user.id));
-    (await db.run('INSERT INTO poll_votes (poll_id, user_id, option_index) VALUES (?, ?, ?)', id, interaction.user.id, idx));
-    msg = `Has votado **${options[idx]}**. ✅`;
-  }
-  await reply.success(interaction, msg);
+  // El voto es definitivo: no se puede quitar ni cambiar (con voto múltiple se pueden añadir más opciones)
+  const mine = (await db.all('SELECT option_index FROM poll_votes WHERE poll_id = ? AND user_id = ?', id, interaction.user.id)).map((r) => Number(r.option_index));
+  if (mine.includes(idx)) return reply.info(interaction, `✅ Ya has votado **${options[idx]}**. El voto es definitivo y no se puede quitar.`);
+  if (mine.length && !p.multiple) return reply.info(interaction, `✅ Ya has votado **${options[mine[0]]}**. El voto es definitivo y no se puede cambiar.`);
+  const added = (await db.run('INSERT INTO poll_votes (poll_id, user_id, option_index) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', id, interaction.user.id, idx)).changes;
+  if (!added) return reply.info(interaction, `✅ Ya has votado **${options[idx]}**. El voto es definitivo.`);
+  await reply.success(interaction, `Has votado **${options[idx]}**. ✅ El voto es definitivo.`);
   debounce(`poll:${id}`, 2500, () => refreshPoll(interaction.guild, id));
   return null;
 }
@@ -457,14 +453,10 @@ async function handleVote(interaction, action, args) {
   }
   if (action !== 'vote') return null;
   if (v.ended) return reply.error(interaction, 'La votación ya ha terminado.');
-  const exists = (await db.get('SELECT 1 FROM server_vote_entries WHERE vote_id = ? AND user_id = ?', id, interaction.user.id));
-  if (exists) {
-    (await db.run('DELETE FROM server_vote_entries WHERE vote_id = ? AND user_id = ?', id, interaction.user.id));
-    await reply.info(interaction, 'Has retirado tu voto.');
-  } else {
-    (await db.run('INSERT INTO server_vote_entries (vote_id, user_id) VALUES (?, ?)', id, interaction.user.id));
-    await reply.success(interaction, '¡Voto registrado! ✅ Te avisaremos cuando se abra.');
-  }
+  // El voto es definitivo: si ya has votado, no se puede quitar
+  const added = (await db.run('INSERT INTO server_vote_entries (vote_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING', id, interaction.user.id)).changes;
+  if (!added) return reply.info(interaction, '✅ Ya has votado en esta votación. El voto es definitivo y no se puede quitar.');
+  await reply.success(interaction, '¡Voto registrado! ✅ Te avisaremos cuando se abra. El voto es definitivo.');
   if (await voteCount(id) >= v.required) await finishVote(interaction.guild, id, 'success');
   else debounce(`svote:${id}`, 2500, () => refreshVote(interaction.guild, id));
   return null;
