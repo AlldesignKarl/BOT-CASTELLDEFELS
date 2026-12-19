@@ -1828,6 +1828,13 @@
       im.addEventListener('error', () => im.remove());
       embed.append(im);
     }
+    // Donaciones sin imagen propia: la imagen decorada que pone el bot
+    if (p.autoImage === 'donations' && !img && c.autoImage !== false) {
+      const qs = new URLSearchParams({ color: c.cardColor || '', xmas: c.christmas === false ? '0' : '1', font: c.titleStyle || 'cursiva', sub: c.cardSubtitle || '', perks: c.cardPerks || '', btn: c.cardButton || '', bg: c.cardBackground || '' });
+      const im = h('img.img', { src: `/api/guilds/${G.guild.id}/donation-image.png?${qs}`, alt: 'Imagen de donaciones' });
+      im.addEventListener('error', () => im.remove());
+      embed.append(im);
+    }
     if (img && /^https:\/\//.test(img) && (!mode || mode === 'embed')) {
       const im = h('img.img', { src: img, alt: '' });
       im.addEventListener('error', () => im.remove());

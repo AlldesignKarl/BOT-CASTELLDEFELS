@@ -1,5 +1,5 @@
 /** Solicitudes de roles, accesorios y texturas; donaciones; horarios. */
-const { ButtonStyle } = require('discord.js');
+const { ButtonStyle, AttachmentBuilder } = require('discord.js');
 const db = require('../../database');
 const { getConfig } = require('../../config');
 const { DAYS, DAY_LABELS } = require('../../config/schema');
@@ -8,6 +8,8 @@ const { getTextChannel, dm, sendLog, button, linkButton, row, buildModal, getMod
 const { canUse, botCanManageRole } = require('../utils/permissions');
 const { ts } = require('../utils/time');
 const { withBanner, keepBanner } = require('../utils/premium');
+const { donationCard } = require('../utils/donationCard');
+const { storeImage } = require('../utils/storedImages');
 
 // ═════════════════════════ SOLICITUD DE ROLES ═════════════════════════
 const getRoleRequest = async (id) => (await db.get('SELECT * FROM role_requests WHERE id = ?', id)) || null;
@@ -257,11 +259,43 @@ function donationsPayload(guild) {
   return { embeds: [embed], components: c.paymentLink ? [row(linkButton(c.paymentLink, c.paymentLabel || 'Donar', '💳'))] : [] };
 }
 
+/** Imagen decorada del panel de donaciones. `over` = valores que se están editando en el panel (vista previa). */
+function donationImage(guild, cfg, over = {}) {
+  const c = { ...cfg.donations, ...Object.fromEntries(Object.entries(over).filter(([, v]) => v !== undefined)) };
+  return donationCard({
+    serverName: cfg.general?.serverName || guild.name,
+    logoUrl: cfg.general?.logoUrl || guild.iconURL?.({ extension: 'png', size: 256 }) || null,
+    accent: c.cardColor,
+    christmas: c.christmas !== false,
+    titleStyle: c.titleStyle,
+    subtitle: c.cardSubtitle,
+    perks: String(c.cardPerks || '').split('\n'),
+    button: c.cardButton,
+    background: c.cardBackground || null,
+  });
+}
+
 async function publishDonations(guild, channelId) {
   const cfg = getConfig(guild.id);
-  const channel = await getTextChannel(guild, channelId || cfg.donations.channel);
+  const c = cfg.donations;
+  const channel = await getTextChannel(guild, channelId || c.channel);
   if (!channel) throw new Error('No hay canal de donaciones configurado.');
-  await channel.send(await withBanner(guild, donationsPayload(guild), { kind: 'donations', subtitle: 'Gracias por apoyar al servidor' }));
+  const payload = donationsPayload(guild);
+  if (!c.image && c.autoImage !== false) {
+    const buf = await donationImage(guild, cfg).catch((e) => { console.error('[donaciones] imagen', e.message); return null; });
+    if (buf) {
+      const stored = await storeImage(guild.id, buf).catch(() => null);
+      if (stored?.url) {
+        payload.embeds[0].setImage(stored.url);
+        await channel.send(payload);
+      } else {
+        payload.embeds[0].setImage('attachment://donaciones.png');
+        await channel.send({ ...payload, files: [new AttachmentBuilder(buf, { name: 'donaciones.png' })] });
+      }
+      return channel;
+    }
+  }
+  await channel.send(await withBanner(guild, payload, { kind: 'donations', subtitle: 'Gracias por apoyar al servidor' }));
   return channel;
 }
 
@@ -327,7 +361,7 @@ async function publishSchedule(guild, channelId) {
 module.exports = {
   createRoleRequest, giveOrTakeRole,
   REQ_TYPES, requestModal, getRequest,
-  donationsPayload, publishDonations, addDonor, removeDonor, listDonors,
+  donationsPayload, donationImage, publishDonations, addDonor, removeDonor, listDonors,
   schedulePayload, publishSchedule,
   components: { rolereq: handleRoleRequest, req: handleRequest },
 };

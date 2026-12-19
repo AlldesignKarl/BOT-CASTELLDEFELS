@@ -16,6 +16,7 @@ try {
   GlobalFonts.registerFromPath(path.join(fontsDir, 'Montserrat-700.ttf'), 'CastBold');
   GlobalFonts.registerFromPath(path.join(fontsDir, 'Montserrat-800.ttf'), 'CastBlack');
   GlobalFonts.registerFromPath(path.join(fontsDir, 'RobotoMono-500.ttf'), 'CastMono');
+  GlobalFonts.registerFromPath(path.join(fontsDir, 'DancingScript-500.ttf'), 'CastScript');
 } catch (err) {
   console.warn('[imagenes] No se pudo cargar @napi-rs/canvas. Se usarán embeds sin imagen generada.', err?.message || '');
   canvasLib = null;

@@ -1021,6 +1021,31 @@ function createApp() {
     return res.send(buf);
   });
 
+  api.get('/guilds/:guildId/donation-image.png', guildAccess, async (req, res) => {
+    const q = req.query;
+    const str = (x, max) => (typeof x === 'string' ? x.slice(0, max) : undefined);
+    const over = {
+      cardColor: /^#[0-9a-f]{6}$/i.test(String(q.color || '')) ? String(q.color) : undefined,
+      christmas: q.xmas === '0' ? false : q.xmas === '1' ? true : undefined,
+      titleStyle: q.font === 'moderna' || q.font === 'cursiva' ? q.font : undefined,
+      cardSubtitle: str(q.sub, 40),
+      cardPerks: str(q.perks, 200),
+      cardButton: str(q.btn, 24),
+      cardBackground: typeof q.bg === 'string' ? (/^https:\/\/\S{4,500}$/.test(q.bg) ? q.bg : '') : undefined,
+    };
+    const cfg = getConfig(req.guild.id);
+    const key = JSON.stringify(['don', req.guild.id, cfg.general?.serverName || req.guild.name, cfg.general?.logoUrl, over, cfg.donations]);
+    let buf = verifyPreviewCache.get(key);
+    if (!buf) {
+      buf = await require('../bot/modules/requests').donationImage(req.guild, cfg, over).catch(() => null);
+      if (!buf) return res.status(503).json({ error: 'No se pudo generar la imagen' });
+      if (verifyPreviewCache.size > 40) verifyPreviewCache.clear();
+      verifyPreviewCache.set(key, buf);
+    }
+    res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=300' });
+    return res.send(buf);
+  });
+
   api.get('/guilds/:guildId/users', guildAccess, async (req, res) => {
     const ids = String(req.query.ids || '').split(',').filter((x) => /^\d{16,21}$/.test(x)).slice(0, 25);
     const out = [];
