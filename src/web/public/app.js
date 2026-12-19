@@ -1812,7 +1812,7 @@
     }
     // Votación de apertura sin imagen propia: la imagen decorada que pone el bot
     if (p.autoImage === 'vote' && !img && c.voteAutoImage !== false) {
-      const qs = new URLSearchParams({ color: c.voteColor || '', logo: c.voteLogoUrl || '', title: c.voteTitle || '', required: c.voteRequired || '', duration: c.voteDurationMinutes || '', auto: c.voteAutoOpen === false ? '0' : '1' });
+      const qs = new URLSearchParams({ color: c.voteColor || '', logo: c.voteLogoUrl || '', title: c.voteTitle || '', required: c.voteRequired || '', duration: c.voteDurationMinutes || '', auto: c.voteAutoOpen === false ? '0' : '1', style: c.voteCardStyle || 'foto', bg: c.voteCardBackground || '' });
       const im = h('img.img', { src: `/api/guilds/${G.guild.id}/vote-image.png?${qs}`, alt: 'Imagen de la votación' });
       im.addEventListener('error', () => im.remove());
       embed.append(im);

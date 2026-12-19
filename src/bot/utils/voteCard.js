@@ -4,8 +4,8 @@
  * Es fija durante la votación (el recuento en directo va en el texto del mensaje) y se vuelve a
  * dibujar una sola vez al terminar, con el sello del resultado.
  */
-const { lib, roundRect, fitText, cleanText, rgba } = require('./images');
-const { BRAND, premiumBackground, brandLine, gradientText, pill, spacedText } = require('./premium');
+const { lib, roundRect, fitText, cleanText, rgba, fetchImage, drawCover } = require('./images');
+const { BRAND, premiumBackground, brandLine, gradientText, pill, spacedText, serverBadge, loadDefaultPhoto, mix } = require('./premium');
 const { loadLogo, sparkles, corners } = require('./verifyCard');
 
 const RESULTS = {
@@ -122,6 +122,7 @@ function durationText(min) {
  * opts: { serverName, logoUrl, accent, title, required, durationMinutes, autoOpen, buttonLabel, result }
  */
 async function voteCard(opts = {}) {
+  if (opts.style !== 'clasico') return photoVoteCard(opts);
   const canvasLib = lib();
   if (!canvasLib) return null;
   const res = RESULTS[opts.result] || null;
@@ -353,4 +354,279 @@ async function voteCard(opts = {}) {
   return canvas.toBuffer('image/png');
 }
 
-module.exports = { voteCard, RESULTS };
+// ───────────────────────── Diseño con foto de fondo ─────────────────────────
+/** Urna fina y elegante (blanca, con el color del módulo en la papeleta). */
+function ballotIcon(ctx, cx, cy, s, accent) {
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  // Papeleta saliendo de la ranura
+  ctx.save();
+  ctx.translate(cx + s * 0.04, cy - s * 0.3);
+  ctx.rotate(-0.1);
+  ctx.shadowColor = 'rgba(0,0,0,0.35)';
+  ctx.shadowBlur = 8;
+  roundRect(ctx, -s * 0.3, -s * 0.42, s * 0.6, s * 0.56, s * 0.06);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = mix(accent, '#000000', 0.1);
+  ctx.lineWidth = s * 0.075;
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.13, -s * 0.15);
+  ctx.lineTo(-s * 0.02, -s * 0.04);
+  ctx.lineTo(s * 0.16, -s * 0.26);
+  ctx.stroke();
+  ctx.restore();
+  // Caja
+  const g = ctx.createLinearGradient(0, cy - s * 0.1, 0, cy + s * 0.62);
+  g.addColorStop(0, 'rgba(255,255,255,0.96)');
+  g.addColorStop(1, mix(accent, '#FFFFFF', 0.55));
+  roundRect(ctx, cx - s * 0.52, cy - s * 0.1, s * 1.04, s * 0.72, s * 0.12);
+  ctx.fillStyle = g;
+  ctx.fill();
+  roundRect(ctx, cx - s * 0.32, cy - s * 0.02, s * 0.64, s * 0.08, s * 0.04);
+  ctx.fillStyle = 'rgba(8,10,18,0.85)';
+  ctx.fill();
+  ctx.fillStyle = rgba(mix(accent, '#000000', 0.2), 0.55);
+  ctx.fillRect(cx - s * 0.52, cy + s * 0.32, s * 1.04, s * 0.05);
+  ctx.restore();
+}
+
+/** Cristal oscuro redondeado (recuadros de datos y del resultado). */
+function glass(ctx, x, y, w, h, r, border = 'rgba(255,255,255,0.2)') {
+  roundRect(ctx, x, y, w, h, r);
+  const g = ctx.createLinearGradient(0, y, 0, y + h);
+  g.addColorStop(0, 'rgba(10,14,24,0.62)');
+  g.addColorStop(1, 'rgba(6,8,14,0.72)');
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.strokeStyle = border;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+}
+
+/** Texto en mayúsculas espaciadas que se encoge hasta caber. Devuelve el ancho final. */
+function spacedFit(ctx, text, font, size, spacing, maxW, min = 11) {
+  let sz = size;
+  const width = () => ctx.measureText(text).width + spacing * Math.max(0, [...text].length - 1);
+  ctx.font = `${sz}px ${font}`;
+  while (width() > maxW && sz > min) { sz -= 1; ctx.font = `${sz}px ${font}`; }
+  return width();
+}
+
+/**
+ * Votación con la foto de fondo (la misma que la bienvenida), una urna en el centro y debajo
+ * «VOTACIÓN DE APERTURA», la pregunta y los datos. Al terminar, los datos se cambian por el resultado.
+ */
+async function photoVoteCard(opts = {}) {
+  const canvasLib = lib();
+  if (!canvasLib) return null;
+  const res = RESULTS[opts.result] || null;
+  const base = /^#[0-9a-f]{6}$/i.test(opts.accent || '') ? opts.accent : '#3B82F6';
+  const accent = res ? res.color : base;
+  const soft = mix(accent, '#FFFFFF', 0.6);
+  const W = 1280;
+  const H = 640;
+  const canvas = canvasLib.createCanvas(W, H);
+  const ctx = canvas.getContext('2d');
+  const custom = opts.background ? await fetchImage(opts.background) : null;
+  const bg = custom || await loadDefaultPhoto(canvasLib);
+
+  // ── Fondo: la foto entera, con los bordes y la parte de abajo más oscuros para leer el texto ──
+  ctx.fillStyle = '#05060A';
+  ctx.fillRect(0, 0, W, H);
+  if (bg) {
+    if (res && opts.result !== 'success') ctx.filter = 'grayscale(0.5) brightness(0.85)';
+    drawCover(ctx, bg, 0, 0, W, H);
+    ctx.filter = 'none';
+  } else premiumBackground(ctx, W, H, accent, BRAND.sea);
+  ctx.fillStyle = 'rgba(4,6,14,0.22)';
+  ctx.fillRect(0, 0, W, H);
+  const vig = ctx.createRadialGradient(W / 2, H * 0.4, H * 0.25, W / 2, H * 0.5, W * 0.7);
+  vig.addColorStop(0, 'rgba(0,0,0,0)');
+  vig.addColorStop(1, 'rgba(0,0,0,0.6)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, W, H);
+  const low = ctx.createLinearGradient(0, H * 0.42, 0, H);
+  low.addColorStop(0, 'rgba(0,0,0,0)');
+  low.addColorStop(1, 'rgba(0,0,0,0.82)');
+  ctx.fillStyle = low;
+  ctx.fillRect(0, H * 0.42, W, H * 0.58);
+
+  const ax = W / 2;
+  const ay = 196;
+  const r = 84;
+  const halo = ctx.createRadialGradient(ax, ay, r * 0.6, ax, ay, r * 2.8);
+  halo.addColorStop(0, rgba(accent, 0.12));
+  halo.addColorStop(1, rgba(accent, 0));
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, W, H);
+
+  // ── Servidor (arriba a la izquierda) ──
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  await serverBadge(ctx, 34, 30, 44, { iconUrl: opts.logoUrl, name: opts.serverName, accent });
+  const sName = cleanText(opts.serverName || 'Servidor de rol').toUpperCase() || 'SERVIDOR DE ROL';
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.8)';
+  ctx.shadowBlur = 10;
+  fitText(ctx, sName, 'CastBlack', 22, 420, 13);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(sName, 92, 58);
+  ctx.font = '13px CastBold';
+  ctx.fillStyle = soft;
+  spacedText(ctx, res ? res.pill : 'VOTACIÓN ABIERTA', 92, 79, 3);
+  ctx.restore();
+  // Arriba a la derecha
+  const tag = res ? 'GRACIAS POR VOTAR' : 'TU VOTO CUENTA';
+  ctx.font = '17px CastBold';
+  const tagW = ctx.measureText(tag).width + 2 * (tag.length - 1) + 40;
+  roundRect(ctx, W - 34 - tagW, 34, tagW, 42, 21);
+  ctx.fillStyle = 'rgba(8,10,18,0.55)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = '#FFFFFF';
+  spacedText(ctx, tag, W - 34 - tagW / 2, 61, 2, 'center');
+
+  // ── Emblema: aro de luz con la urna dentro ──
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(ax, ay, r + 24, 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([2, 9]);
+  ctx.strokeStyle = rgba(soft, 0.35);
+  ctx.beginPath(); ctx.arc(ax, ay, r + 40, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+  ctx.save();
+  ctx.shadowColor = rgba(accent, 0.35);
+  ctx.shadowBlur = 22;
+  const ring = ctx.createLinearGradient(ax - r, ay - r, ax + r, ay + r);
+  ring.addColorStop(0, mix(accent, '#FFFFFF', 0.7));
+  ring.addColorStop(0.5, mix(accent, '#FFFFFF', 0.35));
+  ring.addColorStop(1, mix(accent, '#000000', 0.2));
+  ctx.fillStyle = ring;
+  ctx.beginPath(); ctx.arc(ax, ay, r + 7, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  const inner = ctx.createRadialGradient(ax, ay - r * 0.4, r * 0.1, ax, ay, r);
+  inner.addColorStop(0, mix(accent, '#0A0C14', 0.6));
+  inner.addColorStop(1, '#07080D');
+  ctx.fillStyle = inner;
+  ctx.beginPath(); ctx.arc(ax, ay, r + 2, 0, Math.PI * 2); ctx.fill();
+  ballotIcon(ctx, ax, ay + 4, 74, accent);
+  const gl = ctx.createLinearGradient(ax - r, ay - r, ax + r * 0.2, ay + r * 0.3);
+  gl.addColorStop(0, 'rgba(255,255,255,0.12)');
+  gl.addColorStop(0.5, 'rgba(255,255,255,0)');
+  ctx.save();
+  ctx.beginPath(); ctx.arc(ax, ay, r, 0, Math.PI * 2); ctx.clip();
+  ctx.fillStyle = gl;
+  ctx.fillRect(ax - r, ay - r, r * 2, r * 2);
+  ctx.restore();
+
+  // ── «VOTACIÓN DE APERTURA» con líneas finas a los lados ──
+  const eyebrow = 'VOTACIÓN DE APERTURA';
+  const spacing = 9;
+  const ty = 352;
+  const eW = spacedFit(ctx, eyebrow, 'CastBold', 30, spacing, W - 400, 16);
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.8)';
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = soft;
+  spacedText(ctx, eyebrow, ax, ty, spacing, 'center');
+  ctx.restore();
+  for (const dir of [-1, 1]) {
+    const x1 = ax + dir * (eW / 2 + 22);
+    const x2 = ax + dir * (eW / 2 + 22 + 90);
+    const lg = ctx.createLinearGradient(x1, 0, x2, 0);
+    lg.addColorStop(0, rgba(mix(accent, '#FFFFFF', 0.4), 0.6));
+    lg.addColorStop(1, rgba(accent, 0));
+    ctx.fillStyle = lg;
+    ctx.fillRect(Math.min(x1, x2), ty - 11, Math.abs(x2 - x1), 2);
+  }
+
+  // ── La pregunta ──
+  ctx.textAlign = 'center';
+  const question = cleanText(opts.title || '') || '¿Abrimos el servidor?';
+  const qs = fitText(ctx, question, 'CastSemi', 52, W - 320, 24);
+  const top = 451;
+  const qy = Math.round((ty + top) / 2 + qs * 0.35);
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.85)';
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = 3;
+  const qg = ctx.createLinearGradient(0, qy - qs, 0, qy);
+  qg.addColorStop(0, '#FFFFFF');
+  qg.addColorStop(1, mix(accent, '#FFFFFF', 0.88));
+  ctx.fillStyle = qg;
+  ctx.fillText(question, ax, qy);
+  ctx.restore();
+
+  // ── Datos (o el resultado al terminar) ──
+  const required = Math.max(1, Number(opts.required) || 10);
+  if (!res) {
+    const tiles = [
+      ['VOTOS', String(required)],
+      ['DURACIÓN', durationText(opts.durationMinutes)],
+      ['AL LLEGAR', opts.autoOpen === false ? 'AVISO AL STAFF' : 'SE ABRE'],
+    ];
+    const tW = 236;
+    const tH = 84;
+    const gap = 18;
+    const x0 = ax - (tW * 3 + gap * 2) / 2;
+    let vSize = 30;
+    for (const [, value] of tiles) vSize = Math.min(vSize, fitText(ctx, value, 'CastSemi', 30, tW - 36, 16));
+    tiles.forEach(([label, value], i) => {
+      const x = x0 + i * (tW + gap);
+      glass(ctx, x, top, tW, tH, 16);
+      ctx.fillStyle = rgba(soft, 0.9);
+      ctx.fillRect(x + tW / 2 - 16, top, 32, 2);
+      ctx.textAlign = 'left';
+      ctx.font = '13px CastBold';
+      ctx.fillStyle = 'rgba(255,255,255,0.62)';
+      spacedText(ctx, label, x + tW / 2, top + 30, 3, 'center');
+      ctx.textAlign = 'center';
+      ctx.font = `${vSize}px CastSemi`;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(value, x + tW / 2, top + 66);
+    });
+    const label = cleanText(opts.buttonLabel || 'Votar').toUpperCase().slice(0, 16) || 'VOTAR';
+    const hint = `PULSA «${label}»   ·   LLEGAMOS A ${required} VOTOS   ·   ¡A ROLEAR!`;
+    ctx.textAlign = 'left';
+    spacedFit(ctx, hint, 'CastRegular', 16, 2, W - 300, 11);
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.9)';
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    spacedText(ctx, hint, ax, Math.min(H - 22, top + tH + 36), 2, 'center');
+    ctx.restore();
+  } else {
+    const bW = 560;
+    const bH = 104;
+    const bx = ax - bW / 2;
+    glass(ctx, bx, top, bW, bH, 20, rgba(accent, 0.55));
+    ctx.fillStyle = rgba(soft, 0.9);
+    ctx.fillRect(ax - 22, top, 44, 2);
+    ctx.textAlign = 'center';
+    const ls = fitText(ctx, res.label, 'CastSemi', 42, bW - 60, 22);
+    ctx.fillStyle = mix(accent, '#FFFFFF', 0.25);
+    ctx.font = `${ls}px CastSemi`;
+    ctx.fillText(res.label, ax, top + 54);
+    ctx.textAlign = 'left';
+    ctx.font = '15px CastBold';
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    spacedText(ctx, res.sub, ax, top + 84, 4, 'center');
+  }
+
+  // Línea de luz abajo
+  const line = ctx.createLinearGradient(W * 0.3, 0, W * 0.7, 0);
+  line.addColorStop(0, rgba(accent, 0));
+  line.addColorStop(0.5, rgba(accent, 0.35));
+  line.addColorStop(1, rgba(accent, 0));
+  ctx.fillStyle = line;
+  ctx.fillRect(W * 0.3, H - 6, W * 0.4, 3);
+  return canvas.toBuffer('image/png');
+}
+
+module.exports = { voteCard, photoVoteCard, RESULTS };

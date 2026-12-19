@@ -960,7 +960,15 @@ const modules = [
       { key: 'voteDescription', type: 'text', label: 'Votación · Descripción', default: '¡Vota si vas a entrar al servidor!\nSe necesitan **{required}** votos para abrir.', max: 2000 },
       { key: 'voteColor', type: 'color', label: 'Votación · Color', default: '#3B82F6' },
       { key: 'voteAutoImage', type: 'boolean', label: 'Votación · Imagen decorada abajo (con el logo, como la verificación)', default: true },
-      { key: 'voteLogoUrl', type: 'url', label: 'Votación · Logo de la imagen decorada (vacío = el logo del servidor)', default: '' },
+      {
+        key: 'voteCardStyle', type: 'select', label: 'Votación · Diseño de la imagen decorada', default: 'foto',
+        options: [
+          { value: 'foto', label: 'Foto de fondo con la urna en el centro' },
+          { value: 'clasico', label: 'Logo con órbitas (diseño anterior)' },
+        ],
+      },
+      { key: 'voteCardBackground', type: 'url', label: 'Votación · Fondo de la imagen decorada', default: '', help: 'Vacío = la foto de noche nevada con la policía que trae el bot.' },
+      { key: 'voteLogoUrl', type: 'url', label: 'Votación · Logo del servidor en la imagen (vacío = el logo del servidor)', default: '' },
       { key: 'voteImage', type: 'url', label: 'Votación · Imagen propia (opcional: sustituye a la decorada)', default: '' },
       { key: 'voteRequired', type: 'number', label: 'Votación · Votos necesarios', default: 10, min: 1, max: 1000 },
       { key: 'voteDurationMinutes', type: 'number', label: 'Votación · Duración (minutos)', default: 60, min: 1, max: 1440 },

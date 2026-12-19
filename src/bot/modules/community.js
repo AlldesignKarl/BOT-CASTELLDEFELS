@@ -383,6 +383,8 @@ function voteImage(guild, cfg, v = {}, over = {}) {
     durationMinutes: v.created_at && v.ends_at ? Math.round((v.ends_at - v.created_at) / 60_000) : (over.duration ?? c.voteDurationMinutes),
     autoOpen: over.autoOpen ?? c.voteAutoOpen,
     result: v.ended ? v.result : null,
+    style: over.style ?? c.voteCardStyle,
+    background: over.background ?? (c.voteCardBackground || null),
   });
 }
 

@@ -1005,9 +1005,11 @@ function createApp() {
       title: typeof q.title === 'string' ? q.title.slice(0, 256) : undefined,
       duration: num(q.duration, 1, 1440),
       autoOpen: q.auto === '0' ? false : q.auto === '1' ? true : undefined,
+      style: q.style === 'clasico' || q.style === 'foto' ? q.style : undefined,
+      background: typeof q.bg === 'string' ? (/^https:\/\/\S{4,500}$/.test(q.bg) ? q.bg : null) : undefined,
     };
     const v = { required: num(q.required, 1, 1000) ?? cfg.server.voteRequired };
-    const key = JSON.stringify(['vote', req.guild.id, cfg.general?.serverName || req.guild.name, over, v.required, cfg.server.voteColor, cfg.server.voteTitle, cfg.server.voteLogoUrl, cfg.server.voteDurationMinutes, cfg.server.voteAutoOpen]);
+    const key = JSON.stringify(['vote', req.guild.id, cfg.general?.serverName || req.guild.name, over, v.required, cfg.server.voteColor, cfg.server.voteTitle, cfg.server.voteLogoUrl, cfg.server.voteDurationMinutes, cfg.server.voteAutoOpen, cfg.server.voteCardStyle, cfg.server.voteCardBackground]);
     let buf = verifyPreviewCache.get(key);
     if (!buf) {
       buf = await require('../bot/modules/community').voteImage(req.guild, cfg, v, over).catch(() => null);

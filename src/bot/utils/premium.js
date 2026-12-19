@@ -895,7 +895,7 @@ function keepBanner(msg, payload) {
 }
 
 module.exports = {
-  memberCard, photoMemberCard, bannerImage, withBanner, keepBanner, KINDS,
+  memberCard, photoMemberCard, bannerImage, withBanner, keepBanner, KINDS, loadDefaultPhoto, mix,
   // Piezas para otros diseños (banco, ranking...)
   BRAND, premiumBackground, photoBackdrop, brandLine, gradientText, pill, serverBadge, spacedText, barcode, drawGlyph, fitLine,
 };
