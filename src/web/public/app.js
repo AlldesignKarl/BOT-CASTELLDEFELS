@@ -42,7 +42,18 @@
   const fmtDate = (ms) => (ms ? new Date(Number(ms)).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '—');
   const fmtNum = (n) => Number(n || 0).toLocaleString('es-ES');
   const slugGroup = (g) => `g-${String(g || 'datos').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()}`;
-  const tile = (icon, group, size = '') => h(`div.tile${size ? `.${size}` : ''}`, { class: slugGroup(group) }, icon);
+  // Iconos en 3D (Fluent Emoji de Microsoft, licencia MIT) guardados en /icons. Si falta uno, se ve el emoji normal.
+  const ICON_FILES = new Set(['1f310', '1f334', '1f389', '1f396-fe0f', '1f399-fe0f', '1f39f-fe0f', '1f3a8', '1f3ab', '1f3ad', '1f3ae', '1f3c6', '1f3d9-fe0f', '1f3dd-fe0f', '1f3e0', '1f3f0', '1f441-fe0f', '1f449', '1f44b', '1f44d', '1f44e', '1f451', '1f453', '1f462', '1f464', '1f465', '1f48e', '1f49b', '1f4a1', '1f4a3', '1f4a4', '1f4ac', '1f4b0', '1f4b3', '1f4c2', '1f4c5', '1f4c8', '1f4c9', '1f4ca', '1f4cb', '1f4cd', '1f4da', '1f4dc', '1f4e2', '1f4e3', '1f4e4', '1f4f1', '1f504', '1f507', '1f50a', '1f50d', '1f510', '1f511', '1f512', '1f513', '1f517', '1f527', '1f52b', '1f534', '1f552', '1f5a5-fe0f', '1f5bc-fe0f', '1f5c2-fe0f', '1f5d1-fe0f', '1f600', '1f648', '1f680', '1f693', '1f697', '1f6a8', '1f6aa', '1f6ab', '1f6d2', '1f6e0-fe0f', '1f6e1-fe0f', '1f7e2', '1f916', '1f92c', '1f9d1-200d-1f91d-200d-1f9d1', '1f9e9', '1fa7a', '1faaa', '2139-fe0f', '2328-fe0f', '23f0', '23f1-fe0f', '23f3', '23f8-fe0f', '25b6-fe0f', '2696-fe0f', '2699-fe0f', '26a0-fe0f', '26a1', '26d4', '2705', '270f-fe0f', '2714-fe0f', '2716-fe0f', '2728', '274c', '2795', '2b06-fe0f', '2b1b', '2b50']);
+  const cpOf = (e) => [...e].map((c) => c.codePointAt(0).toString(16)).join('-');
+  const emo = (e) => {
+    if (typeof e !== 'string') return e;
+    const a = cpOf(e);
+    const b = cpOf(e.replace(/\uFE0F/g, ''));
+    const k = [a, b, `${b}-fe0f`].find((x) => ICON_FILES.has(x));
+    if (!k) return e;
+    return h('img.emo', { src: `/icons/${k}.webp?v=1`, alt: '', draggable: 'false', onerror: (ev) => ev.currentTarget.replaceWith(e) });
+  };
+  const tile = (icon, group, size = '') => h(`div.tile${size ? `.${size}` : ''}`, { class: slugGroup(group) }, emo(icon));
 
   function toast(msg, type = 'ok') {
     const t = h(`div.toast${type === 'error' ? '.error' : ''}`, h('span', msg));
@@ -261,7 +272,7 @@
     ['🪪', 'Roleplay', 'DNI y carnets', 'Con vuestro logo; y conectados a vuestra PDA con ⭐ Premium.'],
     ['💰', 'Roleplay', 'Economía', 'Trabajos, sueldos, banco, tienda e inventario. ⭐ Premium'],
     ['🖥️', 'Eventos', 'Servidor', 'Votación de apertura, abierto, cerrado y reinicio.'],
-    ['👥', 'Staff', 'Staff', 'Equipos, ascensos, valoraciones e inactividad.'],
+    ['🎖️', 'Staff', 'Staff', 'Equipos, ascensos, valoraciones e inactividad.'],
     ['⏱️', 'Roleplay', 'Turnos de servicio', 'Fichar con botones, horas, ranking y rol en servicio.'],
     ['💡', 'Comunidad', 'Sugerencias', 'Votos 👍 👎, hilo para comentar y respuesta del staff.'],
     ['🎮', 'Roleplay', 'ER:LC en directo', 'Jugadores, cola, registros y comandos del juego. ⭐ Premium'],
@@ -507,7 +518,7 @@
     const link = (key, icon, name, group, enabled, star) => h(`a.side-link${state.page === key ? '.active' : ''}`, {
       'data-search': `${name} ${group}`.toLowerCase(),
       onclick: () => { closeSide(); go(`#/g/${G.guild.id}/${key}`); },
-    }, tile(icon, group, 'sm'), h('span', name), star ? h('span.star', { title: 'ASTRIX Premium' }, '⭐') : null, enabled === undefined ? null : h(`span.dot${enabled ? '.on' : ''}`, { title: enabled ? 'Activado' : 'Desactivado' }));
+    }, tile(icon, group, 'sm'), h('span', name), star ? h('span.star', { title: 'ASTRIX Premium' }, emo('⭐')) : null, enabled === undefined ? null : h(`span.dot${enabled ? '.on' : ''}`, { title: enabled ? 'Activado' : 'Desactivado' }));
 
     const search = h('input', { type: 'search', placeholder: 'Buscar módulo…' });
     search.addEventListener('input', () => {
@@ -525,9 +536,9 @@
       h('div.side-search', search),
       h('div.side-group', 'Panel'),
       link('overview', '🏠', 'Resumen', 'Configuración'),
-      link('cmdlist', '⌘', 'Lista de comandos', 'Configuración'),
+      link('cmdlist', '⌨️', 'Lista de comandos', 'Configuración'),
       h(`a.side-link.premium-link${state.page === 'premium' ? '.active' : ''}`, { 'data-search': 'premium astrix', onclick: () => { closeSide(); go(`#/g/${G.guild.id}/premium`); } },
-        h('div.tile.sm.g-premium', '⭐'), h('span', 'ASTRIX Premium'), h(`span.prem-state${G.premium?.active ? '.on' : ''}`, G.premium?.active ? 'Activo' : 'Mejorar')),
+        h('div.tile.sm.g-premium', emo('⭐')), h('span', 'ASTRIX Premium'), h(`span.prem-state${G.premium?.active ? '.on' : ''}`, G.premium?.active ? 'Activo' : 'Mejorar')),
       G.viewer?.creator ? link('creator', '👑', 'Creador · Premium', 'Configuración') : null,
       groups.map((grp) => [h('div.side-group', grp.name), grp.items.map((m) => link(m.key, m.icon, m.name, m.group, 'enabled' in G.config[m.key] ? G.config[m.key].enabled : undefined, m.premium))]),
       h('div.side-group', 'Registros'),
@@ -537,12 +548,12 @@
     const main = h('main.main');
     const openSide = () => { sidebar.classList.add('open'); overlay.classList.add('show'); };
     const isMod = !['overview', 'cmdlist', 'premium', 'creator'].includes(state.page) && !state.page.startsWith('d-');
-    const tab = (icon, label, active, onclick) => h(`button.tab${active ? '.active' : ''}`, { onclick, 'aria-label': label }, h('span.ti', icon), h('span.tl', label));
+    const tab = (icon, label, active, onclick) => h(`button.tab${active ? '.active' : ''}`, { onclick, 'aria-label': label }, h('span.ti', emo(icon)), h('span.tl', label));
     const tabbar = h('nav.tabbar',
       tab('🏠', 'Inicio', state.page === 'overview', () => go(`#/g/${G.guild.id}`)),
       tab('🧩', 'Módulos', isMod, openSide),
       tab('📋', 'Registros', state.page.startsWith('d-'), () => go(`#/g/${G.guild.id}/d-sanctions`)),
-      tab('⌘', 'Comandos', state.page === 'cmdlist', () => go(`#/g/${G.guild.id}/cmdlist`)),
+      tab('⌨️', 'Comandos', state.page === 'cmdlist', () => go(`#/g/${G.guild.id}/cmdlist`)),
       tab('🏰', 'Servidores', false, () => go('#/')));
     $app.replaceChildren(
       topbar(h('button.btn.icon.menu-toggle', { onclick: () => { sidebar.classList.toggle('open'); overlay.classList.toggle('show'); }, 'aria-label': 'Menú' }, '☰')),
@@ -859,7 +870,7 @@
       const s = await api('GET', `/guilds/${G.guild.id}/data/stats`);
       const stat = (e, g, n, l, sub) => h('div.stat', { class: slugGroup(g) }, tile(e, g), h('div.l', l), h('div.n', n), sub ? h('div.s', sub) : null);
       statsBox.replaceChildren(
-        stat('👥', 'Comunidad', fmtNum(s.members), 'Miembros'),
+        stat('🧑‍🤝‍🧑', 'Comunidad', fmtNum(s.members), 'Miembros'),
         stat('🎫', 'Soporte', fmtNum(s.ticketsOpen), 'Tickets abiertos', `${fmtNum(s.ticketsTotal)} en total`),
         stat('⚖️', 'Moderación', fmtNum(s.sanctionsActive), 'Sanciones activas', `${fmtNum(s.sanctionsTotal)} en total`),
         stat('🚫', 'Moderación', fmtNum(s.blacklist), 'En blacklist'),
@@ -888,7 +899,7 @@
     draw();
     append(main, [
       crumbs('Comandos'),
-      h('div.mod-hero', tile('⌘', 'Configuración', 'lg'), h('div.grow', h('h2', 'Comandos del bot'), h('p', `${list.length} comandos con barra (/) disponibles en Discord.`))),
+      h('div.mod-hero', tile('⌨️', 'Configuración', 'lg'), h('div.grow', h('h2', 'Comandos del bot'), h('p', `${list.length} comandos con barra (/) disponibles en Discord.`))),
       h('div.toolbar', h('div.search', search)),
       grid,
     ]);

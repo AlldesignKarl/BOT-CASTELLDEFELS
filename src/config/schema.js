@@ -462,7 +462,7 @@ const modules = [
   {
     key: 'automod',
     name: 'Automoderación',
-    icon: '🛡️',
+    icon: '🤖',
     group: 'Moderación',
     description: 'Bloquea insultos, spam, flood e invitaciones al momento y castiga a quien insiste: advertencia, aislamiento, expulsión o baneo, como tú decidas.',
     actions: [{ id: 'sync-automod', label: 'Aplicar las reglas en Discord ahora' }],
@@ -553,7 +553,7 @@ const modules = [
   {
     key: 'staffTeams',
     name: 'Equipos de staff',
-    icon: '👥',
+    icon: '🎖️',
     group: 'Staff',
     description: 'Panel con todos los equipos del staff que se actualiza solo.',
     variables: ['{server}'],
