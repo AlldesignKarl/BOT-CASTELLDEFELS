@@ -261,6 +261,9 @@ function buildInteraction(client, raw) {
   } finally {
     client.off(Events.InteractionCreate, listener);
   }
+  // Los permisos que manda Discord con cada clic son los oficiales (los calculados con los roles
+  // guardados pueden fallar si no están todos cargados): se guardan un minuto para las comprobaciones
+  if (created?.member && created.memberPermissions) created.member.interactionPerms = { bits: created.memberPermissions, at: Date.now() };
   return created;
 }
 

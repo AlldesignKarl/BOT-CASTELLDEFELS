@@ -10,6 +10,8 @@ function isOwner(member) {
 }
 
 function hasAdminPerm(member) {
+  const ip = member?.interactionPerms;
+  if (ip && Date.now() - ip.at < 60_000 && ip.bits?.has?.(PermissionFlagsBits.Administrator)) return true;
   return !!member?.permissions?.has?.(PermissionFlagsBits.Administrator);
 }
 

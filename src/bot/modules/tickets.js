@@ -66,7 +66,8 @@ function claimRolesFor(cfg, cat, guild) {
 }
 
 function isTicketStaff(member, cfg, cat) {
-  if (isOwner(member)) return true;
+  // El dueño y quien tiene «Administrador» en Discord siempre pueden gestionar (cerrar, prioridad...)
+  if (isOwner(member) || hasAdminPerm(member)) return true;
   const roles = viewRolesFor(cfg, cat, member.guild);
   if (roles.length) return hasAnyRole(member, roles);
   return hasAdminPerm(member);
@@ -465,7 +466,29 @@ async function closeTicket(channel, ticket, closer, reason) {
       }
     }
     await new Promise((r) => { setTimeout(r, 5000); });
-    await channel.delete(`Ticket cerrado por ${closer.tag || closer.username}`).catch(() => {});
+    await deleteTicketChannel(channel, closer, cfg);
+  }
+}
+
+/** Borra el canal del ticket. Si Discord no deja, lo explica en el propio canal en vez de quedarse callado. */
+async function deleteTicketChannel(channel, closer, cfg) {
+  try {
+    await channel.delete(`Ticket cerrado por ${closer.tag || closer.username}`);
+    return true;
+  } catch (err) {
+    if (err?.code === 10003) return true; // el canal ya no existe
+    console.error('[tickets] borrar canal', err?.message || err);
+    const perm = err?.code === 50013 || err?.status === 403;
+    await channel.send({
+      embeds: [makeEmbed(cfg || getConfig(channel.guild.id), {
+        description: perm
+          ? '⚠️ El ticket está cerrado y la transcripción guardada, pero **no tengo permiso para borrar este canal**. Dale al bot el permiso **Gestionar canales** (en el servidor o en la categoría de tickets) y pulsa otra vez **Cerrar**, o bórralo a mano.'
+          : `⚠️ El ticket está cerrado, pero no pude borrar el canal (\`${String(err?.message || err).slice(0, 120)}\`). Pulsa otra vez **Cerrar** o bórralo a mano.`,
+        color: '#F59E0B',
+        footer: false,
+      })],
+    }).catch(() => {});
+    return false;
   }
 }
 
@@ -487,7 +510,19 @@ async function handle(interaction, action, args) {
   }
 
   const ticket = await getTicketByChannel(interaction.channelId);
-  if (!ticket) return reply.error(interaction, 'Este canal no es un ticket abierto.');
+  if (!ticket) {
+    // Ticket ya cerrado cuyo canal no se pudo borrar: «Cerrar» vuelve a intentar borrarlo
+    const closed = ['close', 'closeconfirm', 'closemodal', 'closereason'].includes(action)
+      ? await db.get("SELECT * FROM tickets WHERE channel_id = ? AND status = 'closed' ORDER BY id DESC LIMIT 1", interaction.channelId)
+      : null;
+    if (closed) {
+      const ccat = getCategory(cfg, closed.category) || { access: 'staff', viewRoles: [] };
+      if (!isTicketStaff(interaction.member, cfg, ccat) && closed.user_id !== interaction.member.id) return reply.error(interaction, 'No puedes cerrar este ticket.');
+      await interaction.reply({ embeds: [makeEmbed(cfg, { description: '🔒 Este ticket ya estaba cerrado. Borrando el canal...', color: '#EF4444', footer: false })] });
+      return deleteTicketChannel(interaction.channel, interaction.user, cfg);
+    }
+    return reply.error(interaction, 'Este canal no es un ticket abierto.');
+  }
   const cat = getCategory(cfg, ticket.category) || { claimable: true, access: 'staff', viewRoles: [], claimRoles: [] };
   const member = interaction.member;
   const staff = isTicketStaff(member, cfg, cat);
