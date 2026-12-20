@@ -157,6 +157,7 @@ function ticketPanelImage(guild, cfg, over = {}) {
     background: c.panelImageBackground || null,
     style: c.panelImageStyle,
     titleStyle: c.panelImageTitleStyle,
+    silhouette: c.panelImageSilhouette !== false,
   });
 }
 

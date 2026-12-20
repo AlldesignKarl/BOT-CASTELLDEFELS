@@ -680,15 +680,21 @@ const modules = [
       { key: 'panelColor', section: '✏️ Panel y diseño', type: 'color', label: 'Color', default: '#5865F2' },
       { key: 'panelImage', section: '✏️ Panel y diseño', type: 'url', label: 'Imagen del panel', default: '', help: 'Sube tu imagen o pega un enlace. Si lo dejas vacío, el bot genera una con el nombre y el logo del servidor.' },
       {
-        key: 'panelImageStyle', section: '✏️ Panel y diseño', type: 'select', label: 'Imagen generada (si no pones una propia)', default: 'playa',
-        options: [{ value: 'playa', label: 'Castelldefels de noche en azul: castillo, playa, palmeras y «TICKETS» grande' }, { value: 'foto', label: 'Igual, con la foto azul de noche del servidor de fondo' }, { value: 'clasico', label: 'Cabecera sencilla (diseño anterior)' }],
+        key: 'panelImageStyle', section: '✏️ Panel y diseño', type: 'select', label: 'Imagen generada (si no pones una propia)', default: 'real',
+        options: [
+          { value: 'real', label: 'Castelldefels de verdad: el castillo en silueta negra sobre cielo azul' },
+          { value: 'playa', label: 'Castelldefels dibujado: castillo, playa, palmeras y luna' },
+          { value: 'foto', label: 'La foto azul de noche del servidor de fondo' },
+          { value: 'clasico', label: 'Cabecera sencilla (diseño anterior)' },
+        ],
       },
       {
         key: 'panelImageTitleStyle', section: '✏️ Panel y diseño', type: 'select', label: 'Letra de «Tickets» en la imagen', default: 'cursiva',
         options: [{ value: 'cursiva', label: 'Cursiva elegante' }, { value: 'moderna', label: 'Mayúsculas gruesas inclinadas' }],
       },
       { key: 'panelImageSubtitle', section: '✏️ Panel y diseño', type: 'string', label: 'Texto bajo «TICKETS» en la imagen', default: 'Soporte • Ayuda • Reportes', max: 60, help: 'Separa las palabras con «•».' },
-      { key: 'panelImageBackground', section: '✏️ Panel y diseño', type: 'url', label: 'Foto de fondo de la imagen generada (opcional)', default: '', help: 'Sustituye al fondo dibujado o a la foto del servidor.' },
+      { key: 'panelImageBackground', section: '✏️ Panel y diseño', type: 'url', label: 'Foto de fondo de la imagen generada (opcional)', default: '', help: 'Sustituye al fondo elegido arriba: pon una foto de edificios con el cielo de fondo y quedarán en silueta negra.' },
+      { key: 'panelImageSilhouette', section: '✏️ Panel y diseño', type: 'boolean', label: 'Convertir esa foto en siluetas negras sobre cielo azul', default: true, help: 'Los edificios y lo oscuro quedan en negro y el cielo en azul. Desactívalo para ver la foto tal cual, con un tono azul.' },
       {
         key: 'panelImagePosition', section: '✏️ Panel y diseño', type: 'select', label: 'Posición de la imagen (diseño moderno)', default: 'bottom',
         options: [{ value: 'bottom', label: 'Abajo, debajo del menú' }, { value: 'top', label: 'Arriba, como cabecera' }],

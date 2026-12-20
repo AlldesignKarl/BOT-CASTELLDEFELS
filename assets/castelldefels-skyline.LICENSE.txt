@@ -1,0 +1,12 @@
+castelldefels-skyline.jpg
+
+Obra original: «Castell i Església de Santa Maria de Castelldefels, vista general»
+Autora/autor: Segoviapaula
+Fuente: https://commons.wikimedia.org/wiki/File:Castell_i_Esgl%C3%A9sia_de_Santa_Maria_de_Castelldefels,_vista_general.jpg
+Licencia: Creative Commons Reconocimiento-CompartirIgual 3.0 España (CC BY-SA 3.0 ES)
+https://creativecommons.org/licenses/by-sa/3.0/es/
+
+Cambios: reducida de tamaño. En la imagen del panel de tickets se convierte en siluetas negras
+sobre un cielo azul (src/bot/utils/ticketPanelCard.js). Las imágenes generadas a partir de ella
+llevan el crédito «Foto: Segoviapaula · CC BY-SA 3.0 ES · modificada» y se comparten con la
+misma licencia CC BY-SA 3.0 ES.

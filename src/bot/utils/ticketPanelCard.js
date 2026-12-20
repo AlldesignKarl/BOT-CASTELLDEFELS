@@ -30,6 +30,8 @@ const CYAN = '#4FE3FF';
 const GOLD = '#FFC94D';
 const DEEP = '#061537';
 const NIGHT = '#020713';
+/** Foto real: «Castell i Església de Santa Maria de Castelldefels, vista general» (Wikimedia Commons). */
+const SKYLINE_CREDIT = 'Foto: Segoviapaula · CC BY-SA 3.0 ES · modificada';
 
 const quad = (t, a, b, c) => (1 - t) * (1 - t) * a + 2 * (1 - t) * t * b + t * t * c;
 
@@ -375,6 +377,91 @@ function sparkle(ctx, x, y, r, color = '#FFFFFF') {
   ctx.restore();
 }
 
+/**
+ * Convierte una foto en siluetas negras (edificios, castillo, palmeras) sobre un cielo azul:
+ * lo oscuro pasa a negro y lo claro toma el degradado azul del cielo. Se adapta a cada foto.
+ */
+function silhouette(ctx, canvasLib, photo, W, H, alignY = 0.5) {
+  const c = canvasLib.createCanvas(W, H);
+  const x = c.getContext('2d');
+  // Como «cover», pero eligiendo qué parte de la foto queda a la vista en vertical
+  const sc = Math.max(W / photo.width, H / photo.height);
+  const dw = photo.width * sc;
+  const dh = photo.height * sc;
+  x.drawImage(photo, (W - dw) / 2, (H - dh) * alignY, dw, dh);
+  const data = x.getImageData(0, 0, W, H);
+  const px = data.data;
+  // Umbral según la propia foto (percentiles de luz)
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < px.length; i += 16) hist[(px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114) | 0]++;
+  const total = hist.reduce((a, b) => a + b, 0);
+  // Umbral de Otsu: separa el cielo (claro) de los edificios y árboles (oscuros)
+  let sum = 0;
+  for (let v = 0; v < 256; v++) sum += v * hist[v];
+  let sumB = 0; let wB = 0; let best = 0; let otsu = 128;
+  for (let v = 0; v < 256; v++) {
+    wB += hist[v];
+    if (!wB) continue;
+    const wF = total - wB;
+    if (!wF) break;
+    sumB += v * hist[v];
+    const mB = sumB / wB;
+    const mF = (sum - sumB) / wF;
+    const between = wB * wF * (mB - mF) * (mB - mF);
+    if (between > best) { best = between; otsu = v; }
+  }
+  const lo = Math.max(0, otsu - 10);
+  const hi = Math.min(255, otsu + 22);
+  // Cielo: azul noche arriba, azul eléctrico y cian en el horizonte
+  const stops = [[0, [2, 8, 32]], [0.3, [8, 36, 112]], [0.48, [28, 104, 220]], [0.6, [110, 205, 255]], [0.7, [175, 235, 255]], [0.8, [60, 150, 240]], [1, [10, 40, 110]]];
+  const skyAt = (t) => {
+    for (let k = 1; k < stops.length; k++) {
+      if (t <= stops[k][0]) {
+        const [t0, a] = stops[k - 1];
+        const [t1, b] = stops[k];
+        const f = (t - t0) / (t1 - t0);
+        return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+      }
+    }
+    return stops[stops.length - 1][1];
+  };
+  for (let yy = 0; yy < H; yy++) {
+    const sk = skyAt(yy / H);
+    for (let xx = 0; xx < W; xx++) {
+      const i = (yy * W + xx) * 4;
+      const l = px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114;
+      let t = (l - lo) / (hi - lo);
+      t = t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
+      px[i] = 1 + sk[0] * t;
+      px[i + 1] = 2 + sk[1] * t;
+      px[i + 2] = 6 + sk[2] * t;
+    }
+  }
+  // Estrellas solo sobre el cielo (zonas claras de la mitad de arriba)
+  let seed = 7;
+  const r = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let k = 0; k < 260; k++) {
+    const sx = (r() * W) | 0;
+    const sy = (r() * H * 0.42) | 0;
+    const i = (sy * W + sx) * 4;
+    if (px[i + 2] < 60) continue; // ahí hay silueta
+    const a = (0.35 + r() * 0.65) * (1 - sy / (H * 0.42));
+    const big = r() < 0.12;
+    for (const [ox, oy, f] of big ? [[0, 0, 1], [1, 0, 0.5], [-1, 0, 0.5], [0, 1, 0.5], [0, -1, 0.5]] : [[0, 0, 1]]) {
+      const j = ((sy + oy) * W + sx + ox) * 4;
+      if (j < 0 || j >= px.length) continue;
+      px[j] += (255 - px[j]) * a * f; px[j + 1] += (255 - px[j + 1]) * a * f; px[j + 2] += (255 - px[j + 2]) * a * f;
+    }
+  }
+  x.putImageData(data, 0, 0);
+  ctx.drawImage(c, 0, 0);
+  // Brillo azul en el centro, detrás del título
+  const glow = ctx.createRadialGradient(W / 2, 380, 40, W / 2, 380, 560);
+  glow.addColorStop(0, 'rgba(80,180,255,0.35)');
+  glow.addColorStop(1, 'rgba(80,180,255,0)');
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H); ctx.restore();
+}
+
 // ───────────────────────── Textos e iconos ─────────────────────────
 function splitName(full) {
   const clean = cleanText(full) || 'Servidor';
@@ -696,8 +783,8 @@ function frame(ctx, W, H) {
 }
 
 /**
- * opts: { serverName, subtitle, title, titleStyle ('cursiva' | 'moderna'), logoUrl, logoBuffer, background, style }
- * style: 'playa' (paisaje dibujado, por defecto) | 'foto' (la foto azul del servidor).
+ * opts: { serverName, subtitle, title, titleStyle ('cursiva' | 'moderna'), logoUrl, logoBuffer, background, silhouette, style }
+ * style: 'real' (foto real de Castelldefels en silueta, por defecto) | 'playa' (paisaje dibujado) | 'foto' (la foto azul del servidor).
  * background: foto propia de fondo (sustituye a las dos).
  */
 async function ticketPanelCard(opts = {}) {
@@ -714,9 +801,10 @@ async function ticketPanelCard(opts = {}) {
 
   let photo = opts.background ? await fetchImage(opts.background) : null;
   if (!photo && opts.style === 'foto') photo = await loadDefaultPhoto(canvasLib);
-  if (photo) {
+  if (!photo && opts.style === 'real') photo = await asset(canvasLib, 'castelldefels-skyline.jpg');
+  const tint = opts.background ? opts.silhouette === false : opts.style === 'foto';
+  if (photo && tint) {
     drawCover(ctx, photo, 0, 0, W, H);
-    // Tinte azul para que case con el diseño
     ctx.save();
     ctx.globalCompositeOperation = 'multiply';
     ctx.fillStyle = '#86AEFF';
@@ -728,6 +816,8 @@ async function ticketPanelCard(opts = {}) {
     glow.addColorStop(0, 'rgba(80,180,255,0.45)');
     glow.addColorStop(1, 'rgba(80,180,255,0)');
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H); ctx.restore();
+  } else if (photo) {
+    silhouette(ctx, canvasLib, photo, W, H, opts.background ? 0.5 : 1);
   } else {
     sky(ctx, W, HZ, rnd);
     moon(ctx, W, HZ, W / 2, HZ - 95, 120);
@@ -779,6 +869,14 @@ async function ticketPanelCard(opts = {}) {
   sparkle(ctx, 1210, 470, 12, '#BFEFFF');
   sparkle(ctx, 96, 440, 10, '#FFE7A8');
   frame(ctx, W, H);
+  // Crédito de la foto real (licencia CC BY-SA: autor, licencia y que está modificada)
+  if (!opts.background && opts.style === 'real' && photo) {
+    ctx.font = '13px CastRegular';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = 'rgba(200,230,255,0.55)';
+    ctx.fillText(SKYLINE_CREDIT, W - 34, H - 22);
+  }
   return canvas.toBuffer('image/png');
 }
 
