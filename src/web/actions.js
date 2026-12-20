@@ -74,6 +74,33 @@ const ACTIONS = {
   },
   'publish-verification': async ({ guild }) => ({ message: `Panel publicado en #${(await verification.publishPanel(guild)).name}` }),
   'publish-rules': async ({ guild }) => ({ message: `Normativa publicada en #${(await rules.publishRules(guild)).name}` }),
+  'create-honeypot': async ({ guild }) => {
+    const { setModule } = require('../config');
+    const honeypot = require('../bot/modules/honeypot');
+    const cfg = getConfig(guild.id);
+    const ch = await honeypot.createChannel(guild, cfg).catch((e) => { throw new Error(e?.code === 50013 ? 'El bot no tiene permiso para crear canales (necesita «Gestionar canales»).' : `No se ha podido crear el canal: ${e.message}`); });
+    const next = await setModule(guild.id, 'honeypot', { ...cfg.honeypot, enabled: true, channel: ch.id });
+    await honeypot.publishWarning(guild, getConfig(guild.id), ch.id).catch(() => {});
+    return { message: `Canal trampa creado: #${ch.name}, con el aviso publicado y fijado. Ya está vigilado: quien escriba ahí será sancionado.`, config: next };
+  },
+  'publish-honeypot': async ({ guild }) => {
+    const ch = await require('../bot/modules/honeypot').publishWarning(guild, getConfig(guild.id));
+    return { message: `Aviso publicado y fijado en #${ch.name}.` };
+  },
+  'create-shield-channel': async ({ guild }) => {
+    if (!(await require('../bot/modules/premium').isPremium(guild.id))) throw new Error('El escudo antirraid es de ⭐ ASTRIX Premium. Actívalo en la página Premium.');
+    const { setModule } = require('../config');
+    const cfg = getConfig(guild.id);
+    const ch = await require('../bot/modules/shield').createChannel(guild, cfg).catch((e) => { throw new Error(e?.code === 50013 ? 'El bot no tiene permiso para crear canales (necesita «Gestionar canales»).' : `No se ha podido crear el canal: ${e.message}`); });
+    const next = await setModule(guild.id, 'shield', { ...cfg.shield, alertChannel: ch.id });
+    return { message: `Canal antirraid creado: #${ch.name} (solo lo ven el staff y el bot).`, config: next };
+  },
+  'shield-max': async ({ guild }) => {
+    if (!(await require('../bot/modules/premium').isPremium(guild.id))) throw new Error('El escudo antirraid es de ⭐ ASTRIX Premium. Actívalo en la página Premium.');
+    const changes = await require('../bot/modules/shield').maxMode(guild);
+    return { message: `🔥 Modo máximo activado:\n${changes.join('\n')}`, config: getConfig(guild.id).shield };
+  },
+  'publish-reports': async ({ guild }) => ({ message: `Panel de reportes publicado en #${(await require('../bot/modules/reports').publishPanel(guild)).name}` }),
   'publish-sanctions-info': async ({ guild }) => ({ message: `Información publicada en #${(await moderation.publishSanctionsInfo(guild)).name}` }),
   'publish-staff-teams': async ({ guild }) => ({ message: `Panel de staff publicado/actualizado en #${(await staff.publishStaffTeams(guild)).name}` }),
   'publish-shifts': async ({ guild }) => ({ message: `Panel de servicio publicado en #${(await require('../bot/modules/shifts').publishPanel(guild)).name}` }),

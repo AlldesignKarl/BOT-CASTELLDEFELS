@@ -63,6 +63,94 @@ function sanctionEmbed(cfg, s, { title, forUser = false } = {}) {
   return embed;
 }
 
+/** Fecha y hora completas en la zona del servidor: «20/12/2026, 15:54:22». */
+function fullDate(ms, tz = 'Europe/Madrid') {
+  try {
+    return new Intl.DateTimeFormat('es-ES', { timeZone: tz, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(Number(ms)));
+  } catch {
+    return new Date(Number(ms)).toLocaleString('es-ES');
+  }
+}
+
+/**
+ * Aviso público de una sanción (para el canal público): quién, tipo, motivo, notas, si se puede apelar,
+ * quién la puso y cuándo. Sin menciones, para no molestar a nadie.
+ */
+function publicSanctionEmbed(guild, cfg, s, { userName, staffName } = {}) {
+  const c = cfg.sanctions;
+  const type = getType(cfg, s.type);
+  const isBan = s.type === 'ban';
+  const typeName = s.type_name || type?.name || 'Sanción';
+  const server = cfg.general.serverName || guild?.name || '';
+  const color = isBan ? cfg.bans.color : type?.color || '#EF4444';
+  const logo = cfg.general.logoUrl || guild?.iconURL?.({ extension: 'png', size: 128 }) || undefined;
+  const arrow = c.publicArrow || '➜';
+  const notes = [];
+  if (s.duration_ms) notes.push(`Duración: ${formatDuration(s.duration_ms)} (termina ${ts(s.expires_at, 'R')})`);
+  if (s.evidence) notes.push(`Pruebas: ${String(s.evidence).slice(0, 500)}`);
+  const appealable = isBan ? !!c.publicBanAppealable : s.category !== 'administrativa';
+  const fields = [
+    { name: `${arrow} Tipo`, value: `${isBan ? '⛔' : s.category === 'automatica' ? '🛡️' : type?.emoji || '⚠️'} ${typeName}` },
+    { name: `${arrow} Motivo`, value: String(s.reason || 'Sin motivo').slice(0, 1024) },
+    { name: `${arrow} Notas`, value: notes.length ? notes.join('\n').slice(0, 1024) : 'N/A' },
+    { name: `${arrow} Apelable`, value: appealable ? 'Sí' : 'No', inline: true },
+  ];
+  if (c.publicShowStaff !== false) fields.push({ name: `${arrow} Staff`, value: staffName || `<@${s.moderator_id}>`, inline: true });
+  fields.push({ name: `${arrow} Fecha`, value: fullDate(s.created_at, cfg.general.timezone), inline: true });
+  const title = fill(c.publicTitle || 'Nueva sanción — {server}', { server });
+  return {
+    author: { name: title.slice(0, 256), icon_url: logo },
+    description: `**${userName || `<@${s.user_id}>`}** ha recibido ${isBan ? 'un **baneo**' : `una **${typeName.toLowerCase()}**`} por parte ${s.category === 'automatica' ? 'del sistema de seguridad' : 'del staff'}.`,
+    color: parseInt(String(color).replace('#', ''), 16) || 0xEF4444,
+    fields,
+    timestamp: new Date(Number(s.created_at)).toISOString(),
+  };
+}
+
+/** Publica el aviso en el canal público de sanciones (si hay uno configurado). */
+async function postPublic(guild, cfg, record, { user, moderator }) {
+  if (!cfg.sanctions.publicChannel) return false;
+  const ch = await getTextChannel(guild, cfg.sanctions.publicChannel);
+  if (!ch) return false;
+  const name = (u) => (u ? (u.globalName && u.globalName !== u.username ? `${u.globalName} (${u.username})` : u.username) : null);
+  const embed = publicSanctionEmbed(guild, cfg, record, { userName: name(user), staffName: name(moderator) });
+  return ch.send({ embeds: [embed], allowedMentions: { parse: [] } }).then(() => true).catch(() => false);
+}
+
+const AUTO_KINDS = {
+  ban: { type: 'ban', name: 'Baneo permanente', action: 'ban', active: 1 },
+  softban: { type: 'auto', name: 'Expulsión (softban)', action: 'kick', active: 0 },
+  kick: { type: 'auto', name: 'Expulsión', action: 'kick', active: 0 },
+  timeout: { type: 'auto', name: 'Aislamiento', action: 'timeout', active: 1 },
+};
+
+/**
+ * Registra una sanción puesta por el propio bot (canal trampa, escudo antirraid…) en el historial
+ * y la publica en el canal público de sanciones. Funciona solo con REST (sin servidor cargado).
+ */
+async function recordAuto(client, gid, cfg, { userId, userName, kind, reason, durationMs = 0, by, guild = null }) {
+  const k = AUTO_KINDS[kind];
+  if (!k || !userId) return null;
+  try {
+    const now = Date.now();
+    const botId = client.user?.id || 'bot';
+    const info = await db.run(`INSERT INTO sanctions (guild_id, user_id, moderator_id, type, type_name, category, action, reason, duration_ms, expires_at, active, created_at)
+      VALUES (?, ?, ?, ?, ?, 'automatica', ?, ?, ?, ?, ?, ?) RETURNING id`, gid, userId, botId, k.type, k.name, k.action, String(reason).slice(0, 1000),
+    durationMs || null, durationMs ? now + durationMs : null, k.active, now);
+    const record = await getSanction(gid, info.lastId);
+    const showPublic = cfg.sanctions?.publicChannel && (k.type !== 'ban' || cfg.bans?.publicBans !== false);
+    if (record && showPublic) {
+      const brand = require('../../brand');
+      const embed = publicSanctionEmbed(guild, cfg, record, { userName, staffName: by || `🤖 ${brand.name} (automático)` });
+      await client.rest.post(require('discord.js').Routes.channelMessages(cfg.sanctions.publicChannel), { body: { embeds: [embed], allowed_mentions: { parse: [] } } }).catch(() => {});
+    }
+    return record;
+  } catch (err) {
+    console.error('[sanciones] automática', err?.message);
+    return null;
+  }
+}
+
 /**
  * Aplica una sanción. Devuelve { record, warnings }.
  * target: { user, member }
@@ -114,10 +202,7 @@ async function applySanction({ guild, moderator, target, type, reason, durationM
 
   // Registros
   await sendLog(guild, cfg.sanctions.logChannel, { embeds: [sanctionEmbed(cfg, record, { title: `${type.emoji || '⚠️'} Nueva sanción #${record.id}` })] });
-  if (cfg.sanctions.publicChannel) {
-    const ch = await getTextChannel(guild, cfg.sanctions.publicChannel);
-    if (ch) await ch.send({ embeds: [sanctionEmbed(cfg, record, { title: `${type.emoji || '⚠️'} ${type.name}` })] }).catch(() => {});
-  }
+  await postPublic(guild, cfg, record, { user: target.user, moderator });
   return { record, warnings };
 }
 
@@ -217,6 +302,7 @@ async function banUser({ guild, moderator, user, reason, durationMs = 0, deleteD
     throw new Error(`No se pudo banear: ${err.message}`);
   }
   await sendLog(guild, cfg.bans.logChannel || cfg.sanctions.logChannel, { embeds: [sanctionEmbed(cfg, record, { title: `⛔ Baneo #${record.id}` })] });
+  if (cfg.bans.publicBans !== false) await postPublic(guild, cfg, record, { user, moderator });
   return { record, warnings };
 }
 
@@ -338,6 +424,7 @@ async function enforceBlacklistOnJoin(member) {
 }
 
 module.exports = {
+  publicSanctionEmbed, postPublic, fullDate, recordAuto,
   getType,
   canSanction,
   getSanction,

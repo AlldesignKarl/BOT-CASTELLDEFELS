@@ -21,7 +21,9 @@ const names = new Set();
 for (const c of json) {
   if (names.has(c.name)) fail(`Comando duplicado: /${c.name}`);
   names.add(c.name);
-  if (!/^[-_\p{Ll}\p{N}]{1,32}$/u.test(c.name)) fail(`Nombre no válido: ${c.name}`);
+  // Los del menú de clic derecho (tipo 2 y 3) pueden tener mayúsculas y espacios
+  const menu = c.type === 2 || c.type === 3;
+  if (menu ? !/^.{1,32}$/u.test(c.name) : !/^[-_\p{Ll}\p{N}]{1,32}$/u.test(c.name)) fail(`Nombre no válido: ${c.name}`);
   const walk = (opts = [], where) => {
     for (const o of opts) {
       if (!/^[-_\p{Ll}\p{N}]{1,32}$/u.test(o.name)) fail(`Opción no válida en ${where}: ${o.name}`);

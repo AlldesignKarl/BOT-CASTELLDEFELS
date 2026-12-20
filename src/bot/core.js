@@ -26,6 +26,7 @@ const COMMAND_FILES = [
   require('./commands/staff'),
   require('./commands/tickets'),
   require('./commands/astrix'),
+  require('./commands/seguridad'),
 ];
 /** Categorías de comandos que son de ASTRIX Premium (categoría → nombre que se enseña). */
 const PREMIUM_CATEGORIES = { 'Economía': 'La economía' };
@@ -44,6 +45,7 @@ const COMPONENT_MODULES = [
   require('./modules/shifts'),
   require('./modules/suggestions'),
   require('./modules/erlc'),
+  require('./modules/reports'),
 ];
 
 const commands = [];
@@ -54,6 +56,9 @@ for (const exported of COMMAND_FILES) {
     commandMap.set(cmd.data.name, cmd);
   }
 }
+
+/** Comando de barra (no los del menú de clic derecho). */
+const isSlash = (c) => (c.data.toJSON().type || 1) === 1;
 
 const componentHandlers = new Map();
 for (const mod of COMPONENT_MODULES) {
@@ -68,7 +73,7 @@ componentHandlers.set('help', async (interaction) => {
   const embed = makeEmbed(cfg, {
     title: `📖 Ayuda · ${cat}`,
     color: cfg.general.embedColor,
-    description: commands.filter((c) => (c.category || 'Otros') === cat).map((c) => {
+    description: commands.filter((c) => (c.category || 'Otros') === cat && isSlash(c)).map((c) => {
       const json = c.data.toJSON();
       const subs = (json.options || []).filter((o) => o.type === 1);
       if (!subs.length) return `**/${json.name}** — ${json.description}`;
@@ -164,6 +169,21 @@ async function registerCommands(client, guildId, { force = false } = {}) {
   return job;
 }
 
+// ───────────────────────── Permisos por comando ─────────────────────────
+/** Devuelve el motivo si esta persona no puede usar este comando aquí (o null si puede). */
+function commandDenied(interaction, cfg) {
+  const cc = cfg.commands || {};
+  const name = interaction.commandName;
+  const { isAdmin, hasAnyRole } = require('./utils/permissions');
+  if ((cc.disabledCommands || []).includes(name)) return `El comando **/${name}** está desactivado en este servidor.`;
+  const admin = isAdmin(interaction.member, cfg);
+  if (admin) return null;
+  if ((cc.blockedRoles || []).length && hasAnyRole(interaction.member, cc.blockedRoles)) return 'Tienes un rol que no puede usar los comandos del bot.';
+  if ((cc.adminOnlyCommands || []).includes(name)) return `**/${name}** solo lo puede usar Administración.`;
+  if ((cc.staffOnlyCommands || []).includes(name) && !isStaff(interaction.member, cfg)) return `**/${name}** solo lo puede usar el staff.`;
+  return null;
+}
+
 // ───────────────────────── Enrutador de interacciones ─────────────────────────
 async function handleInteraction(interaction) {
   if (!interaction.inGuild() || !interaction.guild) {
@@ -192,9 +212,15 @@ async function handleInteraction(interaction) {
     return;
   }
 
-  if (interaction.isChatInputCommand()) {
+  if (interaction.isChatInputCommand() || interaction.isContextMenuCommand()) {
     const cmd = commandMap.get(interaction.commandName);
     if (!cmd) return;
+    // Permisos por comando (panel → Comandos y permisos)
+    const denied = commandDenied(interaction, cfg);
+    if (denied) {
+      await reply.error(interaction, denied);
+      return;
+    }
     // Canales de comandos
     const cc = cfg.commands;
     if (cc.enabled && cc.channels.length && !cc.channels.includes(interaction.channelId) && !cc.exemptCommands.includes(interaction.commandName)
@@ -273,5 +299,5 @@ async function maybeRunScheduledTasks(client, everyMs = 60_000) {
 
 module.exports = {
   commands, commandMap, componentHandlers, commandsJson, commandsHash,
-  registerCommands, commandsStatus, commandsShape, handleInteraction, dispatch, runScheduledTasks, maybeRunScheduledTasks,
+  registerCommands, commandsStatus, commandDenied, isSlash, commandsShape, handleInteraction, dispatch, runScheduledTasks, maybeRunScheduledTasks,
 };

@@ -67,16 +67,20 @@ const modules = [
   // ───────────────────────── CANALES DE COMANDOS ─────────────────────────
   {
     key: 'commands',
-    name: 'Canales de comandos',
+    name: 'Comandos y permisos',
     icon: '💬',
     group: 'Configuración',
-    description: 'Limita en qué canales se pueden usar los comandos.',
+    description: 'En qué canales se pueden usar los comandos y quién puede usar cada uno: apaga comandos, déjalos solo para el staff o para Administración y bloquea roles.',
     fields: [
-      { key: 'enabled', type: 'boolean', label: 'Restringir comandos a ciertos canales', default: false },
-      { key: 'channels', type: 'channels', label: 'Canales permitidos', default: [] },
-      { key: 'staffBypass', type: 'boolean', label: 'El staff puede usar comandos en cualquier canal', default: true },
-      { key: 'exemptCommands', type: 'tags', label: 'Comandos que se pueden usar en cualquier canal', default: ['ticket'], optionsFrom: 'commands', max: 50 },
-      { key: 'blockedMessage', type: 'string', label: 'Mensaje cuando se usa en un canal no permitido', default: '❌ Los comandos solo se pueden usar en: {channels}', max: 256 },
+      { key: 'enabled', section: '📍 Canales', type: 'boolean', label: 'Restringir comandos a ciertos canales', default: false },
+      { key: 'channels', section: '📍 Canales', type: 'channels', label: 'Canales permitidos', default: [] },
+      { key: 'staffBypass', section: '📍 Canales', type: 'boolean', label: 'El staff puede usar comandos en cualquier canal', default: true },
+      { key: 'exemptCommands', section: '📍 Canales', type: 'tags', label: 'Comandos que se pueden usar en cualquier canal', default: ['ticket'], optionsFrom: 'commands', max: 50 },
+      { key: 'blockedMessage', section: '📍 Canales', type: 'string', label: 'Mensaje cuando se usa en un canal no permitido', default: '❌ Los comandos solo se pueden usar en: {channels}', max: 256 },
+      { key: 'disabledCommands', type: 'tags', section: '🔒 Permisos', label: 'Comandos desactivados en este servidor', default: [], optionsFrom: 'commands', max: 100, help: 'Nadie puede usarlos (tampoco el staff). Útil para apagar lo que no uses.' },
+      { key: 'staffOnlyCommands', type: 'tags', section: '🔒 Permisos', label: 'Comandos solo para el staff', default: [], optionsFrom: 'commands', max: 100 },
+      { key: 'adminOnlyCommands', type: 'tags', section: '🔒 Permisos', label: 'Comandos solo para Administración', default: [], optionsFrom: 'commands', max: 100 },
+      { key: 'blockedRoles', type: 'roles', section: '🔒 Permisos', label: 'Roles que no pueden usar ningún comando del bot', default: [], help: 'Por ejemplo un rol de «Sancionado». No afecta a Administración.' },
     ],
   },
 
@@ -320,7 +324,10 @@ const modules = [
     fields: [
       { key: 'allowedRoles', type: 'roles', label: 'Roles que pueden sancionar (vacío = staff)', default: [] },
       { key: 'logChannel', type: 'channel', label: 'Canal de registro de sanciones', default: null },
-      { key: 'publicChannel', type: 'channel', label: 'Canal público de sanciones (opcional)', default: null },
+      { key: 'publicChannel', type: 'channel', label: 'Canal público de sanciones (opcional)', default: null, help: 'Cada sanción (también las automáticas del bot y los baneos) se anuncia aquí: usuario, tipo, motivo, notas, si es apelable, staff y fecha.' },
+      { key: 'publicTitle', type: 'string', label: 'Canal público · Título del aviso', default: 'Nueva sanción — {server}', max: 120 },
+      { key: 'publicShowStaff', type: 'boolean', label: 'Canal público · Enseñar quién la puso', default: true },
+      { key: 'publicBanAppealable', type: 'boolean', label: 'Canal público · Los baneos salen como «Apelable: Sí»', default: true },
       { key: 'dmUser', type: 'boolean', label: 'Avisar al usuario por privado', default: true },
       { key: 'appealText', type: 'string', label: 'Texto para apelar', default: 'Si crees que es un error, abre un ticket de apelación.', max: 256 },
       {
@@ -374,6 +381,7 @@ const modules = [
       { key: 'logChannel', type: 'channel', label: 'Canal de registro de baneos', default: null },
       { key: 'dmUser', type: 'boolean', label: 'Avisar al usuario por privado antes de banear', default: true },
       { key: 'deleteMessagesDays', type: 'number', label: 'Días de mensajes a borrar por defecto', default: 0, min: 0, max: 7 },
+      { key: 'publicBans', type: 'boolean', label: 'Anunciar también los baneos en el canal público de sanciones', default: true },
       { key: 'appealText', type: 'string', label: 'Texto de apelación', default: 'Puedes apelar el baneo contactando con Administración.', max: 256 },
       { key: 'color', type: 'color', label: 'Color', default: '#B91C1C' },
     ],
@@ -456,6 +464,88 @@ const modules = [
       { key: 'cmdSeconds', type: 'number', label: 'Cada cuántos segundos', default: 15, min: 5, max: 300, section: '⌨️ Comandos' },
 
       { key: 'panelOwnerOnly', type: 'boolean', label: 'Panel web solo para el dueño y las personas de confianza', default: false, section: '🌐 Panel web', help: 'Si lo activas, ni los administradores ni los roles con acceso al panel pueden entrar. Cuidado: si no eres el dueño ni estás en la lista de confianza, te quedarás fuera.' },
+    ],
+  },
+
+  // ───────────────────────── ESCUDO ANTIRRAID ─────────────────────────
+  {
+    key: 'shield',
+    name: 'Escudo antirraid',
+    icon: '🛡️',
+    group: 'Moderación',
+    premium: true,
+    description: 'Revisa cada minuto los mensajes nuevos de todos los canales que ve el bot y caza estafas, phishing, IP loggers, archivos peligrosos, cuentas hackeadas, webhooks robados, menciones masivas y cuentas nuevas con enlaces. Todo se avisa en el canal antirraid. Con «Modo máximo» se encienden todas las protecciones del bot (también palabrotas e insultos).',
+    actions: [{ id: 'create-shield-channel', label: 'Crear el canal antirraid' }, { id: 'shield-max', label: '🔥 Activar modo máximo (todo)' }],
+    fields: [
+      { key: 'enabled', type: 'boolean', label: 'Activado', default: false },
+      { key: 'alertChannel', type: 'channel', label: 'Canal antirraid (avisos)', default: null, help: 'Recomendado: un canal privado del staff. Pulsa «Crear el canal antirraid» y se crea solo.' },
+      {
+        key: 'level', type: 'select', label: 'Nivel', default: 'agresivo',
+        options: [
+          { value: 'normal', label: '🟢 Normal (solo lo muy claro)' },
+          { value: 'agresivo', label: '🟠 Agresivo (recomendado)' },
+          { value: 'maximo', label: '🔴 Máximo (a la mínima sospecha)' },
+        ],
+      },
+      { key: 'scamLinks', type: 'boolean', section: '🎯 Qué detecta', label: 'Estafas, phishing, Nitro gratis, webs falsas e IP loggers', default: true },
+      { key: 'maliciousFiles', type: 'boolean', section: '🎯 Qué detecta', label: 'Archivos peligrosos (.exe, .scr, .bat, .jar…)', default: true },
+      { key: 'crossSpam', type: 'boolean', section: '🎯 Qué detecta', label: 'Cuentas hackeadas (el mismo mensaje en varios canales)', default: true },
+      { key: 'massMentions', type: 'boolean', section: '🎯 Qué detecta', label: 'Menciones masivas e intentos de @everyone / @here', default: true },
+      { key: 'newAccountDays', type: 'number', section: '🎯 Qué detecta', label: 'Cuentas nuevas que mandan enlaces (días · 0 = no)', default: 7, min: 0, max: 90 },
+      { key: 'invites', type: 'boolean', section: '🎯 Qué detecta', label: 'Invitaciones a otros servidores', default: true },
+      { key: 'zalgo', type: 'boolean', section: '🎯 Qué detecta', label: 'Texto «zalgo» que rompe el chat', default: true },
+      {
+        key: 'highAction', type: 'select', section: '⚡ Respuesta', label: 'Amenazas graves (estafas, hackeos, archivos)', default: 'softban',
+        options: [
+          { value: 'softban', label: '🧹 Expulsar y borrar sus mensajes (recomendado: suelen ser cuentas robadas)' },
+          { value: 'ban', label: '⛔ Banear' },
+          { value: 'kick', label: '👢 Expulsar' },
+          { value: 'timeout1d', label: '🔇 Aislar 1 día' },
+          { value: 'delete', label: '🗑️ Solo borrar el mensaje' },
+        ],
+      },
+      {
+        key: 'mediumAction', type: 'select', section: '⚡ Respuesta', label: 'Amenazas medias (menciones, cuentas nuevas)', default: 'timeout1h',
+        options: [
+          { value: 'timeout1h', label: '🔇 Aislar 1 hora' },
+          { value: 'timeout1d', label: '🔇 Aislar 1 día' },
+          { value: 'kick', label: '👢 Expulsar' },
+          { value: 'delete', label: '🗑️ Solo borrar el mensaje' },
+        ],
+      },
+      { key: 'autoLockdown', type: 'boolean', section: '⚡ Respuesta', label: 'Cerrar el servidor si llegan varios ataques a la vez', default: true, help: 'Nadie (menos el staff) puede escribir hasta que uséis /desbloqueo servidor.' },
+      { key: 'lockdownThreats', type: 'number', section: '⚡ Respuesta', label: 'Ataques graves en 3 minutos para cerrar', default: 3, min: 2, max: 20 },
+      { key: 'exemptStaff', type: 'boolean', section: '⚙️ Excepciones', label: 'No revisar al staff ni a las personas de confianza', default: true },
+      { key: 'exemptChannels', type: 'channels', section: '⚙️ Excepciones', label: 'Canales que no se revisan', default: [] },
+    ],
+  },
+
+  // ───────────────────────── CANAL TRAMPA (HONEYPOT) ─────────────────────────
+  {
+    key: 'honeypot',
+    name: 'Canal trampa',
+    icon: '🍯',
+    group: 'Moderación',
+    description: 'Un canal señuelo donde nadie debe escribir. Los bots de raid y las cuentas robadas escriben en todos los canales: en cuanto alguien escribe aquí, el bot le banea (o expulsa) y borra sus mensajes. Revisa el canal cada minuto.',
+    actions: [{ id: 'create-honeypot', label: 'Crear el canal trampa' }, { id: 'publish-honeypot', label: 'Publicar el aviso en el canal' }],
+    fields: [
+      { key: 'enabled', type: 'boolean', label: 'Activado', default: false },
+      { key: 'channel', type: 'channel', label: 'Canal trampa', default: null, help: 'O pulsa «Crear el canal trampa» y el bot lo crea con el aviso puesto.' },
+      {
+        key: 'action', type: 'select', label: 'Qué se hace con quien escribe', default: 'ban',
+        options: [
+          { value: 'ban', label: '⛔ Banear' },
+          { value: 'softban', label: '🧹 Expulsar y borrar sus mensajes (softban)' },
+          { value: 'kick', label: '👢 Expulsar' },
+          { value: 'timeout', label: '🔇 Aislar 7 días' },
+        ],
+      },
+      { key: 'deleteHours', type: 'number', label: 'Borrar sus mensajes de las últimas horas (baneo y softban)', default: 24, min: 0, max: 168, help: 'Así se limpia el spam que haya dejado en otros canales. 0 = no borrar.' },
+      { key: 'dmUser', type: 'boolean', label: 'Avisarle por privado del motivo', default: true },
+      { key: 'exemptStaff', type: 'boolean', label: 'No tocar al staff (pueden escribir para probar)', default: true, help: 'El dueño, los bots y las personas de confianza de Seguridad nunca se tocan.' },
+      { key: 'exemptRoles', type: 'roles', label: 'Otros roles a los que no se toca', default: [] },
+      { key: 'logChannel', type: 'channel', label: 'Canal de avisos', default: null, help: 'Vacío = el canal de alertas de Seguridad o el de moderación de Registros.' },
+      { key: 'color', type: 'color', label: 'Color del aviso', default: '#F5C518' },
     ],
   },
 
@@ -1103,6 +1193,29 @@ const modules = [
           { key: 'diamante', name: 'Diamante', emoji: '💎', price: '50€', benefits: '• Todo lo de Oro\n• Ropa / accesorio personalizado', roleId: null },
         ],
       },
+    ],
+  },
+
+  // ───────────────────────── REPORTES ─────────────────────────
+  {
+    key: 'reports',
+    name: 'Reportes',
+    icon: '🚨',
+    group: 'Soporte',
+    description: 'La gente reporta a otros jugadores (o un mensaje, con clic derecho → Apps → «Reportar mensaje») con un formulario. Le llega al staff con botones para reclamar, aceptar o rechazar, y el usuario recibe la respuesta por privado.',
+    actions: [{ id: 'publish-reports', label: 'Publicar panel de reportes' }],
+    fields: [
+      { key: 'enabled', type: 'boolean', label: 'Activado', default: true },
+      { key: 'channel', type: 'channel', label: 'Canal donde llegan los reportes (solo staff)', default: null },
+      { key: 'reviewRoles', type: 'roles', label: 'Roles que gestionan los reportes (vacío = staff)', default: [] },
+      { key: 'pingRoles', type: 'roles', label: 'Roles a los que se menciona con cada reporte', default: [] },
+      { key: 'panelChannel', type: 'channel', label: 'Canal del panel con botón «Reportar»', default: null },
+      { key: 'panelTitle', type: 'string', label: 'Título del panel', default: '🚨 Reportar a un jugador', max: 256 },
+      { key: 'panelDescription', type: 'text', label: 'Texto del panel', default: '¿Alguien se ha saltado la normativa? Pulsa el botón, cuéntanos qué ha pasado y adjunta pruebas (enlaces a clips o capturas).\n\n🔒 Tu reporte solo lo ve el staff.', max: 2000 },
+      { key: 'color', type: 'color', label: 'Color', default: '#EF4444' },
+      { key: 'cooldownMinutes', type: 'number', label: 'Minutos de espera entre reportes de una persona', default: 5, min: 0, max: 1440 },
+      { key: 'maxOpen', type: 'number', label: 'Reportes abiertos a la vez por persona', default: 3, min: 1, max: 20, help: 'Evita que alguien inunde al staff de reportes.' },
+      { key: 'dmUpdates', type: 'boolean', label: 'Avisar por privado a quien reporta cuando se resuelva', default: true },
     ],
   },
 

@@ -210,7 +210,8 @@ module.exports = [
   {
     category: 'Comunidad',
     data: new SlashCommandBuilder().setName('ayuda').setDescription('Lista de comandos del bot'),
-    async execute(interaction, { cfg, commands }) {
+    async execute(interaction, { cfg, commands: all }) {
+      const commands = all.filter((c) => (c.data.toJSON().type || 1) === 1);
       const cats = [...new Set(commands.map((c) => c.category || 'Otros'))];
       const embedFor = (cat) => makeEmbed(cfg, {
         title: `📖 Ayuda · ${cat}`,

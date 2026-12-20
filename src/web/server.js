@@ -620,8 +620,8 @@ function createApp() {
         return { owner: g.ownerId === req.session.user.id, canEditSecurity: creator || guard.canEditSecurity(cfg, req.session.user.id, g.ownerId), creator };
       })(),
       premium: await premiumMod.status(g.id, { fresh: true }).catch(() => ({ active: false })),
-      commands: core.commands.map((c) => c.data.name).sort(),
-      commandList: core.commands.map((c) => {
+      commands: core.commands.filter(core.isSlash).map((c) => c.data.name).sort(),
+      commandList: core.commands.filter(core.isSlash).map((c) => {
         const json = c.data.toJSON();
         const subs = [];
         for (const o of json.options || []) {
@@ -638,7 +638,7 @@ function createApp() {
     if (!modules.some((m) => m.key === req.params.module)) return res.status(404).json({ error: 'Módulo desconocido' });
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) return res.status(400).json({ error: 'Datos no válidos' });
     // La seguridad solo la cambian el dueño y las personas de confianza (así un admin no puede desactivarla)
-    if (req.params.module === 'security' && !guard.canEditSecurity(getConfig(req.guild.id), req.session.user.id, req.guild.ownerId)
+    if (['security', 'shield', 'honeypot'].includes(req.params.module) && !guard.canEditSecurity(getConfig(req.guild.id), req.session.user.id, req.guild.ownerId)
       && !(await premiumMod.isOwner(discord.getRestClient(), req.session.user.id).catch(() => false))) {
       return res.status(403).json({ error: 'Solo el dueño del servidor, las personas de confianza y el creador del bot pueden cambiar la seguridad.' });
     }
@@ -806,6 +806,11 @@ function createApp() {
   });
 
   api.post('/guilds/:guildId/actions/:action', writeLimit, guildAccess, async (req, res) => {
+    // Las acciones de seguridad (modo máximo, canal antirraid y canal trampa) son solo para el dueño y la gente de confianza
+    if (['shield-max', 'create-shield-channel', 'create-honeypot'].includes(req.params.action) && !guard.canEditSecurity(getConfig(req.guild.id), req.session.user.id, req.guild.ownerId)
+      && !(await premiumMod.isOwner(discord.getRestClient(), req.session.user.id).catch(() => false))) {
+      return res.status(403).json({ error: 'Solo el dueño del servidor, las personas de confianza y el creador del bot pueden tocar la seguridad.' });
+    }
     try {
       const result = await actions.run(req.params.action, { guild: req.guild, userId: req.session.user.id, body: req.body || {} });
       console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) ejecutó ${req.params.action} en ${req.guild.id}`);

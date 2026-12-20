@@ -345,6 +345,25 @@ CREATE TABLE IF NOT EXISTS birthdays (
   created_at BIGINT NOT NULL,
   PRIMARY KEY (guild_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS reports (
+  id BIGSERIAL PRIMARY KEY,
+  guild_id TEXT NOT NULL,
+  number BIGINT NOT NULL,
+  user_id TEXT NOT NULL,
+  target TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  evidence TEXT,
+  place TEXT,
+  status TEXT NOT NULL DEFAULT 'abierto',
+  claimed_by TEXT,
+  resolved_by TEXT,
+  note TEXT,
+  channel_id TEXT,
+  message_id TEXT,
+  created_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS reports_user ON reports (guild_id, user_id, status);
 `;
 
 // Si al conectar Neon en Vercel se puso un prefijo (p. ej. STORAGE_DATABASE_URL), también se detecta.

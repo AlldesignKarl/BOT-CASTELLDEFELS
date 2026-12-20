@@ -153,7 +153,7 @@ async function pool(list, n, fn) {
   return out;
 }
 
-async function pollFlood(client, gid, cfg, st, { getGuild, now }) {
+async function pollFlood(client, gid, cfg, st, { getGuild, now, floodOn = true, shieldOn = false }) {
   const F = st.flood;
   const a = cfg.automod;
   let channels;
@@ -164,7 +164,11 @@ async function pollFlood(client, gid, cfg, st, { getGuild, now }) {
     return { skipped: 'error' };
   }
   // Canales exentos y los propios canales de registros/avisos (ahí solo escriben el bot y Discord)
-  const exempt = new Set([...(a.exemptChannels || []), a.alertChannel, cfg.logs?.channel, cfg.logs?.modChannel, cfg.logs?.memberChannel, cfg.general?.logChannel].filter(Boolean));
+  const logChans = [a.alertChannel, cfg.logs?.channel, cfg.logs?.modChannel, cfg.logs?.memberChannel, cfg.general?.logChannel, cfg.shield?.alertChannel, cfg.security?.alertChannel].filter(Boolean);
+  // Con el escudo antirraid se leen todos los canales; los exentos de la automoderación solo se saltan para el flood
+  const exempt = new Set(shieldOn ? logChans : [...(a.exemptChannels || []), ...logChans]);
+  const floodExempt = new Set(a.exemptChannels || []);
+  const parentOf = new Map(channels.map((c) => [c.id, c.parent_id]));
   const watch = channels.filter((c) => CHANNEL_TYPES.has(c.type) && !exempt.has(c.id) && !exempt.has(c.parent_id));
   Object.assign(F, { ok: true, reason: null, lastAt: now, channels: watch.length });
   // Primera vez: solo se apunta dónde está cada canal (nunca se revisa lo antiguo)
@@ -201,12 +205,39 @@ async function pollFlood(client, gid, cfg, st, { getGuild, now }) {
     return msgs.map((m) => ({ ...m, channel_id: m.channel_id || c.id }));
   });
 
+  // Escudo antirraid: revisa todo lo nuevo (estafas, hackeos, archivos, menciones…)
+  const out = { channels: changed.length };
+  if (shieldOn) {
+    const all = fetched.filter(Array.isArray).flat();
+    if (all.some((m) => m.content)) F.contentSeen = true;
+    let guildMemo;
+    const loadGuild = async () => { if (guildMemo === undefined) guildMemo = getGuild ? await getGuild(gid).catch(() => null) : null; return guildMemo; };
+    const staffRoles = new Set([...(cfg.general.fundacionRoles || []), ...(cfg.general.adminRoles || []), ...(cfg.general.staffRoles || [])]);
+    const modBits = 0x8n | 0x20n | 0x2000n | 0x4n | 0x2n | 0x10000000000n; // admin, gestionar servidor/mensajes, banear, expulsar, aislar
+    let ownerId = null;
+    const all2 = all.filter((m) => m.author && !m.author.bot);
+    if (all2.length) ownerId = (await loadGuild())?.ownerId || null;
+    out.shield = await require('./shield').scan(client, gid, cfg, all, {
+      now,
+      memberRoles: (uid) => memberRoles(client, gid, st, uid),
+      isExemptUser: (uid, roles) => {
+        if (uid === ownerId || (cfg.security?.trustedUsers || []).includes(uid)) return true;
+        if (!roles) return false;
+        if (roles.some((r) => staffRoles.has(r))) return true;
+        const gr = guildMemo?.roles?.cache;
+        return !!gr && roles.some((r) => { const role = gr.get(r); return role && (BigInt(role.permissions?.bitfield ?? 0) & modBits); });
+      },
+    }).catch((e) => { console.error('[escudo]', gid, e?.message || e); return { skipped: 'error' }; });
+  }
+  if (!floodOn) return out;
+
   // Mensajes nuevos de personas (no bots ni webhooks) → memoria reciente por usuario
   const touched = new Set();
   for (const list of fetched) {
     if (!Array.isArray(list)) continue;
     for (const m of list) {
       if (m.author?.bot || m.webhook_id || ![0, 19].includes(m.type ?? 0)) continue;
+      if (floodExempt.has(m.channel_id) || floodExempt.has(parentOf.get(m.channel_id))) continue;
       F.messagesSeen++;
       if (m.content) F.contentSeen = true;
       const uid = m.author.id;
@@ -232,7 +263,7 @@ async function pollFlood(client, gid, cfg, st, { getGuild, now }) {
     if (!(await db.lock(`am:flood:${gid}:${uid}:${hit.msgs[0].id}`, 3_600_000))) continue;
     found.push({ uid, hit });
   }
-  if (!found.length) return { channels: changed.length, flood: 0 };
+  if (!found.length) return { ...out, flood: 0 };
 
   F.detected += found.length;
   const items = [];
@@ -249,7 +280,7 @@ async function pollFlood(client, gid, cfg, st, { getGuild, now }) {
   }
   await logs.send(client, gid, items, cfg).catch(() => {});
   const punished = a.punish ? await automod.addStrikes(client, gid, strikes, { getGuild }) : [];
-  return { channels: changed.length, flood: found.length, punished: punished.filter((p) => p.applied).length };
+  return { ...out, flood: found.length, punished: punished.filter((p) => p.applied).length };
 }
 
 /** Borra mensajes (en bloque por canal; Discord no deja borrar en bloque los de más de 14 días). */
@@ -285,11 +316,17 @@ async function tickGuild(client, gid, { getGuild, now = Date.now() } = {}) {
   const logsOn = logs.isOn(cfg);
   const amOn = !!cfg.automod?.enabled;
   const guardOn = guard.wantsAudit(cfg) && await guard.premiumOk(gid);
-  if (!logsOn && !amOn && !guardOn) return { skipped: 'desactivado' };
+  const hpOn = !!(cfg.honeypot?.enabled && cfg.honeypot.channel);
+  const shieldOn = !!cfg.shield?.enabled && await guard.premiumOk(gid);
+  if (!logsOn && !amOn && !guardOn && !hpOn && !shieldOn) return { skipped: 'desactivado' };
   const st = stateOf(gid);
   const out = {};
+  // El canal trampa va primero: es lo más urgente
+  if (hpOn) out.honeypot = await require('./honeypot').poll(client, gid, cfg, { getGuild, now }).catch((e) => { console.error('[vigía moderación] canal trampa', gid, e?.message || e); return { skipped: 'error' }; });
+  if (!logsOn && !amOn && !guardOn && !shieldOn) return out;
   out.audit = await pollAudit(client, gid, cfg, st, { getGuild, now }).catch((e) => { console.error('[vigía moderación] auditoría', gid, e?.message || e); return { skipped: 'error' }; });
-  if (amOn && cfg.automod.flood) out.flood = await pollFlood(client, gid, cfg, st, { getGuild, now }).catch((e) => { console.error('[vigía moderación] flood', gid, e?.message || e); return { skipped: 'error' }; });
+  const floodOn = !!(amOn && cfg.automod.flood);
+  if (floodOn || shieldOn) out.flood = await pollFlood(client, gid, cfg, st, { getGuild, now, floodOn, shieldOn }).catch((e) => { console.error('[vigía moderación] flood', gid, e?.message || e); return { skipped: 'error' }; });
   return out;
 }
 
