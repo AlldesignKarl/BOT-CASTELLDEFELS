@@ -429,6 +429,8 @@ function createApp() {
     if (guild.ownerId === userId) return true;
     // «Panel solo para el dueño y las personas de confianza»
     if (!guard.panelAllowed(getConfig(guild.id), userId, guild.ownerId)) return false;
+    // Personas añadidas a mano al panel («Equipo del panel»): entran con cualquier cuenta, sin permisos en Discord
+    if ((getConfig(guild.id).general?.dashboardUsers || []).includes(userId)) return true;
     const member = await guild.members.fetch({ user: userId, force: true }).catch(() => null);
     if (!member) return false;
     if (member.permissions.has(PermissionFlagsBits.Administrator) || member.permissions.has(PermissionFlagsBits.ManageGuild)) return true;
@@ -513,13 +515,16 @@ function createApp() {
             }
           }
           if (allowed) list.push({ id: g.id, name: g.name, icon: g.icon, botIn: true, members: inBot.get(g.id).approximate_member_count || null });
+          // El bot ya está, pero esta cuenta no tiene acceso: se enseña igualmente (para pedir acceso, no para volver a invitarlo)
+          else list.push({ id: g.id, name: g.name, icon: g.icon, botIn: true, noAccess: true, members: inBot.get(g.id).approximate_member_count || null,
+            requested: (await panelRequests(g.id)).some((r) => r.id === req.session.user.id) });
         } else if (manage) list.push({ id: g.id, name: g.name, icon: g.icon, botIn: false });
       }
       // La lista de servidores del usuario es de cuando inició sesión (la sesión dura 30 días): si después entró
       // en un servidor o le dieron permisos, no saldría. Se comprueban en vivo los servidores donde está el bot.
       const known = new Set((req.session.guilds || []).map((g) => g.id));
       const uid = req.session.user.id;
-      const extra = [...inBot.values()].filter((g) => !known.has(g.id) && !(deniedUntil.get(`${uid}:${g.id}`) > Date.now())).slice(0, 25);
+      const extra = [...inBot.values()].filter((g) => !known.has(g.id) && (req.query.fresh === '1' || !(deniedUntil.get(`${uid}:${g.id}`) > Date.now()))).slice(0, 25);
       const found = await Promise.all(extra.map(async (g) => {
         const guild = await discord.hydrateGuild(g.id).catch(() => null);
         if (!guild) return null;
@@ -530,11 +535,13 @@ function createApp() {
         return null;
       }));
       for (const g of found.filter(Boolean)) {
+        if (list.some((x) => x.id === g.id)) continue;
         list.push({ id: g.id, name: g.name, icon: g.icon, botIn: true, members: g.approximate_member_count || null });
         // Se añade a la sesión para no tener que volver a comprobarlo
         req.session.guilds = [...(req.session.guilds || []), { id: g.id, name: g.name, icon: g.icon, owner: false, permissions: '0' }];
       }
-      list.sort((a, b) => Number(b.botIn) - Number(a.botIn) || a.name.localeCompare(b.name));
+      const rank = (g) => (g.botIn && !g.noAccess ? 2 : g.botIn ? 1 : 0);
+      list.sort((a, b) => rank(b) - rank(a) || a.name.localeCompare(b.name));
       res.json({ user: req.session.user, guilds: list, botGuildCount: inBot.size, bot: {
         id: botUser.id,
         name: botUser.globalName || botUser.username,
@@ -641,6 +648,14 @@ function createApp() {
     if (['security', 'shield', 'honeypot'].includes(req.params.module) && !guard.canEditSecurity(getConfig(req.guild.id), req.session.user.id, req.guild.ownerId)
       && !(await premiumMod.isOwner(discord.getRestClient(), req.session.user.id).catch(() => false))) {
       return res.status(403).json({ error: 'Solo el dueño del servidor, las personas de confianza y el creador del bot pueden cambiar la seguridad.' });
+    }
+    // Quién entra al panel solo lo cambian el dueño, los administradores y las personas de confianza
+    if (req.params.module === 'general') {
+      const cur = getConfig(req.guild.id).general || {};
+      const same = (a, b) => JSON.stringify([...(a || [])].sort()) === JSON.stringify([...(b || [])].sort());
+      const touches = ('dashboardUsers' in req.body && !same(req.body.dashboardUsers, cur.dashboardUsers))
+        || ('dashboardRoles' in req.body && !same(req.body.dashboardRoles, cur.dashboardRoles));
+      if (touches && !(await isPanelAdmin(req))) return res.status(403).json({ error: 'Solo el dueño, los administradores y las personas de confianza pueden cambiar quién entra al panel.' });
     }
     try {
       const body = keepSecrets(req.params.module, req.body, getConfig(req.guild.id)[req.params.module]);
@@ -1063,6 +1078,128 @@ function createApp() {
   // Nombres de usuarios a partir de su ID (para la lista de personas de confianza)
   // Vista previa de la imagen de verificación (con lo que se está editando, antes de guardar)
   const verifyPreviewCache = new Map();
+
+  // ───────── Equipo del panel: quién puede entrar y solicitudes de acceso ─────────
+  const REQ_KEY = (gid) => `panel:req:${gid}`;
+  async function panelRequests(gid) {
+    const list = await db.kvGet(REQ_KEY(gid)).catch(() => null);
+    return Array.isArray(list) ? list : [];
+  }
+  /** Dueño, creador del bot, personas de confianza o quien tenga Administrador / Gestionar servidor. */
+  async function isPanelAdmin(req) {
+    const uid = req.session.user.id;
+    const g = req.guild;
+    if (g.ownerId === uid) return true;
+    if (guard.canEditSecurity(getConfig(g.id), uid, g.ownerId)) return true;
+    if (await premiumMod.isOwner(discord.getRestClient(), uid).catch(() => false)) return true;
+    const m = await g.members.fetch({ user: uid }).catch(() => null);
+    return !!m && (m.permissions.has(PermissionFlagsBits.Administrator) || m.permissions.has(PermissionFlagsBits.ManageGuild));
+  }
+  const avatarOf = (u) => (u?.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=64` : null);
+  async function personInfo(guild, id) {
+    const m = await guild.client.rest.get(Routes.guildMember(guild.id, id)).catch(() => null);
+    const u = m?.user || await guild.client.rest.get(Routes.user(id)).catch(() => null);
+    if (!u) return { id, name: null, username: null, avatar: null, inGuild: false };
+    return { id, name: m?.nick || u.global_name || u.username, username: u.username, avatar: avatarOf(u), inGuild: !!m, bot: !!u.bot };
+  }
+  async function saveTeam(req, ids) {
+    const cur = getConfig(req.guild.id).general;
+    await setModule(req.guild.id, 'general', { ...cur, dashboardUsers: [...new Set(ids)].slice(0, 50) });
+  }
+
+  api.get('/guilds/:guildId/team', guildAccess, async (req, res) => {
+    const gid = req.guild.id;
+    const cfg = getConfig(gid);
+    const ids = cfg.general?.dashboardUsers || [];
+    const [owner, people, requests, canEdit] = await Promise.all([
+      personInfo(req.guild, req.guild.ownerId),
+      Promise.all(ids.map((id) => personInfo(req.guild, id))),
+      panelRequests(gid),
+      isPanelAdmin(req),
+    ]);
+    const roles = (cfg.general?.dashboardRoles || []).map((id) => ({ id, name: req.guild.roles.cache.get(id)?.name || null }));
+    res.json({
+      canEdit, owner, people, requests, roles,
+      trusted: (cfg.security?.trustedUsers || []).length,
+      ownerOnly: !!cfg.security?.panelOwnerOnly,
+      me: req.session.user.id,
+    });
+  });
+
+  // Buscar a alguien del servidor por nombre (o por ID) para añadirlo
+  api.get('/guilds/:guildId/team/search', guildAccess, async (req, res) => {
+    const q = String(req.query.q || '').trim().slice(0, 40);
+    if (!q) return res.json({ results: [] });
+    if (/^\d{16,21}$/.test(q)) {
+      const p = await personInfo(req.guild, q);
+      return res.json({ results: p.username ? [p] : [] });
+    }
+    try {
+      const list = await req.guild.client.rest.get(Routes.guildMembersSearch(req.guild.id), { query: new URLSearchParams({ query: q, limit: '10' }) });
+      return res.json({ results: list.filter((m) => !m.user.bot).map((m) => ({ id: m.user.id, name: m.nick || m.user.global_name || m.user.username, username: m.user.username, avatar: avatarOf(m.user), inGuild: true })) });
+    } catch (err) {
+      return res.status(502).json({ error: 'Discord no ha dejado buscar ahora. Prueba con su ID (clic derecho en la persona → Copiar ID).' });
+    }
+  });
+
+  api.post('/guilds/:guildId/team', writeLimit, guildAccess, async (req, res) => {
+    if (!(await isPanelAdmin(req))) return res.status(403).json({ error: 'Solo el dueño, los administradores y las personas de confianza pueden añadir gente al panel.' });
+    const id = String(req.body?.userId || '');
+    if (!/^\d{16,21}$/.test(id)) return res.status(400).json({ error: 'Pon un ID de Discord válido' });
+    const p = await personInfo(req.guild, id);
+    if (!p.username) return res.status(404).json({ error: 'No existe ninguna cuenta de Discord con ese ID' });
+    if (p.bot) return res.status(400).json({ error: 'Los bots no pueden entrar al panel' });
+    const cur = getConfig(req.guild.id).general?.dashboardUsers || [];
+    if (!cur.includes(id) && cur.length >= 50) return res.status(400).json({ error: 'Ya hay 50 personas en el panel: quita a alguien antes' });
+    await saveTeam(req, [...cur, id]);
+    const reqs = (await panelRequests(req.guild.id)).filter((r) => r.id !== id);
+    await db.kvSet(REQ_KEY(req.guild.id), reqs, 30 * 86_400_000).catch(() => {});
+    deniedUntil.delete(`${id}:${req.guild.id}`);
+    console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) añadió al panel a ${p.username} (${id}) en ${req.guild.id}`);
+    keepAlive(logs.onPanelChange(req.guild.client, req.guild.id, req.session.user, `${p.name} (${p.username})`, 'ha dado acceso al panel a').catch(() => {}));
+    res.json({ ok: true, person: p });
+  });
+
+  api.delete('/guilds/:guildId/team/:userId', writeLimit, guildAccess, async (req, res) => {
+    if (!(await isPanelAdmin(req))) return res.status(403).json({ error: 'Solo el dueño, los administradores y las personas de confianza pueden quitar gente del panel.' });
+    const id = req.params.userId;
+    const cur = getConfig(req.guild.id).general?.dashboardUsers || [];
+    if (!cur.includes(id)) return res.json({ ok: true });
+    await saveTeam(req, cur.filter((x) => x !== id));
+    console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) quitó del panel a ${id} en ${req.guild.id}`);
+    keepAlive(logs.onPanelChange(req.guild.client, req.guild.id, req.session.user, `<@${id}>`, 'ha quitado el acceso al panel a').catch(() => {}));
+    res.json({ ok: true });
+  });
+
+  api.delete('/guilds/:guildId/team-requests/:userId', writeLimit, guildAccess, async (req, res) => {
+    if (!(await isPanelAdmin(req))) return res.status(403).json({ error: 'No tienes permiso para gestionar las solicitudes' });
+    const reqs = (await panelRequests(req.guild.id)).filter((r) => r.id !== req.params.userId);
+    await db.kvSet(REQ_KEY(req.guild.id), reqs, 30 * 86_400_000);
+    res.json({ ok: true });
+  });
+
+  // Una cuenta sin acceso pide entrar al panel de un servidor donde ya está el bot
+  const askLimit = rateLimit({ windowMs: 60 * 60_000, limit: 10, keyGenerator: (req) => req.session.user?.id || ipKeyGenerator(req.ip) });
+  api.post('/access-request/:guildId', askLimit, async (req, res) => {
+    const gid = req.params.guildId;
+    if (!/^\d{16,21}$/.test(gid)) return res.status(400).json({ error: 'Servidor no válido' });
+    const guild = await discord.hydrateGuild(gid).catch(() => null);
+    if (!guild) return res.status(404).json({ error: 'El bot no está en ese servidor' });
+    await loadConfig(gid).catch(() => {});
+    const u = req.session.user;
+    if (await canManageGuild(u.id, guild).catch(() => false)) return res.json({ ok: true, already: true });
+    // Solo quien está en el servidor puede pedir acceso (así nadie de fuera llena la lista)
+    const member = await guild.client.rest.get(Routes.guildMember(gid, u.id)).catch(() => null);
+    if (!member) return res.status(403).json({ error: 'Tienes que estar en ese servidor de Discord para pedir acceso.' });
+    const list = await panelRequests(gid);
+    if (!list.some((r) => r.id === u.id)) {
+      list.unshift({ id: u.id, name: member.nick || u.globalName || u.username, username: u.username, avatar: avatarOf({ id: u.id, avatar: u.avatar }), at: Date.now() });
+      await db.kvSet(`panel:req:${gid}`, list.slice(0, 30), 30 * 86_400_000);
+      keepAlive(logs.onPanelChange(guild.client, gid, u, 'el panel web', 'ha pedido acceso a').catch(() => {}));
+    }
+    res.json({ ok: true });
+  });
+
   api.get('/guilds/:guildId/verify-image.png', guildAccess, async (req, res) => {
     const q = req.query;
     const over = {

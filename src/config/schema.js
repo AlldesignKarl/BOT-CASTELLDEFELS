@@ -42,6 +42,7 @@ const modules = [
       { key: 'adminRoles', type: 'roles', label: 'Roles de Administración', default: [], help: 'Pueden usar los comandos de administración.' },
       { key: 'staffRoles', type: 'roles', label: 'Roles de Staff', default: [], help: 'Moderadores, soporte, etc.' },
       { key: 'dashboardRoles', type: 'roles', label: 'Roles con acceso al panel web', default: [], help: 'Además de quien tenga "Gestionar servidor".' },
+      { key: 'dashboardUsers', type: 'users', label: 'Personas con acceso al panel web', default: [], max: 50, help: 'Entran al panel con su cuenta de Discord aunque no tengan permisos en el servidor. Es más fácil gestionarlo en «Equipo del panel».' },
       { key: 'logChannel', type: 'channel', label: 'Canal de registros general', default: null, help: 'Se usa cuando un módulo no tiene su propio canal de logs.' },
     ],
   },

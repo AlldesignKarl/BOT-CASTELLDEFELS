@@ -198,6 +198,8 @@
         sessionStorage.removeItem('castell:tried');
       } catch (e) {
         if (e.status === 401) {
+          // Enlace directo a un servidor (#/g/…): se recuerda para abrirlo al volver de iniciar sesión
+          if (parts[0] === 'g' && /^\d{16,21}$/.test(parts[1] || '')) localStorage.setItem('castell:after', parts[1]);
           // Si ya habías entrado antes (y no pulsaste «Salir»), se vuelve a entrar solo, sin pantallas de Discord
           const err = new URLSearchParams(location.search).get('error');
           if (!err && localStorage.getItem('castell:auto') === '1' && !sessionStorage.getItem('castell:tried')) {
@@ -213,9 +215,11 @@
     // Al abrir la web sin elegir nada: directo al último servidor que usaste (o al único que tienes)
     if (!parts.length && !state.openedOnce) {
       state.openedOnce = true;
-      const withBot = state.me.guilds.filter((g) => g.botIn);
+      const withBot = state.me.guilds.filter((g) => g.botIn && !g.noAccess);
+      const after = localStorage.getItem('castell:after');
+      localStorage.removeItem('castell:after');
       const last = localStorage.getItem('castell:lastGuild');
-      const target = withBot.find((g) => g.id === last) || (withBot.length === 1 ? withBot[0] : null);
+      const target = withBot.find((g) => g.id === after) || withBot.find((g) => g.id === last) || (withBot.length === 1 ? withBot[0] : null);
       if (target) { location.hash = `#/g/${target.id}`; return null; }
     }
     state.openedOnce = true;
@@ -404,7 +408,46 @@
   }
 
   // ───────────────────────── Servidores ─────────────────────────
+  // Pedir acceso al panel de un servidor donde ya está el bot (con otra cuenta, sin permisos)
+  async function askAccess(g, btn) {
+    const run = async () => {
+      try {
+        const r = await api('POST', `/access-request/${g.id}`);
+        if (r.already) { toast('¡Ya tienes acceso!', 'ok'); go(`#/g/${g.id}`); return; }
+        g.requested = true;
+        toast('Solicitud enviada al equipo del servidor', 'ok');
+        renderServers();
+      } catch (e) { toast(e.message, 'error'); }
+    };
+    return btn ? busy(btn, run) : run();
+  }
+  function noAccessHelp(g) {
+    const id = state.me.user.id;
+    modal('🔑 Acceso al panel', h('div.access-help',
+      h('p', `El bot ya está en ${g.name}: no hace falta volver a meterlo. Solo falta que alguien del equipo te dé acceso al panel con esta cuenta.`),
+      h('ol',
+        h('li', 'Pulsa «Pedir acceso»: le saldrá tu solicitud en el panel, en «👥 Equipo del panel», y la aceptan con un clic.'),
+        h('li', 'O pásale tu ID para que te añada a mano:')),
+      h('div.mw-row', h('code.mw-url', id), h('button.btn.small', { onclick: () => { navigator.clipboard?.writeText(id); toast('ID copiado', 'ok'); } }, '📋 Copiar')),
+      h('p.muted', 'Cuando te acepten, pulsa 🔄 Actualizar y el servidor se abrirá directamente.')), {
+      okText: g.requested ? 'Entendido' : '🔑 Pedir acceso',
+      onOk: g.requested ? null : () => askAccess(g, null),
+    });
+  }
   function guildCard(g) {
+    if (g.botIn && g.noAccess) {
+      return h('div.guild-card.locked',
+        h('div.banner', g.icon ? h('img', { src: `https://cdn.discordapp.com/icons/${g.id}/${g.icon}.png?size=128`, alt: '' }) : null),
+        h('div.body',
+          guildIcon(g),
+          h('div.info',
+            h('div.name', { title: g.name }, g.name),
+            h('div.meta', h('span.badge.ok', '● Bot activo'), h('span.badge.lock', g.requested ? '⏳ Solicitud enviada' : '🔒 Sin acceso'))),
+          g.requested
+            ? h('button.btn', { onclick: () => noAccessHelp(g) }, '⏳ Esperando…')
+            : h('button.btn.primary', { onclick: (e) => askAccess(g, e.currentTarget) }, '🔑 Pedir acceso'),
+          h('button.btn.small.ghost.help-btn', { title: '¿Cómo funciona?', onclick: () => noAccessHelp(g) }, '?')));
+    }
     return h(`div.guild-card${g.botIn ? '' : '.off'}`,
       h('div.banner', g.icon ? h('img', { src: `https://cdn.discordapp.com/icons/${g.id}/${g.icon}.png?size=128`, alt: '' }) : null),
       h('div.body',
@@ -421,10 +464,11 @@
 
   function renderServers() {
     const { guilds, bot } = state.me;
-    const withBot = guilds.filter((g) => g.botIn);
+    const withBot = guilds.filter((g) => g.botIn && !g.noAccess);
+    const locked = guilds.filter((g) => g.botIn && g.noAccess);
     const without = guilds.filter((g) => !g.botIn);
     const diagBox = h('div');
-    if (!withBot.length || bot?.mismatch) setTimeout(() => runDiag(diagBox, { auto: true }), 0);
+    if ((!withBot.length && !locked.length) || bot?.mismatch) setTimeout(() => runDiag(diagBox, { auto: true }), 0);
     const refresh = async (ev) => {
       const btn = ev?.currentTarget;
       if (btn) btn.disabled = true;
@@ -447,7 +491,7 @@
           h('button.btn.small', { onclick: refresh, title: 'Volver a cargar la lista de servidores' }, '🔄 Actualizar'))),
       bot ? h('div.bot-strip',
         imgOr(bot.avatar, (bot.name || 'B')[0]),
-        h('div.grow', h('b', bot.name), h('small', h('span.live-dot'), withBot.length ? `En línea · en ${withBot.length} de tus servidores` : 'En línea · todavía no está en ninguno de tus servidores')),
+        h('div.grow', h('b', bot.name), h('small', h('span.live-dot'), withBot.length ? `En línea · en ${withBot.length} de tus servidores` : locked.length ? `En línea · ya está en ${locked.length === 1 ? locked[0].name : `${locked.length} de tus servidores`}` : 'En línea · todavía no está en ninguno de tus servidores')),
         h('a.btn.small', { href: '/invite' }, '➕ Añadir a otro servidor')) : null,
       gone ? h('div.callout.danger',
         h('div.callout-icon', '⚠️'),
@@ -456,7 +500,11 @@
           h('p', 'Discord confirmó la invitación, pero al comprobarlo justo después el bot ya había salido. El bot no se va solo: alguien o algo lo ha expulsado. Para saber quién, en Discord abre Ajustes del servidor → Registro de auditoría y mira las últimas entradas de «Expulsar» o «Añadir bot».'),
           h('p', `Si es un bot de seguridad (anti-raid / anti-nuke), añade «${state.me.bot.name}» a su lista blanca o pide al dueño del servidor que lo invite él, y vuelve a pulsar «Invitar el bot».`))) : null,
       diagBox,
-      !withBot.length && state.me.botGuildCount > 0 && !gone ? h('div.callout.warn',
+      locked.length ? h('div.callout',
+        h('div.callout-icon', '🔑'),
+        h('div', h('b', locked.length === 1 ? `El bot ya está en ${locked[0].name}: no hace falta volver a meterlo` : `El bot ya está en ${locked.length} de tus servidores: no hace falta volver a meterlo`),
+          h('p', 'Con esta cuenta todavía no tienes acceso al panel. Pulsa «🔑 Pedir acceso» y el dueño o un administrador te acepta desde «👥 Equipo del panel». También pueden añadirte ellos directamente con tu ID.'))) : null,
+      !withBot.length && !locked.length && state.me.botGuildCount > 0 && !gone ? h('div.callout.warn',
         h('div.callout-icon', '🔑'),
         h('div', h('b', `El bot ya está en ${state.me.botGuildCount === 1 ? '1 servidor' : `${state.me.botGuildCount} servidores`}, pero en ninguno tienes permiso para configurarlo`),
           h('p', 'Para que salga aquí necesitas en ese servidor ser el dueño, tener Administrador o «Gestionar servidor», o un rol de los «Roles del panel». Pide a quien lo tenga que te lo dé y pulsa 🔄 Actualizar.'))) : null,
@@ -464,7 +512,7 @@
         h('div.callout-icon', '👉'),
         h('div', h('b', 'Falta un paso: meter el bot en vuestro servidor'), h('p', 'Pulsa «Invitar el bot» en vuestro servidor, elige «Autorizar» en Discord y volverás aquí con el panel abierto.'))) : null,
       guilds.length
-        ? [section('Con el bot', withBot), section('Puedes añadir el bot', without)]
+        ? [section('Con el bot', withBot), section('El bot ya está · pide acceso', locked), section('Puedes añadir el bot', without)]
         : h('div.card.empty-state', h('div.big', '🏝️'), h('p', 'No tienes servidores que puedas gestionar todavía.'), h('a.btn.primary', { href: '/invite' }, 'Añadir el bot a un servidor'))));
   }
 
@@ -497,7 +545,7 @@
   let lastFocusRefresh = 0;
   window.addEventListener('focus', async () => {
     if (!state.me || state.guild || location.hash.startsWith('#/g/') || Date.now() - lastFocusRefresh < 5000) return;
-    if (!state.me.guilds.some((g) => !g.botIn) && state.me.guilds.length) return;
+    if (!state.me.guilds.some((g) => !g.botIn || g.noAccess) && state.me.guilds.length) return;
     lastFocusRefresh = Date.now();
     try {
       state.me = await api('GET', '/me?fresh=1');
@@ -555,6 +603,7 @@
       h('div.side-group', 'Panel'),
       link('overview', '🏠', 'Resumen', 'Configuración'),
       link('cmdlist', '⌨️', 'Lista de comandos', 'Configuración'),
+      link('team', '👥', 'Equipo del panel', 'Configuración'),
       h(`a.side-link.premium-link${state.page === 'premium' ? '.active' : ''}`, { 'data-search': 'premium astrix', onclick: () => { closeSide(); go(`#/g/${G.guild.id}/premium`); } },
         h('div.tile.sm.g-premium', emo('⭐')), h('span', 'ASTRIX Premium'), h(`span.prem-state${G.premium?.active ? '.on' : ''}`, G.premium?.active ? 'Activo' : 'Mejorar')),
       G.viewer?.creator ? link('creator', '👑', 'Creador · Premium', 'Configuración') : null,
@@ -565,7 +614,7 @@
 
     const main = h('main.main');
     const openSide = () => { sidebar.classList.add('open'); overlay.classList.add('show'); };
-    const isMod = !['overview', 'cmdlist', 'premium', 'creator'].includes(state.page) && !state.page.startsWith('d-');
+    const isMod = !['overview', 'cmdlist', 'premium', 'creator', 'team'].includes(state.page) && !state.page.startsWith('d-');
     const tab = (icon, label, active, onclick) => h(`button.tab${active ? '.active' : ''}`, { onclick, 'aria-label': label }, h('span.ti', emo(icon)), h('span.tl', label));
     const tabbar = h('nav.tabbar',
       tab('🏠', 'Inicio', state.page === 'overview', () => go(`#/g/${G.guild.id}`)),
@@ -582,11 +631,102 @@
     if (state.page === 'overview') return renderOverview(main);
     if (state.page === 'cmdlist') return renderCommands(main);
     if (state.page === 'premium') return renderPremium(main);
+    if (state.page === 'team') return renderTeam(main);
     if (state.page === 'creator') return renderCreator(main);
     if (state.page.startsWith('d-')) return renderData(main, state.page.slice(2));
     const mod = G.schema.find((m) => m.key === state.page);
     if (!mod) return renderOverview(main);
     return renderModule(main, mod);
+  }
+
+  // ───────── Equipo del panel ─────────
+  async function renderTeam(main) {
+    const G = state.guild;
+    const gid = G.guild.id;
+    main.append(crumbs('Configuración', 'Equipo del panel'), h('div.loader', h('div.spinner'), 'Cargando…'));
+    let d;
+    try { d = await api('GET', `/guilds/${gid}/team`); } catch (e) { main.lastChild.replaceWith(h('div.callout.danger', h('div.callout-icon', '⚠️'), h('div', e.message))); return; }
+    const reload = () => { main.replaceChildren(); renderTeam(main); };
+    const ava = (p) => (p.avatar ? imgOr(p.avatar, (p.name || p.username || '?')[0]) : h('div.avatar', (p.name || p.username || '?')[0].toUpperCase()));
+    const who = (p, extra) => h('div.tm-who', ava(p), h('div.grow', h('b', p.name || 'Cuenta desconocida'), h('small', [p.username ? `@${p.username}` : `ID ${p.id}`, p.inGuild === false && p.username ? ' · no está en el servidor' : ''].join(''))), extra || null);
+    const add = (id, btn) => busy(btn, async () => {
+      try {
+        const r = await api('POST', `/guilds/${gid}/team`, { userId: id });
+        toast(`✅ ${r.person.name} ya puede entrar al panel`, 'ok');
+        G.config.general.dashboardUsers = [...new Set([...(G.config.general.dashboardUsers || []), id])];
+        reload();
+      } catch (e) { toast(e.message, 'error'); }
+    });
+    const remove = (p, btn) => modal('Quitar acceso', h('p', `${p.name || p.id} ya no podrá entrar al panel de ${G.guild.name} (salvo que tenga Administrador o un rol del panel).`), {
+      okText: 'Quitar acceso', danger: true,
+      onOk: async () => {
+        try {
+          await api('DELETE', `/guilds/${gid}/team/${p.id}`);
+          G.config.general.dashboardUsers = (G.config.general.dashboardUsers || []).filter((x) => x !== p.id);
+          toast('Acceso quitado', 'ok');
+          if (p.id === d.me) { state.guild = null; go('#/'); return; }
+          reload();
+        } catch (e) { toast(e.message, 'error'); }
+      },
+    });
+    const deny = (r, btn) => busy(btn, async () => {
+      try { await api('DELETE', `/guilds/${gid}/team-requests/${r.id}`); toast('Solicitud rechazada'); reload(); } catch (e) { toast(e.message, 'error'); }
+    });
+
+    // Buscador para añadir gente
+    const q = h('input.input', { type: 'search', placeholder: 'Nombre de alguien del servidor o su ID de Discord…', maxlength: 40 });
+    const results = h('div.tm-results');
+    let timer = null;
+    let seq = 0;
+    const search = async () => {
+      const text = q.value.trim();
+      const n = ++seq;
+      if (text.length < 2) { results.replaceChildren(); return; }
+      results.replaceChildren(h('div.muted.tm-hint', 'Buscando…'));
+      try {
+        const r = await api('GET', `/guilds/${gid}/team/search?q=${encodeURIComponent(text)}`);
+        if (n !== seq) return;
+        const have = new Set(d.people.map((p) => p.id));
+        results.replaceChildren(...(r.results.length ? r.results.map((p) => h('div.tm-row', who(p,
+          p.id === d.owner.id ? h('span.badge.ok', 'Dueño') : have.has(p.id) ? h('span.badge.ok', 'Ya tiene acceso')
+            : h('button.btn.small.primary', { onclick: (e) => add(p.id, e.currentTarget) }, '➕ Dar acceso'))))
+          : [h('div.muted.tm-hint', /^\d+$/.test(text) ? 'No hay ninguna cuenta con ese ID.' : 'No sale nadie con ese nombre. Prueba con su ID (clic derecho en la persona → Copiar ID).')]));
+      } catch (e) { if (n === seq) results.replaceChildren(h('div.muted.tm-hint', e.message)); }
+    };
+    q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 350); });
+    q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(timer); search(); } });
+
+    const link = `${location.origin}/#/g/${gid}`;
+    main.lastChild.replaceWith(h('div',
+      h('div.mod-hero', tile('👥', 'Configuración', 'lg'), h('div.grow', h('h2', 'Equipo del panel'), h('p', 'Elige quién puede entrar a este panel. Cada persona entra con su propia cuenta de Discord, aunque no tenga permisos en el servidor, y ve el servidor directamente: no hace falta volver a meter el bot.'))),
+      d.ownerOnly ? h('div.callout.warn', h('div.callout-icon', '🔒'), h('div', h('b', 'Ahora mismo el panel está cerrado: solo entran el dueño y las personas de confianza'), h('p', 'Está activado «Panel web solo para el dueño y las personas de confianza» en Seguridad. Mientras siga así, la gente que añadas aquí no podrá entrar.'))) : null,
+      d.requests.length ? h('div.card.tm-requests',
+        h('div.card-head', tile('🔔', 'Configuración', 'sm'), h('div.grow', h('h3', `Solicitudes de acceso · ${d.requests.length}`), h('p', 'Gente del servidor que ha pedido entrar al panel'))),
+        h('div.tm-list', d.requests.map((r) => h('div.tm-row', who(r, d.canEdit ? h('div.tm-actions',
+          h('button.btn.small.primary', { onclick: (e) => add(r.id, e.currentTarget) }, '✅ Aceptar'),
+          h('button.btn.small.ghost', { onclick: (e) => deny(r, e.currentTarget) }, 'Rechazar')) : h('small.muted', new Date(r.at).toLocaleDateString('es-ES'))))))) : null,
+      h('div.grid2',
+        h('div',
+          d.canEdit ? h('div.card',
+            h('div.card-head', tile('➕', 'Configuración', 'sm'), h('div.grow', h('h3', 'Añadir a alguien'), h('p', 'Busca por nombre o pega su ID de Discord'))),
+            q, results) : h('div.callout', h('div.callout-icon', 'ℹ️'), h('div', 'Solo el dueño, los administradores y las personas de confianza pueden añadir o quitar gente del panel.')),
+          h('div.card',
+            h('div.card-head', tile('🔗', 'Configuración', 'sm'), h('div.grow', h('h3', 'Enlace directo al panel'), h('p', 'Pásaselo a tu equipo: al entrar con Discord se abre este servidor'))),
+            h('div.mw-row', h('code.mw-url', link), h('button.btn.small', { onclick: () => { navigator.clipboard?.writeText(link); toast('Enlace copiado', 'ok'); } }, '📋 Copiar')))),
+        h('div',
+          h('div.card',
+            h('div.card-head', tile('🔑', 'Configuración', 'sm'), h('div.grow', h('h3', `Personas con acceso · ${d.people.length + 1}`), h('p', 'Además de los administradores del servidor'))),
+            h('div.tm-list',
+              h('div.tm-row.owner', who(d.owner, h('span.badge.gold', '👑 Dueño'))),
+              d.people.map((p) => h('div.tm-row', who(p, d.canEdit ? h('button.btn.small.ghost', { onclick: (e) => remove(p, e.currentTarget) }, 'Quitar') : null))),
+              d.people.length ? null : h('div.muted.tm-hint', 'Todavía no has añadido a nadie.'))),
+          h('div.card',
+            h('div.card-head', tile('🎭', 'Configuración', 'sm'), h('div.grow', h('h3', 'También entran'), h('p', 'Sin tener que añadirlos aquí'))),
+            h('ul.tm-also',
+              h('li', 'Quien tenga ', h('b', 'Administrador'), ' o ', h('b', 'Gestionar servidor'), ' en Discord.'),
+              h('li', d.roles.length ? ['Los roles del panel: ', d.roles.map((r) => h('span.chip', `@${r.name || r.id}`))] : 'Los «Roles con acceso al panel web» (no hay ninguno puesto).',
+                ' ', h('a', { href: `#/g/${gid}/general` }, 'Cambiar en General →')),
+              h('li', d.trusted ? `Las ${d.trusted} persona(s) de confianza de Seguridad.` : 'Las personas de confianza de Seguridad (no hay ninguna).')))))));
   }
 
   // ───────── ASTRIX Premium ─────────
