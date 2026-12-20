@@ -1052,10 +1052,11 @@ function createApp() {
     const over = {
       panelImageSubtitle: typeof q.sub === 'string' ? q.sub.slice(0, 60) : undefined,
       panelImageStyle: q.style === 'foto' || q.style === 'playa' ? q.style : undefined,
+      panelImageTitleStyle: q.font === 'cursiva' || q.font === 'moderna' ? q.font : undefined,
       panelImageBackground: typeof q.bg === 'string' ? (/^https:\/\/\S{4,500}$/.test(q.bg) ? q.bg : '') : undefined,
     };
     const cfg = getConfig(req.guild.id);
-    const key = JSON.stringify(['tkp', req.guild.id, cfg.general?.serverName || req.guild.name, cfg.general?.logoUrl, over, cfg.tickets?.panelImageSubtitle, cfg.tickets?.panelImageBackground, cfg.tickets?.panelImageStyle]);
+    const key = JSON.stringify(['tkp', req.guild.id, cfg.general?.serverName || req.guild.name, cfg.general?.logoUrl, over, cfg.tickets?.panelImageSubtitle, cfg.tickets?.panelImageBackground, cfg.tickets?.panelImageStyle, cfg.tickets?.panelImageTitleStyle]);
     let buf = verifyPreviewCache.get(key);
     if (!buf) {
       buf = await require('../bot/modules/tickets').ticketPanelImage(req.guild, cfg, over).catch(() => null);

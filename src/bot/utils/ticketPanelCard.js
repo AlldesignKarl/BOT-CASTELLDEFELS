@@ -407,16 +407,18 @@ function brush(ctx, x1, x2, y, h, rnd) {
   ctx.restore();
 }
 
-function ticketsTitle(ctx, W, cy, text, rnd) {
-  const size = fitText(ctx, text, 'CastBlack', 200, 780, 90);
-  ctx.font = `${size}px CastBlack`;
+function ticketsTitle(ctx, W, cy, text, rnd, script = true) {
+  const family = script ? 'CastScript' : 'CastBlack';
+  const size = script ? fitText(ctx, text, family, 236, 700, 110) : fitText(ctx, text, family, 200, 780, 90);
+  ctx.font = `${size}px ${family}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const w = ctx.measureText(text).width;
-  brush(ctx, W / 2 - w / 2 - 50, W / 2 + w / 2 + 70, cy + size * 0.2, size * 0.45, rnd);
+  brush(ctx, W / 2 - w / 2 - 50, W / 2 + w / 2 + 70, cy + size * (script ? 0.12 : 0.2), size * (script ? 0.32 : 0.45), rnd);
   ctx.save();
-  ctx.translate(W / 2, cy);
-  ctx.transform(1, 0, -0.2, 1, 0, 0);
+  ctx.translate(W / 2, cy + (script ? size * 0.04 : 0));
+  if (script) ctx.rotate(-0.05);
+  else ctx.transform(1, 0, -0.2, 1, 0, 0);
   // Extrusión en azul muy oscuro
   for (let i = 12; i > 0; i--) {
     ctx.fillStyle = i === 12 ? 'rgba(0,0,0,0.6)' : DEEP;
@@ -694,7 +696,7 @@ function frame(ctx, W, H) {
 }
 
 /**
- * opts: { serverName, subtitle, title, logoUrl, logoBuffer, background, style }
+ * opts: { serverName, subtitle, title, titleStyle ('cursiva' | 'moderna'), logoUrl, logoBuffer, background, style }
  * style: 'playa' (paisaje dibujado, por defecto) | 'foto' (la foto azul del servidor).
  * background: foto propia de fondo (sustituye a las dos).
  */
@@ -767,7 +769,10 @@ async function ticketPanelCard(opts = {}) {
   }
 
   nameBlock(ctx, W, name);
-  ticketsTitle(ctx, W, 392, cleanText(opts.title || 'TICKETS').toUpperCase().slice(0, 14) || 'TICKETS', rnd);
+  const script = opts.titleStyle !== 'moderna';
+  const raw = cleanText(opts.title || 'Tickets').slice(0, 14) || 'Tickets';
+  const titleText = script ? raw[0].toUpperCase() + raw.slice(1).toLowerCase() : raw.toUpperCase();
+  ticketsTitle(ctx, W, script ? 378 : 392, titleText, rnd, script);
   subtitleBlock(ctx, W, 530, name.full, opts.subtitle ?? 'Soporte • Ayuda • Reportes');
   ticketIcon(ctx, ticket, 205, 548, 190);
   supportCard(ctx, [chat, question, warning], 1000, 492, 232, 172);

@@ -156,6 +156,7 @@ function ticketPanelImage(guild, cfg, over = {}) {
     logoUrl: cfg.general?.logoUrl || guild.iconURL?.({ extension: 'png', size: 256 }) || null,
     background: c.panelImageBackground || null,
     style: c.panelImageStyle,
+    titleStyle: c.panelImageTitleStyle,
   });
 }
 

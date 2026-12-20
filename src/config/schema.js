@@ -683,6 +683,10 @@ const modules = [
         key: 'panelImageStyle', section: '✏️ Panel y diseño', type: 'select', label: 'Imagen generada (si no pones una propia)', default: 'playa',
         options: [{ value: 'playa', label: 'Castelldefels de noche en azul: castillo, playa, palmeras y «TICKETS» grande' }, { value: 'foto', label: 'Igual, con la foto azul de noche del servidor de fondo' }, { value: 'clasico', label: 'Cabecera sencilla (diseño anterior)' }],
       },
+      {
+        key: 'panelImageTitleStyle', section: '✏️ Panel y diseño', type: 'select', label: 'Letra de «Tickets» en la imagen', default: 'cursiva',
+        options: [{ value: 'cursiva', label: 'Cursiva elegante' }, { value: 'moderna', label: 'Mayúsculas gruesas inclinadas' }],
+      },
       { key: 'panelImageSubtitle', section: '✏️ Panel y diseño', type: 'string', label: 'Texto bajo «TICKETS» en la imagen', default: 'Soporte • Ayuda • Reportes', max: 60, help: 'Separa las palabras con «•».' },
       { key: 'panelImageBackground', section: '✏️ Panel y diseño', type: 'url', label: 'Foto de fondo de la imagen generada (opcional)', default: '', help: 'Sustituye al fondo dibujado o a la foto del servidor.' },
       {
