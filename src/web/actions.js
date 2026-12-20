@@ -83,6 +83,17 @@ const ACTIONS = {
     await honeypot.publishWarning(guild, getConfig(guild.id), ch.id).catch(() => {});
     return { message: `Canal trampa creado: #${ch.name}, con el aviso publicado y fijado. Ya está vigilado: quien escriba ahí será sancionado.`, config: next };
   },
+  'create-lockdown-channel': async ({ guild }) => {
+    const { setModule } = require('../config');
+    const lockdown = require('../bot/modules/lockdown');
+    const ch = await lockdown.createNoticeChannel(guild.client, guild.id).catch((e) => { throw new Error(e?.code === 50013 ? 'El bot no tiene permiso para crear canales (necesita «Gestionar canales»).' : `No se ha podido crear el canal: ${e.message}`); });
+    const next = await setModule(guild.id, 'security', { ...getConfig(guild.id).security, lockdownChannel: ch.id });
+    return { message: `Canal creado: #${ch.name}. Aquí saldrá el aviso cuando cerréis o abráis el servidor. Cambia el texto abajo, en «📢 Aviso de cierre».`, config: next };
+  },
+  'test-lockdown-notice': async ({ guild, userId }) => {
+    const ch = await require('../bot/modules/lockdown').sendPreview(guild.client, guild.id, getConfig(guild.id), { by: userId });
+    return { message: `Vista previa enviada a #${ch?.name || 'el canal'} (no se ha cerrado nada).` };
+  },
   'publish-honeypot': async ({ guild }) => {
     const ch = await require('../bot/modules/honeypot').publishWarning(guild, getConfig(guild.id));
     return { message: `Aviso publicado y fijado en #${ch.name}.` };

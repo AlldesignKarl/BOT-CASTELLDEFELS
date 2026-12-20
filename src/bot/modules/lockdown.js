@@ -95,6 +95,78 @@ function publicChannel(guild, channels, gid) {
   return [...channels].sort((a, b) => (a.position || 0) - (b.position || 0)).find(visible)?.id || null;
 }
 
+/** Cambia {servidor}, {motivo} y {por} en los textos del aviso. */
+const fillVars = (text, v) => String(text || '').replace(/\{(servidor|server|motivo|por)\}/gi, (_, k) => ({ servidor: v.serverName, server: v.serverName, motivo: v.reason, por: v.who })[k.toLowerCase()] || '');
+
+/**
+ * El aviso público de cierre o apertura, con los textos que se hayan puesto en el panel
+ * (Seguridad → Aviso de cierre). `preview` lo marca como vista previa.
+ */
+async function noticePayload(client, cfg, kind, { reason, who = 'ASTRIX', serverName = 'el servidor', preview = false } = {}) {
+  const locked = kind === 'locked';
+  const sec = cfg.security || {};
+  const all = staffToo(cfg);
+  const v = { serverName: serverName || 'el servidor', reason: reason || 'Cierre de emergencia', who };
+  const { securityAttachment } = require('../utils/securityCard');
+  const { BLACK, terminal } = require('../utils/secStyle');
+  const emojis = require('../utils/emojis');
+  const banner = sec.lockdownBanner === false ? null : await securityAttachment(kind, locked
+    ? { title: 'SERVIDOR CERRADO', sub: all ? 'Nadie puede escribir hasta nuevo aviso' : 'Solo el staff puede escribir por ahora' }
+    : { title: 'SERVIDOR ABIERTO', sub: 'Ya podéis volver a escribir con normalidad' }).catch(() => null);
+  const title = fillVars(locked ? (sec.lockdownTitle || '🚨 SERVIDOR CERRADO ・ cierre de emergencia') : (sec.lockdownOpenTitle || '🔓 SERVIDOR ABIERTO ・ vuelta a la normalidad'), v);
+  const text = fillVars(locked ? (sec.lockdownText ?? '🚧 **El servidor está cerrado temporalmente por seguridad.**\n⏳ Se abrirá en cuanto todo esté bajo control.')
+    : (sec.lockdownOpenText ?? '✅ **Ya podéis volver a escribir con normalidad.**\n💙 Gracias por vuestra paciencia.'), v);
+  const embed = {
+    author: preview ? { name: '👁️ VISTA PREVIA · así se verá el aviso (el servidor NO está cerrado)' } : undefined,
+    title: title.slice(0, 256),
+    description: [locked
+      ? terminal([['rojo', '█▓▒░ CIERRE DE EMERGENCIA ░▒▓█'], ['amarillo', all ? '▶ NADIE PUEDE ESCRIBIR' : '▶ SOLO EL STAFF PUEDE ESCRIBIR']])
+      : terminal([['verde', '█▓▒░ SERVIDOR REABIERTO ░▒▓█'], ['blanco', '▶ TODO BAJO CONTROL']]), text].filter(Boolean).join('\n').slice(0, 4000),
+    color: BLACK,
+    fields: [
+      ...(locked ? [{ name: '📝 Motivo', value: String(v.reason).slice(0, 1024), inline: true }] : []),
+      { name: '👮 Por', value: String(who).slice(0, 100), inline: true },
+      { name: '🛡️ Estado', value: locked ? '`🔴 CERRADO`' : '`🟢 ABIERTO`', inline: true },
+    ],
+    image: banner ? { url: banner.url } : undefined,
+    timestamp: new Date().toISOString(),
+    footer: { text: 'ASTRIX Security · Cierre de emergencia' },
+  };
+  await emojis.ensure(client).catch(() => {});
+  emojis.swap(embed);
+  const ping = !preview && ['here', 'everyone'].includes(sec.lockdownPing) ? sec.lockdownPing : null;
+  return { embed, banner, content: ping ? `@${ping}` : undefined, mentions: { parse: ping ? ['everyone'] : [] } };
+}
+
+/** Crea el canal de avisos de cierre: lo ve todo el mundo, solo escribe el bot. */
+async function createNoticeChannel(client, gid) {
+  const botId = client.user?.id || (await client.rest.get(Routes.user('@me'))).id;
+  const P = PermissionFlagsBits;
+  return client.rest.post(Routes.guildChannels(gid), {
+    body: {
+      name: '🚨・avisos-cierre', type: 0, position: 0,
+      topic: '🚨 Aquí avisa ASTRIX cuando el servidor se cierra por seguridad y cuando se vuelve a abrir.',
+      permission_overwrites: [
+        { id: gid, type: 0, allow: String(P.ViewChannel | P.ReadMessageHistory), deny: String(P.SendMessages | P.AddReactions | P.CreatePublicThreads | P.CreatePrivateThreads | P.SendMessagesInThreads) },
+        { id: botId, type: 1, allow: String(P.ViewChannel | P.SendMessages | P.EmbedLinks | P.AttachFiles | P.ReadMessageHistory | P.MentionEveryone), deny: '0' },
+      ],
+    },
+    reason: 'Canal de avisos de cierre de emergencia',
+  });
+}
+
+/** Manda una vista previa del aviso de cierre al canal elegido. */
+async function sendPreview(client, gid, cfg, { by } = {}) {
+  const [guild, list] = await Promise.all([client.rest.get(Routes.guild(gid)).catch(() => null), client.rest.get(Routes.guildChannels(gid)).catch(() => [])]);
+  const sec = cfg.security || {};
+  const ch = sec.lockdownChannel && list.some((c) => c.id === sec.lockdownChannel) ? sec.lockdownChannel : publicChannel(guild, list, gid);
+  if (!ch) throw new Error('No encuentro ningún canal donde publicar. Elige el canal del aviso o pulsa «Crear el canal de avisos de cierre».');
+  const who = by ? (/^\d{16,21}$/.test(String(by)) ? `<@${by}>` : String(by)) : 'ASTRIX';
+  const { embed, banner } = await noticePayload(client, cfg, 'locked', { reason: 'Ejemplo de motivo', who, serverName: cfg.general?.serverName || guild?.name, preview: true });
+  await client.rest.post(Routes.channelMessages(ch), { body: { embeds: [embed], allowed_mentions: { parse: [] } }, files: banner ? [banner.rest] : undefined });
+  return list.find((c) => c.id === ch);
+}
+
 /**
  * Avisa del cierre o la apertura: mensaje grande en un canal público (para que se vea en Discord),
  * aviso al staff en el canal de alertas y entrada en los registros de ASTRIX.
@@ -109,31 +181,12 @@ async function announce(client, gid, cfg, kind, { reason, by, result = {}, chann
       client.rest.get(Routes.guild(gid)).catch(() => null),
       channels ? Promise.resolve(channels) : client.rest.get(Routes.guildChannels(gid)).catch(() => []),
     ]);
-    const ch = publicChannel(guild, list, gid);
+    const sec = cfg.security || {};
+    const own = sec.lockdownChannel && list.some((c) => c.id === sec.lockdownChannel) ? sec.lockdownChannel : null;
+    const ch = own || publicChannel(guild, list, gid);
     if (ch) {
-      const { securityAttachment } = require('../utils/securityCard');
-      const { BLACK, terminal } = require('../utils/secStyle');
-      const emojis = require('../utils/emojis');
-      const banner = await securityAttachment(kind, locked ? { title: 'SERVIDOR CERRADO', sub: all ? 'Nadie puede escribir hasta nuevo aviso' : 'Solo el staff puede escribir por ahora' } : { title: 'SERVIDOR ABIERTO', sub: 'Ya podéis volver a escribir con normalidad' }).catch(() => null);
-      const embed = {
-        title: locked ? '🚨 SERVIDOR CERRADO ・ cierre de emergencia' : '🔓 SERVIDOR ABIERTO ・ vuelta a la normalidad',
-        description: (locked
-          ? [terminal([['rojo', '█▓▒░ CIERRE DE EMERGENCIA ░▒▓█'], ['amarillo', all ? '▶ NADIE PUEDE ESCRIBIR' : '▶ SOLO EL STAFF PUEDE ESCRIBIR']]),
-            '🚧 **El servidor está cerrado temporalmente por seguridad.**', '⏳ Se abrirá en cuanto todo esté bajo control.']
-          : [terminal([['verde', '█▓▒░ SERVIDOR REABIERTO ░▒▓█'], ['blanco', '▶ TODO BAJO CONTROL']]), '✅ **Ya podéis volver a escribir con normalidad.**', '💙 Gracias por vuestra paciencia.']).join('\n'),
-        color: BLACK,
-        fields: [
-          ...(locked ? [{ name: '📝 Motivo', value: String(reason || 'Cierre de emergencia').slice(0, 1024), inline: true }] : []),
-          { name: '👮 Por', value: who.slice(0, 100), inline: true },
-          { name: '🛡️ Estado', value: locked ? '`🔴 CERRADO`' : '`🟢 ABIERTO`', inline: true },
-        ],
-        image: banner ? { url: banner.url } : undefined,
-        timestamp: new Date().toISOString(),
-        footer: { text: 'ASTRIX Security · Cierre de emergencia' },
-      };
-      await emojis.ensure(client).catch(() => {});
-      emojis.swap(embed);
-      await client.rest.post(Routes.channelMessages(ch), { body: { embeds: [embed], allowed_mentions: { parse: [] } }, files: banner ? [banner.rest] : undefined })
+      const { embed, banner, content, mentions } = await noticePayload(client, cfg, kind, { reason, who, serverName: cfg.general?.serverName || guild?.name });
+      await client.rest.post(Routes.channelMessages(ch), { body: { content, embeds: [embed], allowed_mentions: mentions }, files: banner ? [banner.rest] : undefined })
         .then(() => { out.public = ch; }).catch(() => {});
     }
   } catch { /* el aviso público es extra: el cierre ya está hecho */ }
@@ -177,7 +230,7 @@ async function verify(client, gid, cfg, keep = new Set()) {
   const [channels, roles] = await Promise.all([client.rest.get(Routes.guildChannels(gid)), client.rest.get(Routes.guildRoles(gid))]);
   const ev = roles.find((r) => r.id === gid);
   const staff = new Set(staffToo(cfg) ? [] : staffRoleIds(cfg));
-  const skip = new Set([cfg.shield?.alertChannel, cfg.security?.alertChannel, cfg.logs?.channel, cfg.logs?.modChannel, cfg.general?.logChannel, cfg.honeypot?.channel].filter(Boolean));
+  const skip = new Set([cfg.shield?.alertChannel, cfg.security?.alertChannel, cfg.logs?.channel, cfg.logs?.modChannel, cfg.general?.logChannel, cfg.honeypot?.channel, cfg.security?.lockdownChannel].filter(Boolean));
   const list = channels.filter((c) => LOCKABLE.has(c.type) && !skip.has(c.id));
   const open = [];
   const admins = [];
@@ -243,7 +296,7 @@ async function doLock(client, gid, { reason = 'Cierre de emergencia del servidor
     client.rest.get(Routes.guildRoles(gid)),
     botId ? client.rest.get(Routes.guildMember(gid, botId)).catch(() => null) : null,
   ]);
-  const skip = new Set([cfg.shield?.alertChannel, cfg.security?.alertChannel, cfg.logs?.channel, cfg.logs?.modChannel, cfg.general?.logChannel, cfg.honeypot?.channel].filter(Boolean));
+  const skip = new Set([cfg.shield?.alertChannel, cfg.security?.alertChannel, cfg.logs?.channel, cfg.logs?.modChannel, cfg.general?.logChannel, cfg.honeypot?.channel, cfg.security?.lockdownChannel].filter(Boolean));
   const list = channels.filter((c) => LOCKABLE.has(c.type) && !skip.has(c.id)).slice(0, 200);
   const why = `${reason}${by ? ` · ${by}` : ''}`.slice(0, 400);
   const all = staffToo(cfg);
@@ -337,4 +390,4 @@ async function status(gid) {
   return { guild: st.guild || null, channels: Object.keys(st.channels), roles: (st.roles || []).map((r) => r.id) };
 }
 
-module.exports = { verify, staffToo, lockChannel, unlockChannel, lockGuild, unlockGuild, status, SEND };
+module.exports = { noticePayload, createNoticeChannel, sendPreview, verify, staffToo, lockChannel, unlockChannel, lockGuild, unlockGuild, status, SEND };

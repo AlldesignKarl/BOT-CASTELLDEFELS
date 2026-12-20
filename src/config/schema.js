@@ -441,11 +441,22 @@ const modules = [
     group: 'Moderación',
     premium: true,
     description: 'Protege el servidor de gente que quiera destrozarlo: borrar canales o roles en masa, banear a todos, meter bots, darse administrador, raids de cuentas o abusar de los comandos. Solo el dueño y las personas de confianza pueden cambiar esta sección.',
+    actions: [{ id: 'create-lockdown-channel', label: '📢 Crear el canal de avisos de cierre' }, { id: 'test-lockdown-notice', label: '👁️ Enviar vista previa del aviso' }],
     fields: [
       { key: 'enabled', type: 'boolean', label: 'Activada', default: true },
       { key: 'alertChannel', type: 'channel', label: 'Canal de alertas de seguridad', default: null, section: '⚙️ General', help: 'Si no eliges ninguno, se usa el canal de moderación de Registros o el de la automoderación. Recomendado: un canal privado del staff.' },
       { key: 'alertRoles', type: 'roles', label: 'Roles a los que se menciona en cada alerta', default: [], section: '⚙️ General' },
       { key: 'lockdownStaff', type: 'boolean', label: 'El cierre de emergencia también es para el staff', default: true, section: '⚙️ General', help: 'Activado: al cerrar el servidor no escribe nadie, tampoco el staff (solo el dueño y quien tenga Administrador, porque Discord no deja bloquearlos). Desactivado: el staff puede seguir escribiendo.' },
+      { key: 'lockdownChannel', type: 'channel', label: 'Canal donde sale el aviso de cierre', default: null, section: '📢 Aviso de cierre', help: 'O pulsa «Crear el canal de avisos de cierre» y el bot lo crea (todos lo ven, nadie escribe). Vacío = el canal del sistema o el primero que vean todos.' },
+      {
+        key: 'lockdownPing', type: 'select', label: 'Mencionar al publicar el aviso', default: 'none', section: '📢 Aviso de cierre',
+        options: [{ value: 'none', label: 'A nadie' }, { value: 'here', label: '@here (los que están conectados)' }, { value: 'everyone', label: '@everyone (todos)' }],
+      },
+      { key: 'lockdownTitle', type: 'string', label: 'Título del aviso de CIERRE', default: '🚨 SERVIDOR CERRADO ・ cierre de emergencia', max: 200, section: '📢 Aviso de cierre', help: 'Puedes usar {servidor}, {motivo} y {por}.' },
+      { key: 'lockdownText', type: 'text', label: 'Mensaje del aviso de CIERRE', default: '🚧 **El servidor está cerrado temporalmente por seguridad.**\n⏳ Se abrirá en cuanto todo esté bajo control.', max: 2000, section: '📢 Aviso de cierre', help: 'Puedes usar {servidor}, {motivo} y {por}. Admite **negrita**, emojis y saltos de línea.' },
+      { key: 'lockdownOpenTitle', type: 'string', label: 'Título del aviso de APERTURA', default: '🔓 SERVIDOR ABIERTO ・ vuelta a la normalidad', max: 200, section: '📢 Aviso de cierre' },
+      { key: 'lockdownOpenText', type: 'text', label: 'Mensaje del aviso de APERTURA', default: '✅ **Ya podéis volver a escribir con normalidad.**\n💙 Gracias por vuestra paciencia.', max: 2000, section: '📢 Aviso de cierre', help: 'Puedes usar {servidor} y {por}.' },
+      { key: 'lockdownBanner', type: 'boolean', label: 'Poner el banner grande de ASTRIX en el aviso', default: true, section: '📢 Aviso de cierre' },
       { key: 'trustedUsers', type: 'users', label: 'Personas de confianza', default: [], max: 25, section: '⚙️ General', help: 'El dueño del servidor siempre es de confianza. Estas personas no activan las protecciones y pueden cambiar esta sección. Pon su ID de Discord (clic derecho en el usuario → Copiar ID).' },
 
       { key: 'antinuke', type: 'boolean', label: 'Antinuke: frenar a quien destroza el servidor', default: true, section: '💣 Antinuke', help: 'Si alguien que no es de confianza hace muchas de estas cosas en poco tiempo, el bot le quita los permisos al momento y avisa.' },
