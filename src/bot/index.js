@@ -65,6 +65,7 @@ async function startBot() {
       GatewayIntentBits.Guilds,
       GatewayIntentBits.GuildMembers,
       GatewayIntentBits.GuildModeration,
+      GatewayIntentBits.GuildMessages, // solo para el canal trampa al instante (no lee el contenido)
     ],
     partials: [Partials.GuildMember, Partials.User, Partials.Channel, Partials.Message],
     allowedMentions: { parse: ['users', 'roles'], repliedUser: false },
@@ -116,6 +117,14 @@ async function startBot() {
   client.on(Events.GuildMemberUpdate, (o, n) => withConfig(n.guild.id, 'roles', () => staff.onMemberRolesChanged(o, n)));
   client.on(Events.ChannelDelete, (ch) => {
     if (ch.guild) withConfig(ch.guild.id, 'canales', () => tickets.onChannelDelete(ch));
+  });
+  // Canal trampa al instante: en cuanto alguien escribe ahí, se revisa ese canal (borrar + sancionar)
+  client.on(Events.MessageCreate, (m) => {
+    if (!m.guildId || m.author?.id === client.user?.id) return;
+    loadConfig(m.guildId, 5000).then((cfg) => {
+      if (!(cfg.honeypot?.enabled && cfg.honeypot.channel === m.channelId)) return null;
+      return require('./modules/honeypot').poll(client, m.guildId, cfg, { getGuild: (id) => client.guilds.fetch(id) });
+    }).catch((e) => console.error('[canal trampa]', e?.message || e));
   });
   client.on(Events.Error, (e) => console.error('[discord]', e));
   client.on(Events.Warn, (w) => console.warn('[discord]', w));

@@ -311,12 +311,12 @@ async function deleteMessages(client, msgs, now) {
 }
 
 // ───────────────────────── Revisión ─────────────────────────
-async function tickGuild(client, gid, { getGuild, now = Date.now() } = {}) {
+async function tickGuild(client, gid, { getGuild, now = Date.now(), trap = true } = {}) {
   const cfg = await loadConfig(gid, CFG_TTL);
   const logsOn = logs.isOn(cfg);
   const amOn = !!cfg.automod?.enabled;
   const guardOn = guard.wantsAudit(cfg) && await guard.premiumOk(gid);
-  const hpOn = !!(cfg.honeypot?.enabled && cfg.honeypot.channel);
+  const hpOn = trap && !!(cfg.honeypot?.enabled && cfg.honeypot.channel);
   const shieldOn = !!cfg.shield?.enabled && await guard.premiumOk(gid);
   if (!logsOn && !amOn && !guardOn && !hpOn && !shieldOn) return { skipped: 'desactivado' };
   const st = stateOf(gid);
@@ -330,13 +330,29 @@ async function tickGuild(client, gid, { getGuild, now = Date.now() } = {}) {
   return out;
 }
 
-async function tickAll(client, { listBotGuilds, getGuild, maxGuilds = 25 } = {}) {
+/**
+ * Solo los canales trampa, de todos los servidores a la vez (va lo primero en cada revisión: es lo más urgente).
+ */
+async function trapAll(client, { listBotGuilds, getGuild, maxGuilds = 25 } = {}) {
+  const now = Date.now();
+  const list = (await listBotGuilds()).slice(0, maxGuilds);
+  const out = {};
+  await Promise.all(list.map(async (g) => {
+    const cfg = await loadConfig(g.id, CFG_TTL).catch(() => null);
+    if (!(cfg?.honeypot?.enabled && cfg.honeypot.channel)) return;
+    out[g.id] = await require('./honeypot').poll(client, g.id, cfg, { getGuild, now })
+      .catch((e) => { console.error('[canal trampa]', g.id, e?.message || e); return { skipped: 'error' }; });
+  }));
+  return out;
+}
+
+async function tickAll(client, { listBotGuilds, getGuild, maxGuilds = 25, trap = true } = {}) {
   const now = Date.now();
   lastRun = now;
   const list = await listBotGuilds();
   const out = {};
   for (const g of list.slice(0, maxGuilds)) {
-    out[g.id] = await tickGuild(client, g.id, { getGuild, now }).catch((e) => {
+    out[g.id] = await tickGuild(client, g.id, { getGuild, now, trap }).catch((e) => {
       console.error('[vigía moderación]', g.id, e?.message || e);
       return { skipped: 'error' };
     });
@@ -359,4 +375,4 @@ function forget(gid) {
   if (gid) guilds.delete(gid); else { guilds.clear(); lastRun = 0; }
 }
 
-module.exports = { tickAll, tickGuild, status, forget, _state: stateOf, snowflakeAt };
+module.exports = { trapAll, tickAll, tickGuild, status, forget, _state: stateOf, snowflakeAt };

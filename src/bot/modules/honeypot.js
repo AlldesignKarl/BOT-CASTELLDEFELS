@@ -23,6 +23,7 @@ const ACTION_TEXT = {
 const STAFF_PERMS = PermissionFlagsBits.Administrator | PermissionFlagsBits.ManageGuild | PermissionFlagsBits.ManageMessages
   | PermissionFlagsBits.BanMembers | PermissionFlagsBits.KickMembers | PermissionFlagsBits.ModerateMembers;
 const TIMEOUT_MS = 7 * 86_400_000;
+const NOTE_MS = 5 * 60_000; // lo que dura el aviso del bot en el canal trampa
 
 const cursors = new Map(); // guildId → { channel, last }
 const big = (id) => { try { return BigInt(id || 0); } catch { return 0n; } };
@@ -197,6 +198,27 @@ async function alert(client, cfg, embed, banner = null, gid = null) {
   }).then(() => true).catch(() => false);
 }
 
+/** Aviso corto en el propio canal trampa, para que se vea qué ha pasado (se borra solo a los pocos minutos). */
+async function notice(client, gid, channelId, st, user, res, now) {
+  const name = user.global_name || user.username;
+  const embed = res.ok
+    ? { title: `⛔ ${name} ha caído en la trampa`, description: `<@${user.id}> ha escrito aquí y ha recibido la sanción automática: **${plain(res.text)}**.\nSu mensaje se ha borrado.` }
+    : res.exempt
+      ? { title: `🛡️ ${name} no recibe sanción`, description: `${plain(res.text)}.\nCualquier otra persona habría sido **baneada** al instante.` }
+      : { title: `⚠️ No se ha podido sancionar a ${name}`, description: `Su mensaje se ha borrado, pero: ${plain(res.text)}.` };
+  embed.color = BLACK;
+  embed.thumbnail = { url: avatarUrl(user) };
+  embed.footer = { text: `🛡️ ${brand.name} Security · este aviso se borra solo en unos minutos` };
+  try {
+    const m = await client.rest.post(Routes.channelMessages(channelId), { body: { embeds: [embed], allowed_mentions: { parse: [] } } });
+    if (m?.id) {
+      st.notes = [...(st.notes || []), { id: m.id, at: now }].slice(-20);
+      if (big(m.id) > big(st.last)) st.last = m.id;
+      await db.kvSet(kvKey(gid), st).catch(() => {});
+    }
+  } catch { /* sin permiso para escribir: queda la alerta y el registro */ }
+}
+
 /**
  * Revisión de cada minuto. Devuelve un resumen (para el panel y las pruebas).
  * `getGuild` carga el servidor (dueño y roles) solo si hay alguien que sancionar.
@@ -221,6 +243,13 @@ async function poll(client, gid, cfg, { getGuild, now = Date.now() } = {}) {
       return { baseline: true };
     }
   }
+  // Los avisos que el bot deja en el canal trampa se borran solos a los pocos minutos
+  if (st.notes?.length && st.notes.some((x) => now - x.at > NOTE_MS)) {
+    const old = st.notes.filter((x) => now - x.at > NOTE_MS);
+    st.notes = st.notes.filter((x) => now - x.at <= NOTE_MS);
+    await wipe(client, h.channel, old.map((x) => x.id));
+    await db.kvSet(kvKey(gid), st).catch(() => {});
+  }
   if (!ch.last_message_id || big(ch.last_message_id) <= big(st.last)) return { news: 0 };
 
   let msgs = [];
@@ -231,7 +260,7 @@ async function poll(client, gid, cfg, { getGuild, now = Date.now() } = {}) {
   }
   const last = msgs.reduce((m, x) => (big(x.id) > big(m) ? x.id : m), st.last);
   st.last = last;
-  await db.kvSet(kvKey(gid), { channel: h.channel, last }).catch(() => {});
+  await db.kvSet(kvKey(gid), st).catch(() => {});
 
   // Todo lo que se escriba en el canal trampa se borra (persona, bot o webhook), menos lo del propio ASTRIX
   const botId = client.user?.id || (await client.rest.get(Routes.user('@me')).catch(() => null))?.id || null;
@@ -263,14 +292,17 @@ async function poll(client, gid, cfg, { getGuild, now = Date.now() } = {}) {
   const results = [];
   for (const [uid, { user, msgs: list }] of byUser) {
     const member = await client.rest.get(Routes.guildMember(gid, uid)).catch(() => null);
+    let res;
     if (isExempt(cfg, uid, member?.roles || null, { ownerId, botId, guildRoles, guildId: gid })) {
-      results.push({ uid, exempt: true });
-      continue;
+      if (!(await db.lock(`hp:x:${gid}:${uid}`, 60_000))) continue; // ya avisado hace nada
+      res = { ok: false, exempt: true, text: uid === ownerId ? '👑 Es el dueño: mensaje borrado, sin sanción' : '🛡️ Es administrador: mensaje borrado, sin sanción' };
+    } else {
+      if (!(await db.lock(`hp:${gid}:${uid}`, 10 * 60_000))) continue; // ya se está sancionando
+      // El baneo (y el softban) borra también lo que haya escrito en el resto del servidor
+      res = member ? await punish(client, gid, cfg, uid, serverName) : { ok: false, text: '🚪 Ya se había ido del servidor' };
     }
-    if (!(await db.lock(`hp:${gid}:${uid}`, 10 * 60_000))) continue; // ya se está sancionando
-    // El baneo (y el softban) borra también lo que haya escrito en el resto del servidor
-    const res = member ? await punish(client, gid, cfg, uid, serverName) : { ok: false, text: '🚪 Ya se había ido del servidor' };
     results.push({ uid, ...res });
+    await notice(client, gid, h.channel, st, user, res, now);
     if (res.ok) {
       await require('./moderation').recordAuto(client, gid, cfg, {
         userId: uid, userName: user.global_name || user.username, avatar: avatarUrl(user), guild,
@@ -282,13 +314,14 @@ async function poll(client, gid, cfg, { getGuild, now = Date.now() } = {}) {
     const created = Math.floor(Number((big(uid) >> 22n) + 1420070400000n) / 1000);
     const young = Date.now() / 1000 - created < 30 * 86400;
     await alert(client, cfg, {
-      author: { name: `${user.global_name || user.username} · ha caído en la trampa`, icon_url: avatarUrl(user) },
-      title: '🍯 CANAL TRAMPA ACTIVADO ・ intruso cazado',
+      author: { name: `${user.global_name || user.username} · ${res.exempt ? 'ha escrito en el canal trampa' : 'ha caído en la trampa'}`, icon_url: avatarUrl(user) },
+      title: res.exempt ? '🍯 CANAL TRAMPA ・ ha escrito un administrador' : '🍯 CANAL TRAMPA ACTIVADO ・ intruso cazado',
       description: [
         terminal([
           ['rojo', '█▓▒░ INTRUSIÓN DETECTADA · CANAL TRAMPA ░▒▓█'],
           ['amarillo', `▶ INTRUSO: ${user.username}`],
-          res.ok ? ['verde', `▶ ESTADO: NEUTRALIZADO · ${plain(res.text).toUpperCase()}`] : ['rojo', `▶ ESTADO: ${plain(res.text).toUpperCase()}`],
+          res.ok ? ['verde', `▶ ESTADO: NEUTRALIZADO · ${plain(res.text).toUpperCase()}`]
+            : res.exempt ? ['amarillo', `▶ ESTADO: SIN SANCIÓN · ${plain(res.text).toUpperCase()}`] : ['rojo', `▶ ESTADO: ${plain(res.text).toUpperCase()}`],
         ]),
         preview ? `💬 **Lo que escribió:**\n> ${preview.replace(/\n/g, '\n> ')}` : (list[0]?.attachments?.length ? '💬 **Lo que mandó:** 📎 un archivo adjunto' : null),
       ].filter((x) => x !== null).join('\n').slice(0, 4000),
@@ -305,6 +338,12 @@ async function poll(client, gid, cfg, { getGuild, now = Date.now() } = {}) {
       timestamp: new Date(now).toISOString(),
       footer: { text: `🛡️ ${brand.name} Security · Canal trampa` },
     }, await securityAttachment('trapHit'), gid);
+    await require('./logs').send(client, gid, [{ cat: 'moderation', embed: require('./logs').card({
+      color: res.ok ? 0xED4245 : 0xF5C518,
+      title: `🍯 Canal trampa · ${plain(res.text)}`,
+      lines: [`👤 <@${uid}> (\`${user.username}\`)`, `📍 <#${h.channel}> · 💥 ${list.length} mensaje(s) borrado(s)`, preview ? `💬 ${preview.slice(0, 200)}` : null],
+      target: user.username, who: brand.name, at: now,
+    }) }], cfg).catch(() => {});
   }
   return { news: msgs.length, punished: results.filter((r) => r.ok).length, wiped, results };
 }

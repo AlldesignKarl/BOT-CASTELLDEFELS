@@ -226,8 +226,12 @@ function createApp() {
       const key = typeof req.query.key === 'string' ? req.query.key : '';
       if (!sameSecret(bearer, secret) && !sameSecret(key, secret)) return res.status(401).json({ error: 'No autorizado' });
     }
+    const started = Date.now();
     try {
       const client = discord.getRestClient();
+      const trapOpts = { listBotGuilds: discord.listBotGuilds, getGuild: (id) => discord.hydrateGuild(id) };
+      // Los canales trampa van lo primero y en paralelo (es lo más urgente), sin esperar a nada más
+      const trapFirst = modWatch.trapAll(client, trapOpts).catch((e) => { console.error('[canal trampa]', e?.message || e); return {}; });
       await discord.ensureUser();
       // En una revisión normal no se toca la base de datos (para que la gratuita pueda dormir):
       // las tareas programadas van como mucho una vez por hora y los miembros se comparan en memoria.
@@ -243,13 +247,15 @@ function createApp() {
             runTasks: () => core.runScheduledTasks(client),
           }),
           // Registros y automoderación (registro de auditoría y flood)
-          modWatch.tickAll(client, { listBotGuilds: discord.listBotGuilds, getGuild: (id) => discord.hydrateGuild(id) })
+          trapFirst.then(() => modWatch.tickAll(client, { ...trapOpts, trap: false }))
             .catch((e) => { console.error('[vigía moderación]', e?.message || e); return {}; }),
         ]);
         // ER:LC en directo (servidores Premium con la clave puesta): estado y registros del juego
         const erlcRes = await require('../bot/modules/erlc').tickAll(client, { listBotGuilds: discord.listBotGuilds, hydrateGuild: discord.hydrateGuild })
           .catch((e) => { console.error('[erlc]', e?.message || e); return {}; });
-        return { ran: members.tasks, members, moderation, erlc: erlcRes, avatar: await avatarP, profile: await profileP };
+        // Si la revisión ha tardado, otra pasada rápida por los canales trampa antes de acabar
+        const trap = Date.now() - started > 12_000 ? await modWatch.trapAll(client, trapOpts).catch(() => ({})) : await trapFirst;
+        return { ran: members.tasks, members, moderation, erlc: erlcRes, trap, avatar: await avatarP, profile: await profileP };
       })();
       // Responde como mucho en 20 s (los avisos externos cortan a los 30 s) y sigue trabajando en segundo plano
       const result = await Promise.race([work, new Promise((r) => { setTimeout(() => r(null), 20_000); })]);
@@ -945,8 +951,12 @@ function createApp() {
     res.json({ ...st, cronUrl: `${publicBaseUrl(req)}/api/cron`, hasSecret: !!process.env.CRON_SECRET, vercel: !!process.env.VERCEL });
   });
   api.post('/guilds/:guildId/memberwatch/run', writeLimit, guildAccess, async (req, res) => {
+    const started = Date.now();
     try {
       const client = discord.getRestClient();
+      const trapOpts = { listBotGuilds: discord.listBotGuilds, getGuild: (id) => discord.hydrateGuild(id) };
+      // Los canales trampa van lo primero y en paralelo (es lo más urgente), sin esperar a nada más
+      const trapFirst = modWatch.trapAll(client, trapOpts).catch((e) => { console.error('[canal trampa]', e?.message || e); return {}; });
       await discord.ensureUser();
       const r = await memberWatch.watchGuild(client, req.guild.id, { hydrateGuild: discord.hydrateGuild });
       await memberWatch.persistStatus([req.guild.id]);
@@ -1336,8 +1346,12 @@ function createApp() {
     res.json({ users: out });
   });
   api.post('/guilds/:guildId/modwatch/run', writeLimit, guildAccess, async (req, res) => {
+    const started = Date.now();
     try {
       const client = discord.getRestClient();
+      const trapOpts = { listBotGuilds: discord.listBotGuilds, getGuild: (id) => discord.hydrateGuild(id) };
+      // Los canales trampa van lo primero y en paralelo (es lo más urgente), sin esperar a nada más
+      const trapFirst = modWatch.trapAll(client, trapOpts).catch((e) => { console.error('[canal trampa]', e?.message || e); return {}; });
       await discord.ensureUser();
       const r = await modWatch.tickGuild(client, req.guild.id, { getGuild: (id) => discord.hydrateGuild(id) });
       res.json({ ok: true, result: r, watch: modWatch.status(req.guild.id) });
