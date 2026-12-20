@@ -1446,6 +1446,11 @@
     const open = () => {
       closePickers();
       box.classList.add('open');
+      // El bloque que tiene el desplegable se pone por encima de los de abajo (si no, lo tapan)
+      const hosts = [];
+      for (let el = box.parentElement; el && el !== document.body; el = el.parentElement) {
+        if (el.matches('.card, .list-item, .main > *, .modal')) { el.classList.add('pop-host'); hosts.push(el); }
+      }
       const pop = h('div.pop');
       const q = search ? h('input', { type: 'search', placeholder: 'Buscar…' }) : null;
       const list = h('div.opts');
@@ -1485,7 +1490,7 @@
       const r = pop.getBoundingClientRect();
       if (r.bottom > window.innerHeight - 10 && box.getBoundingClientRect().top > r.height + 20) pop.classList.add('up');
       q?.focus({ preventScroll: true });
-      const close = () => { pop.remove(); box.classList.remove('open'); openPicker = null; };
+      const close = () => { pop.remove(); box.classList.remove('open'); hosts.forEach((el) => el.classList.remove('pop-host')); openPicker = null; };
       openPicker = close;
     };
     btn.addEventListener('click', (e) => {
