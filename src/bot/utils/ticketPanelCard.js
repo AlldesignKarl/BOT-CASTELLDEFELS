@@ -494,6 +494,105 @@ function brush(ctx, x1, x2, y, h, rnd) {
   ctx.restore();
 }
 
+const mixc = (a, b, t) => {
+  const pa = parseInt(a.slice(1), 16);
+  const pb = parseInt(b.slice(1), 16);
+  const ch = (sh) => Math.round(((pa >> sh) & 255) * (1 - t) + ((pb >> sh) & 255) * t);
+  return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
+};
+
+/**
+ * Letras de metal cromado: sombra proyectada, canto con volumen, bisel con luz y cara
+ * que refleja el cielo azul (como una pieza de metal pulido). El texto ya debe tener fuente y alineación.
+ */
+function chromeText(ctx, text, x, y, top, bottom, size, depth = 12) {
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.85)';
+  ctx.shadowBlur = size * 0.16;
+  ctx.shadowOffsetX = size * 0.03;
+  ctx.shadowOffsetY = size * 0.08;
+  ctx.fillStyle = '#000';
+  ctx.fillText(text, x + depth * 0.5, y + depth);
+  ctx.restore();
+  for (let i = depth; i > 0; i--) {
+    ctx.fillStyle = mixc('#6C8BB5', '#071022', i / depth);
+    ctx.fillText(text, x + i * 0.5, y + i);
+  }
+  const bv = Math.max(1.2, size * 0.011);
+  ctx.fillStyle = 'rgba(6,14,30,0.95)';
+  ctx.fillText(text, x + bv, y + bv);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(text, x - bv, y - bv);
+  const g = ctx.createLinearGradient(0, top, 0, bottom);
+  g.addColorStop(0, '#FFFFFF');
+  g.addColorStop(0.2, '#DCEAFF');
+  g.addColorStop(0.43, '#8EA8CB');
+  g.addColorStop(0.5, '#1E3150');
+  g.addColorStop(0.55, '#8DB8EA');
+  g.addColorStop(0.7, '#ECF5FF');
+  g.addColorStop(0.86, '#B3C9E6');
+  g.addColorStop(1, '#5F7799');
+  ctx.fillStyle = g;
+  ctx.fillText(text, x, y);
+  // Reflejo brillante en la parte de arriba
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x - 2000, top - 50, 4000, (bottom - top) * 0.3 + 50); ctx.clip();
+  ctx.globalAlpha = 0.35;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(text, x, y);
+  ctx.restore();
+}
+
+/** Destello de luz realista (núcleo brillante y rayas finas, como un reflejo de cámara). */
+function flare(ctx, x, y, r, warm = false) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const col = warm ? '255,215,150' : '170,220,255';
+  const core = ctx.createRadialGradient(x, y, 0, x, y, r);
+  core.addColorStop(0, 'rgba(255,255,255,1)');
+  core.addColorStop(0.15, `rgba(${col},0.8)`);
+  core.addColorStop(1, `rgba(${col},0)`);
+  ctx.fillStyle = core;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  for (const [len, th, a] of [[r * 7, 1.6, 0.9], [r * 2.2, 1.2, 0.6]]) {
+    for (const vertical of [false, true]) {
+      if (vertical && len > r * 3) continue;
+      const lg = vertical ? ctx.createLinearGradient(x, y - len, x, y + len) : ctx.createLinearGradient(x - len, y, x + len, y);
+      lg.addColorStop(0, `rgba(${col},0)`);
+      lg.addColorStop(0.5, `rgba(255,255,255,${a})`);
+      lg.addColorStop(1, `rgba(${col},0)`);
+      ctx.fillStyle = lg;
+      if (vertical) ctx.fillRect(x - th / 2, y - len, th, len * 2);
+      else ctx.fillRect(x - len, y - th / 2, len * 2, th);
+    }
+  }
+  ctx.restore();
+}
+
+/** Haz de luz horizontal suave detrás del título. */
+function lightStreak(ctx, cx, cy, w) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.translate(cx, cy);
+  ctx.scale(1, 0.16);
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, w * 0.62);
+  g.addColorStop(0, 'rgba(110,190,255,0.55)');
+  g.addColorStop(0.5, 'rgba(60,140,255,0.2)');
+  g.addColorStop(1, 'rgba(60,140,255,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0, 0, w * 0.62, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const lg = ctx.createLinearGradient(cx - w * 0.75, 0, cx + w * 0.75, 0);
+  lg.addColorStop(0, 'rgba(150,210,255,0)');
+  lg.addColorStop(0.5, 'rgba(220,240,255,0.8)');
+  lg.addColorStop(1, 'rgba(150,210,255,0)');
+  ctx.fillStyle = lg;
+  ctx.fillRect(cx - w * 0.75, cy - 1, w * 1.5, 2);
+  ctx.restore();
+}
+
 function ticketsTitle(ctx, W, cy, text, rnd, script = true) {
   const family = script ? 'CastScript' : 'CastBlack';
   const size = script ? fitText(ctx, text, family, 236, 700, 110) : fitText(ctx, text, family, 200, 780, 90);
@@ -501,50 +600,274 @@ function ticketsTitle(ctx, W, cy, text, rnd, script = true) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const w = ctx.measureText(text).width;
-  brush(ctx, W / 2 - w / 2 - 50, W / 2 + w / 2 + 70, cy + size * (script ? 0.12 : 0.2), size * (script ? 0.32 : 0.45), rnd);
+  lightStreak(ctx, W / 2, cy + size * 0.1, w + 200);
   ctx.save();
   ctx.translate(W / 2, cy + (script ? size * 0.04 : 0));
   if (script) ctx.rotate(-0.05);
   else ctx.transform(1, 0, -0.2, 1, 0, 0);
-  // Extrusión en azul muy oscuro
-  for (let i = 12; i > 0; i--) {
-    ctx.fillStyle = i === 12 ? 'rgba(0,0,0,0.6)' : DEEP;
-    ctx.fillText(text, i * 0.55, i);
-  }
-  // Desplazamiento de color
-  ctx.globalAlpha = 0.95;
-  ctx.fillStyle = CYAN;
-  ctx.fillText(text, -5, -2);
-  ctx.fillStyle = '#2A55FF';
-  ctx.fillText(text, 5, 3);
-  ctx.globalAlpha = 1;
-  // Relleno de hielo
-  const g = ctx.createLinearGradient(0, -size * 0.4, 0, size * 0.4);
-  g.addColorStop(0, '#FFFFFF');
-  g.addColorStop(0.5, '#EAF8FF');
-  g.addColorStop(0.75, '#A9E2FF');
-  g.addColorStop(1, '#5DB8FF');
-  ctx.shadowColor = 'rgba(60,170,255,0.8)';
-  ctx.shadowBlur = 36;
-  ctx.fillStyle = g;
-  ctx.fillText(text, 0, 0);
-  ctx.shadowBlur = 0;
-  // Línea brillante horizontal que cruza las letras
-  ctx.save();
-  ctx.beginPath(); ctx.rect(-w, -size * 0.06, w * 2, size * 0.035); ctx.clip();
-  ctx.fillStyle = 'rgba(255,255,255,0.9)';
-  ctx.fillText(text, 0, 0);
+  chromeText(ctx, text, 0, 0, -size * (script ? 0.42 : 0.38), size * (script ? 0.3 : 0.38), size, script ? 13 : 12);
   ctx.restore();
-  ctx.save();
-  ctx.beginPath(); ctx.rect(-w, -size, w * 2, size * 0.6); ctx.clip();
-  ctx.globalAlpha = 0.4;
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillText(text, 0, 0);
-  ctx.restore();
-  ctx.restore();
-  sparkle(ctx, W / 2 + w / 2 + 18, cy - size * 0.36, 22);
-  sparkle(ctx, W / 2 - w / 2 + 6, cy + size * 0.36, 14, '#BFEFFF');
+  flare(ctx, W / 2 + w * 0.28, cy - size * 0.33, 16);
+  flare(ctx, W / 2 - w * 0.36, cy + size * 0.18, 9);
   return size;
+}
+
+/** Contorno de un ticket con las dos muescas redondas de la matriz. */
+function ticketPath(ctx, w, h, r, stubX, notch) {
+  const x0 = -w / 2;
+  const y0 = -h / 2;
+  const x1 = w / 2;
+  const y1 = h / 2;
+  const sx = x0 + stubX;
+  ctx.beginPath();
+  ctx.moveTo(x0 + r, y0);
+  ctx.lineTo(sx - notch, y0);
+  ctx.arc(sx, y0, notch, Math.PI, 0, true);
+  ctx.lineTo(x1 - r, y0);
+  ctx.arcTo(x1, y0, x1, y0 + r, r);
+  ctx.lineTo(x1, y1 - r);
+  ctx.arcTo(x1, y1, x1 - r, y1, r);
+  ctx.lineTo(sx + notch, y1);
+  ctx.arc(sx, y1, notch, 0, Math.PI, true);
+  ctx.lineTo(x0 + r, y1);
+  ctx.arcTo(x0, y1, x0, y1 - r, r);
+  ctx.lineTo(x0, y0 + r);
+  ctx.arcTo(x0, y0, x0 + r, y0, r);
+  ctx.closePath();
+}
+
+/** Ticket de verdad: lámina dorada (o plateada) con relieve, borde, perforado, número de serie y código de barras. */
+function realTicket(ctx, cx, cy, w, h, rot, { metal = 'gold', serial = '000127', label = 'SOPORTE', sub = '' } = {}, rnd = Math.random) {
+  const gold = metal === 'gold';
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(rot);
+  const stubX = w * 0.72;
+  const notch = h * 0.12;
+  const r = 12;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.7)';
+  ctx.shadowBlur = 36;
+  ctx.shadowOffsetX = 14;
+  ctx.shadowOffsetY = 24;
+  ticketPath(ctx, w, h, r, stubX, notch);
+  ctx.fillStyle = '#000';
+  ctx.fill();
+  ctx.restore();
+  ticketPath(ctx, w, h, r, stubX, notch);
+  ctx.save();
+  ctx.clip();
+  const g = ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
+  const stops = gold
+    ? ['#7A4E0E', '#E3B145', '#FFF1BE', '#D29C34', '#F6D47A', '#A8721B', '#5E3A0C']
+    : ['#4E5E78', '#BFCDE2', '#FFFFFF', '#93A8C6', '#E2ECF9', '#71859F', '#3A475C'];
+  [0, 0.17, 0.33, 0.5, 0.67, 0.85, 1].forEach((p, i) => g.addColorStop(p, stops[i]));
+  ctx.fillStyle = g;
+  ctx.fillRect(-w, -h, w * 2, h * 2);
+  // Textura de la lámina (grano fino)
+  for (let i = 0; i < 1600; i++) {
+    ctx.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.07)';
+    ctx.fillRect(-w / 2 + rnd() * w, -h / 2 + rnd() * h, 1.2, 1.2);
+  }
+  // Líneas de guilloché (como en las entradas impresas)
+  ctx.strokeStyle = gold ? 'rgba(110,70,10,0.16)' : 'rgba(40,55,80,0.16)';
+  ctx.lineWidth = 1;
+  for (let k = -h; k < h; k += 7) {
+    ctx.beginPath();
+    for (let xx = -w / 2; xx <= -w / 2 + stubX; xx += 6) ctx.lineTo(xx, k + Math.sin(xx / 14) * 4);
+    ctx.stroke();
+  }
+  const ink = gold ? '#4A2E05' : '#1C2A40';
+  const inkSoft = gold ? 'rgba(74,46,5,0.55)' : 'rgba(28,42,64,0.55)';
+  // Bordes interiores dobles
+  ctx.strokeStyle = inkSoft;
+  ctx.lineWidth = 1.5;
+  roundRect(ctx, -w / 2 + 9, -h / 2 + 9, stubX - 18 - notch * 0.4, h - 18, 7); ctx.stroke();
+  ctx.lineWidth = 0.8;
+  roundRect(ctx, -w / 2 + 13, -h / 2 + 13, stubX - 26 - notch * 0.4, h - 26, 5); ctx.stroke();
+  roundRect(ctx, -w / 2 + stubX + 9 + notch * 0.4, -h / 2 + 9, w - stubX - 18 - notch * 0.4, h - 18, 7); ctx.lineWidth = 1.5; ctx.stroke();
+  // Perforado
+  ctx.fillStyle = gold ? 'rgba(60,35,5,0.6)' : 'rgba(20,30,50,0.6)';
+  for (let yy = -h / 2 + notch + 6; yy < h / 2 - notch - 4; yy += 9) {
+    ctx.beginPath(); ctx.arc(-w / 2 + stubX, yy, 2, 0, Math.PI * 2); ctx.fill();
+  }
+  // Texto con relieve (estampado en la lámina)
+  const embossed = (txt, x, y, font, spacing) => {
+    ctx.font = font;
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(255,250,225,0.75)';
+    spacedText(ctx, txt, x + 1, y + 1.2, spacing, 'center');
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    spacedText(ctx, txt, x - 0.8, y - 0.8, spacing, 'center');
+    ctx.fillStyle = ink;
+    spacedText(ctx, txt, x, y, spacing, 'center');
+  };
+  const mx = -w / 2 + (stubX - notch * 0.4) / 2;
+  embossed('TICKET', mx, -h * 0.13, `${Math.round(h * 0.27)}px CastBlack`, 4);
+  // Rombos decorativos
+  ctx.fillStyle = ink;
+  for (const dx of [-1, 1]) {
+    ctx.save(); ctx.translate(mx + dx * stubX * 0.33, h * 0.066); ctx.rotate(Math.PI / 4); ctx.fillRect(-3, -3, 6, 6); ctx.restore();
+  }
+  ctx.fillStyle = inkSoft;
+  ctx.fillRect(mx - stubX * 0.28, h * 0.06, stubX * 0.56, 1.2);
+  embossed(label.toUpperCase(), mx, h * 0.17, `${Math.round(h * 0.1)}px CastBold`, 3);
+  if (sub) embossed(sub.toUpperCase(), mx, h * 0.31, `${Math.round(h * 0.072)}px CastSemi`, 2);
+  // Matriz: número de serie en vertical y código de barras
+  const sx = -w / 2 + stubX + (w - stubX) / 2;
+  ctx.save();
+  ctx.translate(sx - (w - stubX) * 0.2, 0);
+  ctx.rotate(-Math.PI / 2);
+  ctx.font = `${Math.round(h * 0.085)}px CastBold`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = ink;
+  spacedText(ctx, `Nº ${serial}`, 0, 0, 2, 'center');
+  ctx.restore();
+  ctx.fillStyle = ink;
+  let bx = sx + (w - stubX) * 0.02;
+  const bw = (w - stubX) * 0.32;
+  while (bx < sx + (w - stubX) * 0.02 + bw) {
+    const t = 1 + Math.floor(rnd() * 3);
+    ctx.fillRect(bx, -h * 0.3, t, h * 0.6);
+    bx += t + 1 + Math.floor(rnd() * 2);
+  }
+  // Luz: brillo arriba, sombra abajo y un reflejo en diagonal
+  const lg = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+  lg.addColorStop(0, 'rgba(255,255,255,0.32)');
+  lg.addColorStop(0.45, 'rgba(255,255,255,0)');
+  lg.addColorStop(1, 'rgba(0,0,0,0.28)');
+  ctx.fillStyle = lg;
+  ctx.fillRect(-w, -h, w * 2, h * 2);
+  ctx.save();
+  ctx.rotate(-0.5);
+  const sg = ctx.createLinearGradient(-w * 0.25, 0, w * 0.05, 0);
+  sg.addColorStop(0, 'rgba(255,255,255,0)');
+  sg.addColorStop(0.5, 'rgba(255,255,255,0.38)');
+  sg.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sg;
+  ctx.fillRect(-w * 0.25, -h * 2, w * 0.3, h * 4);
+  ctx.restore();
+  ctx.restore();
+  // Canto fino con luz
+  ticketPath(ctx, w, h, r, stubX, notch);
+  const eg = ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
+  eg.addColorStop(0, 'rgba(255,255,255,0.75)');
+  eg.addColorStop(1, 'rgba(0,0,0,0.5)');
+  ctx.strokeStyle = eg;
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Corta un texto en líneas que quepan en maxW. */
+function wrap(ctx, text, maxW) {
+  const words = text.split(/\s+/);
+  const lines = [];
+  let cur = '';
+  for (const wd of words) {
+    const t = cur ? `${cur} ${wd}` : wd;
+    if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = wd; } else cur = t;
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+
+/** Ventana de chat realista: cristal oscuro, cabecera del soporte y burbujas de mensajes. */
+function chatWindow(ctx, x, y, w, h, { logo = null, title = 'Soporte' } = {}) {
+  ctx.save();
+  ctx.translate(x + w / 2, y + h / 2);
+  ctx.rotate(0.045);
+  ctx.translate(-w / 2, -h / 2);
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.75)';
+  ctx.shadowBlur = 38;
+  ctx.shadowOffsetX = 10;
+  ctx.shadowOffsetY = 22;
+  roundRect(ctx, 0, 0, w, h, 22);
+  ctx.fillStyle = '#0A1326';
+  ctx.fill();
+  ctx.restore();
+  roundRect(ctx, 0, 0, w, h, 22);
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0, '#1A2A4A');
+  bg.addColorStop(1, '#0B1427');
+  ctx.fillStyle = bg;
+  ctx.fill();
+  ctx.save();
+  roundRect(ctx, 0, 0, w, h, 22);
+  ctx.clip();
+  // Reflejo del cristal
+  const gl = ctx.createLinearGradient(0, 0, w, h);
+  gl.addColorStop(0, 'rgba(255,255,255,0.14)');
+  gl.addColorStop(0.35, 'rgba(255,255,255,0.02)');
+  gl.addColorStop(0.36, 'rgba(255,255,255,0)');
+  ctx.fillStyle = gl;
+  ctx.fillRect(0, 0, w, h);
+  // Cabecera
+  ctx.fillStyle = 'rgba(255,255,255,0.05)';
+  ctx.fillRect(0, 0, w, 52);
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  ctx.fillRect(0, 52, w, 1);
+  ctx.restore();
+  ctx.save();
+  ctx.beginPath(); ctx.arc(30, 26, 15, 0, Math.PI * 2); ctx.clip();
+  if (logo) drawCover(ctx, logo, 15, 11, 30, 30);
+  else { ctx.fillStyle = BLUE; ctx.fillRect(15, 11, 30, 30); }
+  ctx.restore();
+  ctx.fillStyle = '#3BD16F';
+  ctx.beginPath(); ctx.arc(41, 37, 4.5, 0, Math.PI * 2); ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = '#1A2A4A'; ctx.stroke();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '15px CastBold';
+  ctx.fillText(title, 54, 24);
+  ctx.fillStyle = 'rgba(190,210,235,0.8)';
+  ctx.font = '11px CastRegular';
+  ctx.fillText('En línea · responde rápido', 54, 40);
+  // Burbujas
+  const bubble = (text, side, top, colors) => {
+    ctx.font = '13px CastSemi';
+    const lines = wrap(ctx, text, w * 0.62);
+    const bw = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 22;
+    const bh = lines.length * 17 + 14;
+    const bx = side === 'left' ? 12 : w - 12 - bw;
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.35)';
+    ctx.shadowBlur = 8;
+    ctx.shadowOffsetY = 3;
+    roundRect(ctx, bx, top, bw, bh, 14);
+    const bgc = ctx.createLinearGradient(0, top, 0, top + bh);
+    bgc.addColorStop(0, colors[0]);
+    bgc.addColorStop(1, colors[1]);
+    ctx.fillStyle = bgc;
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = '#FFFFFF';
+    lines.forEach((l, i) => ctx.fillText(l, bx + 11, top + 20 + i * 17));
+    return top + bh;
+  };
+  let yy = bubble('Hola, necesito ayuda con una duda', 'left', 64, ['#2C3B58', '#243250']);
+  yy = bubble('¡Abre un ticket y el staff te atiende enseguida!', 'right', yy + 8, ['#3A97FF', '#1F6BE0']);
+  // Escribiendo...
+  const ty = yy + 8;
+  if (ty + 26 < h - 8) {
+    roundRect(ctx, 12, ty, 50, 24, 12);
+    ctx.fillStyle = '#2C3B58';
+    ctx.fill();
+    [0, 1, 2].forEach((i) => { ctx.fillStyle = `rgba(220,230,245,${0.9 - i * 0.25})`; ctx.beginPath(); ctx.arc(26 + i * 11, ty + 12, 3, 0, Math.PI * 2); ctx.fill(); });
+  }
+  // Borde del cristal
+  roundRect(ctx, 0.5, 0.5, w - 1, h - 1, 22);
+  const eg = ctx.createLinearGradient(0, 0, w, h);
+  eg.addColorStop(0, 'rgba(255,255,255,0.45)');
+  eg.addColorStop(0.5, 'rgba(140,200,255,0.25)');
+  eg.addColorStop(1, 'rgba(255,255,255,0.08)');
+  ctx.strokeStyle = eg;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
 }
 
 function nameBlock(ctx, W, { main, tag }) {
@@ -579,17 +902,7 @@ function nameBlock(ctx, W, { main, tag }) {
     ctx.stroke();
     ctx.restore();
   }
-  ctx.fillStyle = DEEP;
-  for (let i = 8; i > 0; i--) ctx.fillText(up, W / 2 + i * 0.3, y + i);
-  ctx.save();
-  ctx.shadowColor = 'rgba(40,150,255,0.7)';
-  ctx.shadowBlur = 24;
-  const g = ctx.createLinearGradient(0, y - size * 0.75, 0, y);
-  g.addColorStop(0, '#FFFFFF');
-  g.addColorStop(1, '#CFEBFF');
-  ctx.fillStyle = g;
-  ctx.fillText(up, W / 2, y);
-  ctx.restore();
+  chromeText(ctx, up, W / 2, y, y - size * 0.74, y + 2, size, 8);
   if (tag) {
     ctx.save();
     ctx.translate(W / 2, y + 52);
@@ -666,96 +979,6 @@ function subtitleBlock(ctx, W, y, full, subtitle) {
       ctx.shadowColor = 'rgba(0,10,40,0.9)';
       x += gap;
     }
-  });
-  ctx.restore();
-}
-
-function ticketIcon(ctx, img, x, y, size) {
-  if (!img) return;
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(-0.22);
-  roundRect(ctx, -size * 0.6, -size * 0.42, size * 1.2, size * 0.84, 28);
-  const fg = ctx.createLinearGradient(-size * 0.6, -size * 0.42, size * 0.6, size * 0.42);
-  fg.addColorStop(0, 'rgba(30,90,200,0.75)');
-  fg.addColorStop(1, 'rgba(6,20,60,0.85)');
-  ctx.fillStyle = fg;
-  ctx.shadowColor = rgba(CYAN, 1);
-  ctx.shadowBlur = 34;
-  ctx.fill();
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = CYAN;
-  ctx.stroke();
-  ctx.shadowBlur = 0;
-  // Reflejo de cristal
-  ctx.save();
-  roundRect(ctx, -size * 0.6, -size * 0.42, size * 1.2, size * 0.84, 28);
-  ctx.clip();
-  const gl = ctx.createLinearGradient(0, -size * 0.42, 0, 0);
-  gl.addColorStop(0, 'rgba(255,255,255,0.22)');
-  gl.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = gl;
-  ctx.fillRect(-size, -size, size * 2, size);
-  ctx.restore();
-  ctx.shadowColor = 'rgba(255,190,70,0.65)';
-  ctx.shadowBlur = 30;
-  ctx.drawImage(img, -size / 2, -size / 2, size, size);
-  ctx.restore();
-  const bx = x + size * 0.44;
-  const by = y + size * 0.2;
-  ctx.save();
-  const bg = ctx.createLinearGradient(bx, by - 30, bx, by + 30);
-  bg.addColorStop(0, '#FFE08A');
-  bg.addColorStop(1, '#F5A623');
-  ctx.shadowColor = rgba(GOLD, 0.95);
-  ctx.shadowBlur = 22;
-  ctx.fillStyle = bg;
-  ctx.beginPath(); ctx.arc(bx, by, 30, 0, Math.PI * 2); ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = '#FFFFFF';
-  ctx.stroke();
-  ctx.strokeStyle = '#3A2400';
-  ctx.lineWidth = 7;
-  ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(bx - 13, by); ctx.lineTo(bx + 13, by); ctx.moveTo(bx, by - 13); ctx.lineTo(bx, by + 13); ctx.stroke();
-  ctx.restore();
-}
-
-function supportCard(ctx, icons, x, y, w, h) {
-  ctx.save();
-  ctx.translate(x + w / 2, y + h / 2);
-  ctx.rotate(0.05);
-  ctx.translate(-w / 2, -h / 2);
-  roundRect(ctx, 0, 0, w, h, 22);
-  const g = ctx.createLinearGradient(0, 0, w, h);
-  g.addColorStop(0, 'rgba(30,90,200,0.78)');
-  g.addColorStop(1, 'rgba(4,14,44,0.9)');
-  ctx.fillStyle = g;
-  ctx.shadowColor = rgba(CYAN, 0.9);
-  ctx.shadowBlur = 28;
-  ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = rgba(CYAN, 0.95);
-  ctx.stroke();
-  ctx.save();
-  roundRect(ctx, 0, 0, w, h, 22);
-  ctx.clip();
-  const gl = ctx.createLinearGradient(0, 0, 0, h * 0.5);
-  gl.addColorStop(0, 'rgba(255,255,255,0.18)');
-  gl.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = gl;
-  ctx.fillRect(0, 0, w, h * 0.5);
-  ctx.restore();
-  const rowH = (h - 24) / icons.length;
-  icons.forEach((im, i) => {
-    const cy = 12 + rowH * i + rowH / 2;
-    if (im) ctx.drawImage(im, 16, cy - 22, 44, 44);
-    ctx.fillStyle = 'rgba(255,255,255,0.8)';
-    roundRect(ctx, 74, cy - 11, w * 0.52, 8, 4); ctx.fill();
-    ctx.fillStyle = 'rgba(160,220,255,0.38)';
-    roundRect(ctx, 74, cy + 4, w * 0.36, 7, 3.5); ctx.fill();
   });
   ctx.restore();
 }
@@ -844,7 +1067,6 @@ async function ticketPanelCard(opts = {}) {
   ctx.fillStyle = top;
   ctx.fillRect(0, 0, W, 220);
 
-  const [ticket, chat, question, warning] = await Promise.all(['ticket-3d.png', 'chat-3d.png', 'question-3d.png', 'warning-3d.png'].map((n) => asset(canvasLib, n)));
 
   const logo = opts.logoBuffer ? await canvasLib.loadImage(opts.logoBuffer).catch(() => null) : opts.logoUrl ? await fetchImage(opts.logoUrl) : null;
   if (logo) {
@@ -864,10 +1086,10 @@ async function ticketPanelCard(opts = {}) {
   const titleText = script ? raw[0].toUpperCase() + raw.slice(1).toLowerCase() : raw.toUpperCase();
   ticketsTitle(ctx, W, script ? 378 : 392, titleText, rnd, script);
   subtitleBlock(ctx, W, 530, name.full, opts.subtitle ?? 'Soporte • Ayuda • Reportes');
-  ticketIcon(ctx, ticket, 205, 548, 190);
-  supportCard(ctx, [chat, question, warning], 1000, 492, 232, 172);
-  sparkle(ctx, 1210, 470, 12, '#BFEFFF');
-  sparkle(ctx, 96, 440, 10, '#FFE7A8');
+  const short = name.main.length > 16 ? '' : name.full;
+  realTicket(ctx, 182, 548, 290, 128, -0.3, { metal: 'silver', serial: '000126', label: 'Ayuda', sub: short }, rnd);
+  realTicket(ctx, 212, 572, 290, 128, -0.16, { metal: 'gold', serial: '000127', label: 'Soporte', sub: short }, rnd);
+  chatWindow(ctx, 975, 468, 262, 206, { logo, title: 'Soporte' });
   frame(ctx, W, H);
   // Crédito de la foto real (licencia CC BY-SA: autor, licencia y que está modificada)
   if (!opts.background && opts.style === 'real' && photo) {
