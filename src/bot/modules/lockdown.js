@@ -95,6 +95,19 @@ function publicChannel(guild, channels, gid) {
   return [...channels].sort((a, b) => (a.position || 0) - (b.position || 0)).find(visible)?.id || null;
 }
 
+/** Imagen propia del aviso de cierre (assets/lockdown-cierre.jpg), si está. */
+let closeImg;
+function closeImage() {
+  if (closeImg === undefined) {
+    try {
+      const data = require('fs').readFileSync(require('path').join(__dirname, '../../../assets/lockdown-cierre.jpg'));
+      const name = 'astrix-cierre-inminente.jpg';
+      closeImg = { name, url: `attachment://${name}`, rest: { name, data }, file: { attachment: data, name } };
+    } catch { closeImg = null; }
+  }
+  return closeImg;
+}
+
 /** Cambia {servidor}, {motivo} y {por} en los textos del aviso. */
 const fillVars = (text, v) => String(text || '').replace(/\{(servidor|server|motivo|por)\}/gi, (_, k) => ({ servidor: v.serverName, server: v.serverName, motivo: v.reason, por: v.who })[k.toLowerCase()] || '');
 
@@ -110,7 +123,7 @@ async function noticePayload(client, cfg, kind, { reason, who = 'ASTRIX', server
   const { securityAttachment } = require('../utils/securityCard');
   const { BLACK, terminal } = require('../utils/secStyle');
   const emojis = require('../utils/emojis');
-  const banner = sec.lockdownBanner === false ? null : await securityAttachment(kind, locked
+  const banner = sec.lockdownBanner === false ? null : locked && closeImage() ? closeImage() : await securityAttachment(kind, locked
     ? { title: 'SERVIDOR CERRADO', sub: all ? 'Nadie puede escribir hasta nuevo aviso' : 'Solo el staff puede escribir por ahora' }
     : { title: 'SERVIDOR ABIERTO', sub: 'Ya podéis volver a escribir con normalidad' }).catch(() => null);
   const title = fillVars(locked ? (sec.lockdownTitle || '🚨 SERVIDOR CERRADO ・ cierre de emergencia') : (sec.lockdownOpenTitle || '🔓 SERVIDOR ABIERTO ・ vuelta a la normalidad'), v);

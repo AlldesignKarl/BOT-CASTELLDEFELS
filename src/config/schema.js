@@ -456,7 +456,7 @@ const modules = [
       { key: 'lockdownText', type: 'text', label: 'Mensaje del aviso de CIERRE', default: '🚧 **El servidor está cerrado temporalmente por seguridad.**\n⏳ Se abrirá en cuanto todo esté bajo control.', max: 2000, section: '📢 Aviso de cierre', help: 'Puedes usar {servidor}, {motivo} y {por}. Admite **negrita**, emojis y saltos de línea.' },
       { key: 'lockdownOpenTitle', type: 'string', label: 'Título del aviso de APERTURA', default: '🔓 SERVIDOR ABIERTO ・ vuelta a la normalidad', max: 200, section: '📢 Aviso de cierre' },
       { key: 'lockdownOpenText', type: 'text', label: 'Mensaje del aviso de APERTURA', default: '✅ **Ya podéis volver a escribir con normalidad.**\n💙 Gracias por vuestra paciencia.', max: 2000, section: '📢 Aviso de cierre', help: 'Puedes usar {servidor} y {por}.' },
-      { key: 'lockdownBanner', type: 'boolean', label: 'Poner el banner grande de ASTRIX en el aviso', default: true, section: '📢 Aviso de cierre' },
+      { key: 'lockdownBanner', type: 'boolean', label: 'Poner la imagen grande en el aviso («Cierre inminente del servidor» al cerrar, banner verde al abrir)', default: true, section: '📢 Aviso de cierre' },
       { key: 'trustedUsers', type: 'users', label: 'Personas de confianza', default: [], max: 25, section: '⚙️ General', help: 'El dueño del servidor siempre es de confianza. Estas personas no activan las protecciones y pueden cambiar esta sección. Pon su ID de Discord (clic derecho en el usuario → Copiar ID).' },
 
       { key: 'antinuke', type: 'boolean', label: 'Antinuke: frenar a quien destroza el servidor', default: true, section: '💣 Antinuke', help: 'Si alguien que no es de confianza hace muchas de estas cosas en poco tiempo, el bot le quita los permisos al momento y avisa.' },
