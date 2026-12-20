@@ -465,6 +465,20 @@ const modules = [
 
       { key: 'blockBots', type: 'boolean', label: 'Expulsar bots añadidos por alguien que no es de confianza', default: true, section: '🤖 Bots y permisos', help: 'Los bots maliciosos son la forma más común de destrozar un servidor.' },
       { key: 'adminGuard', type: 'boolean', label: 'Quitar el «Administrador» si lo da alguien que no es de confianza', default: true, section: '🤖 Bots y permisos', help: 'Si alguien da un rol con Administrador o le pone Administrador a un rol, el bot lo deshace y avisa. Dar roles de moderación normales sí se puede.' },
+      { key: 'dangerPerms', type: 'boolean', label: 'Bloquear también otros permisos peligrosos', default: true, section: '🤖 Bots y permisos', help: 'Si alguien que no es de confianza da un rol con «Gestionar servidor», «Gestionar roles» o «Gestionar webhooks» (o se los pone a un rol), se deshace. Y @everyone nunca puede tener permisos de banear, expulsar, mencionar a todos ni gestionar canales. Quien tenga que repartir esos roles, ponlo en «Personas de confianza».' },
+      { key: 'serverGuard', type: 'boolean', label: 'Proteger los ajustes del servidor', default: true, section: '🤖 Bots y permisos', help: 'Si alguien que no es de confianza cambia el nombre, el icono, el nivel de verificación, el filtro de contenido, las notificaciones o los canales del sistema, el bot lo deja como estaba y avisa.' },
+
+      { key: 'impersonation', type: 'boolean', label: 'Antisuplantación: nadie puede hacerse pasar por el staff', default: true, section: '🎭 Suplantación', help: 'Quien entra o se pone un apodo parecido al del dueño, al de alguien del staff, al del bot, o con palabras como «admin», «moderador», «soporte» o «fundador» (también escritas con trucos: «Аdmіn», «4dm1n», «𝐀𝐝𝐦𝐢𝐧»…). El staff y las personas de confianza no se tocan.' },
+      {
+        key: 'impersonationAction', type: 'select', label: 'Qué se le hace', default: 'rename', section: '🎭 Suplantación',
+        options: [
+          { value: 'rename', label: '🏷️ Cambiarle el nombre' },
+          { value: 'timeout', label: '🔇 Aislarle 24 h y cambiarle el nombre' },
+          { value: 'kick', label: '👢 Expulsarle' },
+          { value: 'alert', label: '📣 Solo avisar' },
+        ],
+      },
+      { key: 'protectedNames', type: 'tags', label: 'Otros nombres protegidos', default: [], max: 50, section: '🎭 Suplantación', help: 'Nombres o palabras que nadie más puede llevar: el nombre del servidor, el de la policía del rol, etc. Mínimo 4 letras.' },
 
       { key: 'antiraid', type: 'boolean', label: 'Antirraid: frenar entradas masivas', default: true, section: '🚪 Antirraid' },
       { key: 'raidJoins', type: 'number', label: 'Entradas que cuentan como raid', default: 10, min: 3, max: 100, section: '🚪 Antirraid' },

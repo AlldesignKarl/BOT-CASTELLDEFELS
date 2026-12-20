@@ -46,6 +46,7 @@ const COMPONENT_MODULES = [
   require('./modules/suggestions'),
   require('./modules/erlc'),
   require('./modules/reports'),
+  require('./modules/securityScan'),
 ];
 
 const commands = [];

@@ -26,6 +26,13 @@ const THEMES = {
   autoSanction: { accent: '#EF4444', icon: '1f916', title: 'SANCIÓN AUTOMÁTICA', sub: 'Aplicada por el sistema de seguridad', pills: [['SISTEMA DE SEGURIDAD', '#3B82F6']] },
   report: { accent: '#EF4444', icon: '1f6a8', title: 'NUEVO REPORTE', sub: 'Pendiente de revisión por el staff', pills: [['PRIVADO', '#3B82F6'], ['PENDIENTE', '#F5A524']] },
   reportsPanel: { accent: '#EF4444', icon: '1f6a8', title: 'REPORTES', sub: '¿Has visto algo que no está bien? Avísanos', pills: [['100% PRIVADO', '#22C55E'], ['RESPUESTA DEL STAFF']] },
+  nuke: { accent: '#EF4444', icon: '1f4a3', title: 'ANTINUKE ACTIVADO', sub: 'Alguien intentaba destrozar el servidor', pills: [['NEUTRALIZADO', '#22C55E'], ['STAFF AVISADO']], hazard: true },
+  botBlocked: { accent: '#EF4444', icon: '1f916', title: 'BOT NO AUTORIZADO', sub: 'Añadido por alguien que no es de confianza', pills: [['EXPULSADO', '#EF4444'], ['AUTOMÁTICO']] },
+  perm: { accent: '#F97316', icon: '1f451', title: 'PERMISOS BLOQUEADOS', sub: 'Permisos peligrosos dados sin autorización', pills: [['DESHECHO', '#22C55E'], ['AUTOMÁTICO']] },
+  serverGuard: { accent: '#F97316', icon: '2699-fe0f', title: 'AJUSTES PROTEGIDOS', sub: 'Cambio en el servidor sin autorización', pills: [['RESTAURADO', '#22C55E'], ['AUTOMÁTICO']] },
+  impostor: { accent: '#A855F7', icon: '1f3ad', title: 'SUPLANTACIÓN', sub: 'Alguien se hace pasar por el staff', pills: [['IDENTIDAD FALSA', '#A855F7'], ['NEUTRALIZADO', '#22C55E']] },
+  newAccount: { accent: '#EAB308', icon: '1f6ab', title: 'CUENTA DEMASIADO NUEVA', sub: 'Posible multicuenta o troll', pills: [['EXPULSADA', '#EAB308'], ['AUTOMÁTICO']] },
+  scan: { accent: '#22C55E', icon: '1f50d', title: 'ESCÁNER DE SEGURIDAD', sub: 'Revisión completa del servidor', pills: [['ASTRIX SECURITY']] },
 };
 
 const cache = new Map();

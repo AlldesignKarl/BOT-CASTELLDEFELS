@@ -86,7 +86,17 @@ const LIST = [
   ["⭐", "estrella"],
   ["🎉", "fiesta"],
   ["👋", "hola"],
-  ["🕒", "hora"]
+  ["🕒", "hora"],
+  ["🎭", "mascaras"],
+  ["👑", "corona"],
+  ["⚙️", "engranaje"],
+  ["💣", "bomba"],
+  ["🧒", "nino"],
+  ["📊", "grafico"],
+  ["🔑", "llave"],
+  ["🟣", "morado"],
+  ["👥", "grupo"],
+  ["🏷️", "etiqueta"]
 
 ];
 
@@ -148,7 +158,7 @@ async function ensure(client, { upload = false, ...opts } = {}) {
   pending = (async () => {
     try {
       const saved = await db.kvGet(KV).catch(() => null);
-      if (saved?.ids) { ids = saved.ids; complete = !!saved.complete; }
+      if (saved?.ids) { ids = saved.ids; complete = !!saved.complete && LIST.every(([, n]) => saved.ids[n]); }
       if (upload && !complete) {
         ids = await sync(client, opts);
         complete = LIST.every(([, n]) => ids?.[n]);

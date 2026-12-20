@@ -173,7 +173,7 @@ async function watchGuild(client, guildId, { hydrateGuild, now = Date.now() } = 
   // Seguridad (antirraid, edad de la cuenta): a quien se expulsa no se le da la bienvenida
   const guard = require('./guard');
   const kicked = guard.wantsJoins(cfg)
-    ? await guard.onJoins(client, guildId, cfg, allRecent, { now }).catch((e) => { console.error('[seguridad] entradas', e?.message || e); return new Set(); })
+    ? await guard.onJoins(client, guildId, cfg, allRecent, { now, allMembers: current }).catch((e) => { console.error('[seguridad] entradas', e?.message || e); return new Set(); })
     : new Set();
   const recent = allRecent.filter((m) => !kicked.has(m.user.id)).slice(-MAX_JOINS_PER_TICK);
 

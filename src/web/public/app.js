@@ -981,6 +981,7 @@
       actions.length ? h('div.actions-bar', actions) : null,
       ['welcome', 'goodbye'].includes(mod.key) ? memberWatchBox(G.guild.id, G.config[mod.key], mod.key) : null,
       ['logs', 'automod', 'security'].includes(mod.key) ? modWatchBox(G.guild.id, mod.key) : null,
+      mod.key === 'security' ? securityScanBox(G.guild.id) : null,
     ]);
     if (mod.preview) {
       preview = h('div.dc');
@@ -1058,6 +1059,40 @@
       append(box, [h('div.callout-icon', icon), h('div.grow', parts), run]);
     };
     api('GET', `/guilds/${guildId}/memberwatch`).then(draw).catch(() => { box.remove(); });
+    return box;
+  }
+
+  // ───────── Escáner de seguridad: nota de 0 a 100 ─────────
+  function securityScanBox(guildId) {
+    const box = h('div.scan');
+    const LV = { critical: ['🔴', 'Crítico'], risk: ['🟠', 'Riesgo'], tip: ['🟡', 'Mejorable'], ok: ['🟢', 'Bien'] };
+    const loading = () => box.replaceChildren(h('div.scan-head', h('div.scan-gauge.loading', h('span', '…')), h('div.grow', h('b', '🔍 Escaneando el servidor…'), h('div.help', 'Revisando permisos, roles, bots, webhooks, ajustes de Discord y las protecciones de ASTRIX.'))));
+    const draw = (r, note) => {
+      const color = r.score >= 75 ? 'var(--ok)' : r.score >= 55 ? '#eab308' : r.score >= 35 ? 'var(--warn)' : 'var(--bad)';
+      const gauge = h('div.scan-gauge', { style: `--p:${r.score};--c:${color}` }, h('span', String(r.score)), h('small', r.grade));
+      const verdict = r.score >= 90 ? '🛡️ El servidor está blindado' : r.counts.critical ? '🚨 El servidor está expuesto' : r.score >= 55 ? '⚠️ Bien, pero se puede mejorar' : '⚠️ Hay bastante que mejorar';
+      const chips = h('div.scan-chips', ['critical', 'risk', 'tip', 'ok'].map((k) => h('span.scan-chip', { class: k }, `${LV[k][0]} ${r.counts[k]} ${LV[k][1].toLowerCase()}`)));
+      const again = h('button.btn.small', { onclick: () => run() }, '🔄 Volver a escanear');
+      const fix = r.canFix && r.fixable?.length ? h('button.btn.small.primary', {
+        onclick: (e) => busy(e.currentTarget, async () => {
+          try {
+            const x = await api('POST', `/guilds/${guildId}/security-scan/fix`, {});
+            toast(x.done.length ? `Arreglado: ${x.done.join(' · ')}` : 'No había nada que arreglar solo', x.failed?.length ? 'error' : undefined);
+            run(x.done.length ? `🛠️ Arreglado: ${x.done.join(' · ')}` : null);
+          } catch (err) { toast(err.message, 'error'); }
+        }),
+      }, '🛠️ Arreglar lo automático') : null;
+      const list = h('div.scan-list', r.items.filter((x) => x.level !== 'ok').map((x) => h('div.scan-item', { class: x.level },
+        h('span.scan-dot', LV[x.level][0]), h('div.grow', h('b', `${x.icon} ${x.title}`), x.text ? h('div.help', x.text) : null))));
+      const okList = r.items.filter((x) => x.level === 'ok');
+      const okBox = okList.length ? h('details.scan-ok', h('summary', `🟢 ${okList.length} cosa(s) bien`), h('div.scan-list', okList.map((x) => h('div.scan-item.ok', h('span.scan-dot', '🟢'), h('div.grow', h('b', x.title)))))) : null;
+      box.replaceChildren(
+        h('div.scan-head', gauge, h('div.grow', h('div.scan-kicker', 'ESCÁNER DE SEGURIDAD'), h('b.scan-verdict', verdict), chips, note ? h('div.help.scan-note', note) : null), h('div.callout-actions', fix, again)),
+        list, okBox,
+      );
+    };
+    const run = (note) => { loading(); api('GET', `/guilds/${guildId}/security-scan`).then((r) => draw(r, note)).catch((err) => box.replaceChildren(h('div.scan-head', h('div.scan-gauge', h('span', '?')), h('div.grow', h('b', 'No se ha podido escanear'), h('div.help', err.message)), h('button.btn.small', { onclick: () => run() }, '🔄 Reintentar')))); };
+    run();
     return box;
   }
 

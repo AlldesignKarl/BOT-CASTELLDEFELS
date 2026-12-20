@@ -101,8 +101,9 @@ async function startBot() {
     const guard = require('./modules/guard');
     const cfg = getConfig(m.guild.id);
     if (guard.wantsJoins(cfg)) {
-      const raw = { user: { id: m.user.id, bot: m.user.bot, username: m.user.username }, joined_at: m.joinedAt?.toISOString() };
-      const kicked = await guard.onJoins(client, m.guild.id, cfg, [raw]).catch(() => new Set());
+      const raw = { user: { id: m.user.id, bot: m.user.bot, username: m.user.username, global_name: m.user.globalName, avatar: m.user.avatar }, nick: m.nickname, roles: [...m.roles.cache.keys()], joined_at: m.joinedAt?.toISOString() };
+      const allMembers = new Map([...m.guild.members.cache.values()].map((x) => [x.id, { user: { id: x.id, bot: x.user.bot, username: x.user.username, global_name: x.user.globalName }, nick: x.nickname, roles: [...x.roles.cache.keys()] }]));
+      const kicked = await guard.onJoins(client, m.guild.id, cfg, [raw], { ownerId: m.guild.ownerId, allMembers }).catch(() => new Set());
       if (kicked.has(m.user.id)) return;
     }
     await welcome.onMemberJoin(m);

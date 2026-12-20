@@ -7,6 +7,13 @@
  * - Administrador: si alguien que no es de confianza da un rol con Administrador o se lo pone a un rol, se deshace.
  * - Antirraid: muchas entradas seguidas → cierre unos minutos (expulsar/aislar a quien entra) y aviso.
  *   También edad mínima de la cuenta.
+ * - Permisos peligrosos: si alguien que no es de confianza da roles con permisos para destrozar el servidor
+ *   (Gestionar servidor, roles o webhooks) o se los pone a un rol (o a @everyone, más los de banear,
+ *   expulsar, mencionar a todos y gestionar canales), se deshace.
+ * - Ajustes del servidor: si alguien que no es de confianza cambia el nombre, el icono, el nivel de
+ *   verificación, el filtro de contenido o las notificaciones, se deja como estaba.
+ * - Suplantación: quien entra (o se cambia el apodo) con el nombre del dueño, del staff, del bot o con
+ *   palabras como «admin» o «moderador» se renombra (o se aísla/expulsa) y se avisa.
  * - Comandos: límite de comandos por persona.
  *
  * Todo sale del registro de auditoría (que ya lee modWatch cada minuto) y de las entradas (memberWatch o la
@@ -15,6 +22,9 @@
 const { Routes, PermissionFlagsBits } = require('discord.js');
 const db = require('../../database');
 const { isStaff } = require('../utils/permissions');
+const { BLACK, terminal } = require('../utils/secStyle');
+const emojis = require('../utils/emojis');
+const { securityAttachment } = require('../utils/securityCard');
 
 const FRESH_MS = 15 * 60_000; // solo se reacciona a lo que ha pasado hace menos de 15 min
 const ADMIN = 0x8n;
@@ -42,9 +52,22 @@ const THRESHOLD_KEY = {
   webhooks: 'nukeWebhooks',
 };
 
+// Permisos peligrosos: con ellos se puede destrozar el servidor
+const P = PermissionFlagsBits;
+const PERM_NAMES = [
+  [P.Administrator, 'Administrador'], [P.ManageGuild, 'Gestionar servidor'], [P.ManageRoles, 'Gestionar roles'],
+  [P.ManageWebhooks, 'Gestionar webhooks'], [P.ManageChannels, 'Gestionar canales'], [P.BanMembers, 'Banear'],
+  [P.KickMembers, 'Expulsar'], [P.MentionEveryone, 'Mencionar @everyone'],
+];
+/** Los que no se pueden dar ni poner a un rol sin ser de confianza. */
+const DANGER_ROLE = P.ManageGuild | P.ManageRoles | P.ManageWebhooks;
+/** Los que nunca debería tener @everyone. */
+const DANGER_EVERYONE = P.Administrator | DANGER_ROLE | P.ManageChannels | P.BanMembers | P.KickMembers | P.MentionEveryone;
+const permList = (bits) => PERM_NAMES.filter(([b]) => (bits & b) === b).map(([, n]) => n);
+
 const big = (v) => { try { return BigInt(v); } catch { return 0n; } };
 const snowflakeTime = (id) => { try { return Number((BigInt(id) >> 22n) + 1420070400000n); } catch { return Date.now(); } };
-const reasonText = (t) => `Castell Bot · Seguridad: ${t}`.slice(0, 500);
+const reasonText = (t) => `ASTRIX · Seguridad: ${t}`.slice(0, 500);
 
 function on(cfg) {
   return !!cfg?.security?.enabled;
@@ -65,13 +88,13 @@ function trusted(cfg, uid, { ownerId, botId }) {
 /** ¿Hace falta leer el registro de auditoría por la seguridad? */
 function wantsAudit(cfg) {
   const s = cfg?.security;
-  return !!(s?.enabled && (s.antinuke || s.blockBots || s.adminGuard));
+  return !!(s?.enabled && (s.antinuke || s.blockBots || s.adminGuard || s.dangerPerms || s.serverGuard || s.impersonation));
 }
 
 /** ¿Hace falta vigilar las entradas? */
 function wantsJoins(cfg) {
   const s = cfg?.security;
-  return !!(s?.enabled && (s.antiraid || s.minAccountAge > 0));
+  return !!(s?.enabled && (s.antiraid || s.minAccountAge > 0 || s.impersonation));
 }
 
 /** Canal de alertas: el suyo o, si no hay, el de moderación de los registros, el de automoderación… */
@@ -79,17 +102,32 @@ function alertChannel(cfg) {
   return cfg.security?.alertChannel || cfg.logs?.modChannel || cfg.automod?.alertChannel || cfg.logs?.channel || cfg.general?.logChannel || null;
 }
 
-async function alert(client, cfg, { title, lines, color = 0xED4245, fields }) {
+/**
+ * Aviso en el canal de alertas, con el estilo de ASTRIX Security: barra negra, cabecera de terminal,
+ * emojis 3D y un banner (`kind`, de securityCard) abajo.
+ */
+async function alert(client, cfg, { title, lines, fields, kind = null, head = null, thumb = null }) {
   const ch = alertChannel(cfg);
   if (!ch) return false;
   const roles = (cfg.security?.alertRoles || []).slice(0, 5);
+  const banner = kind ? await securityAttachment(kind).catch(() => null) : null;
+  const description = [head ? terminal(head) : null, ...(lines || []).filter(Boolean)].filter(Boolean).join('\n').slice(0, 4000);
+  const embed = {
+    title, description, color: BLACK, fields,
+    thumbnail: thumb ? { url: thumb } : undefined,
+    image: banner ? { url: banner.url } : undefined,
+    timestamp: new Date().toISOString(), footer: { text: 'ASTRIX Security · Protección del servidor' },
+  };
   try {
+    await emojis.ensure(client);
+    emojis.swap(embed);
     await client.rest.post(Routes.channelMessages(ch), {
       body: {
         content: roles.length ? roles.map((r) => `<@&${r}>`).join(' ') : undefined,
-        embeds: [{ title, description: lines.filter(Boolean).join('\n').slice(0, 4000), color, fields, timestamp: new Date().toISOString(), footer: { text: 'Castell Bot · Seguridad' } }],
+        embeds: [embed],
         allowed_mentions: { parse: [], roles },
       },
+      files: banner ? [banner.rest] : undefined,
     });
     return true;
   } catch (err) {
@@ -97,6 +135,14 @@ async function alert(client, cfg, { title, lines, color = 0xED4245, fields }) {
     return false;
   }
 }
+
+/** Cabecera de terminal típica: [amenaza, quién, resultado]. */
+const head = (threat, who, result, ok = true) => [
+  ['rojo', `▌ ASTRIX SECURITY ▸ ${threat}`],
+  who ? ['amarillo', `▌ ORIGEN ▸ ${who}`] : null,
+  ['gris', `▌ ${new Date().toLocaleString('es-ES', { timeZone: 'Europe/Madrid' })}`],
+  result ? [ok ? 'verde' : 'rojo', `▌ RESPUESTA ▸ ${result}`] : null,
+];
 
 const errText = (err) => (err?.code === 50013 || err?.status === 403 ? 'sin permiso (sube el rol del bot por encima)' : String(err?.message || err).slice(0, 80));
 
@@ -138,76 +184,147 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
   const fresh = entries.filter((e) => e.user_id && e.user_id !== botId && now - snowflakeTime(e.id) < FRESH_MS);
   const relevant = fresh.filter((e) => (s.antinuke && KINDS[e.action_type])
     || (s.blockBots && e.action_type === 28)
-    || (s.adminGuard && [25, 30, 31].includes(e.action_type)));
+    || ((s.adminGuard || s.dangerPerms) && [25, 30, 31].includes(e.action_type))
+    || (s.serverGuard && e.action_type === 1)
+    || (s.impersonation && e.action_type === 24 && (e.changes || []).some((c) => c.key === 'nick' && c.new_value)));
   if (!relevant.length) return [];
   const guild = await getGuild(gid);
   if (!guild) return [];
   const who = { ownerId: guild.ownerId, botId };
   const out = [];
   const nukeEvents = new Map(); // uid → [{ kind, t, target, n }]
+  // Lo que no se puede dar sin ser de confianza (a una persona o a un rol) y lo que no puede tener @everyone
+  const grantMask = (s.adminGuard ? ADMIN : 0n) | (s.dangerPerms ? DANGER_ROLE : 0n);
+  const everyoneMask = (s.adminGuard ? ADMIN : 0n) | (s.dangerPerms ? DANGER_EVERYONE : 0n);
 
   for (const e of relevant) {
     const uid = e.user_id;
+    // 🎭 Apodo que suplanta al staff: da igual quién lo ponga (salvo alguien de confianza)
+    if (e.action_type === 24) {
+      if (trusted(cfg, uid, who) && uid !== e.target_id) continue;
+      const nick = (e.changes || []).find((c) => c.key === 'nick')?.new_value;
+      const r = await checkImpersonation(client, gid, cfg, { id: e.target_id, nick }, { guild, ownerId: guild.ownerId, source: 'apodo' }).catch((err) => { console.error('[seguridad] suplantación', err?.message || err); return null; });
+      if (r) out.push({ type: 'impersonation', uid: e.target_id, res: r });
+      continue;
+    }
     if (trusted(cfg, uid, who)) continue;
     const t = snowflakeTime(e.id);
 
     // 🤖 Bot añadido por alguien que no es de confianza → fuera
     if (e.action_type === 28 && s.blockBots && e.target_id && e.target_id !== botId) {
       let res;
+      let ok = true;
       try {
         await client.rest.delete(Routes.guildMember(gid, e.target_id), { reason: reasonText(`bot añadido por ${uid}, que no es de confianza`) });
         res = '👢 Bot expulsado';
       } catch (err) {
-        res = err?.status === 404 ? 'El bot ya no estaba' : `❌ No he podido expulsarlo: ${errText(err)}`;
+        ok = err?.status === 404;
+        res = ok ? 'El bot ya no estaba' : `❌ No he podido expulsarlo: ${errText(err)}`;
       }
       await alert(client, cfg, {
         title: '🤖 Bot no autorizado',
-        lines: [`<@${uid}> ha añadido el bot <@${e.target_id}>.`, `**Resultado:** ${res}`, 'Si era de fiar, añade a esa persona a «Personas de confianza» y vuelve a invitarlo.'],
+        kind: 'botBlocked',
+        head: head('BOT NO AUTORIZADO', `ID ${uid}`, ok ? 'BOT EXPULSADO' : 'NO SE HA PODIDO EXPULSAR', ok),
+        lines: [
+          `➜ 👤 **Quién lo ha añadido:** <@${uid}>`,
+          `➜ 🤖 **Bot:** <@${e.target_id}>`,
+          `➜ ⚡ **Resultado:** ${res}`,
+          '',
+          '💡 Si era de fiar, añade a esa persona a «Personas de confianza» y vuelve a invitarlo.',
+        ],
       });
       out.push({ type: 'bot', uid, target: e.target_id, res });
       continue;
     }
 
-    // 👑 Administrador dado por alguien que no es de confianza → se deshace
-    if (s.adminGuard && e.action_type === 25) {
+    // 👑 Rol con permisos peligrosos dado por alguien que no es de confianza → se quita
+    if (e.action_type === 25 && grantMask) {
       const added = (e.changes || []).find((c) => c.key === '$add')?.new_value || [];
-      const adminRoles = added.filter((r) => guild.roles.cache.get(r.id)?.permissions.has(PermissionFlagsBits.Administrator));
-      if (!adminRoles.length) continue;
+      const bad = added.map((r) => ({ r, perms: big(guild.roles.cache.get(r.id)?.permissions?.bitfield ?? 0n) & grantMask }))
+        .filter((x) => x.perms && !guild.roles.cache.get(x.r.id)?.managed);
+      if (!bad.length) continue;
       const results = [];
-      for (const r of adminRoles) {
+      let allOk = true;
+      for (const { r } of bad) {
         try {
-          await client.rest.delete(Routes.guildMemberRole(gid, e.target_id, r.id), { reason: reasonText(`Administrador dado por ${uid}, que no es de confianza`) });
+          await client.rest.delete(Routes.guildMemberRole(gid, e.target_id, r.id), { reason: reasonText(`rol con permisos peligrosos dado por ${uid}, que no es de confianza`) });
           results.push(`✅ Quitado @${r.name}`);
         } catch (err) {
+          allOk = false;
           results.push(`❌ @${r.name}: ${errText(err)}`);
         }
       }
+      const names = permList(bad.reduce((a, x) => a | x.perms, 0n));
+      const admin = names.includes('Administrador');
       await alert(client, cfg, {
-        title: '👑 Administrador dado sin permiso',
-        lines: [`<@${uid}> le ha dado a <@${e.target_id}> un rol con **Administrador**.`, `**Resultado:** ${results.join(' · ')}`],
+        title: admin ? '👑 Administrador dado sin permiso' : '👑 Permisos peligrosos dados sin permiso',
+        kind: 'perm',
+        head: head(admin ? 'ADMINISTRADOR SIN AUTORIZACIÓN' : 'ESCALADA DE PERMISOS', `ID ${uid}`, allOk ? 'ROL RETIRADO' : 'NO SE HA PODIDO DESHACER', allOk),
+        lines: [
+          `<@${uid}> le ha dado a <@${e.target_id}> un rol con **${names.join(', ')}**.`,
+          '',
+          `➜ ⚡ **Resultado:** ${results.join(' · ')}`,
+          '💡 Dar roles de moderación normales sí se puede. Quien tenga que repartir estos roles, ponlo en «Personas de confianza».',
+        ],
       });
-      out.push({ type: 'admin-grant', uid, target: e.target_id, res: results });
+      out.push({ type: admin ? 'admin-grant' : 'perm-grant', uid, target: e.target_id, res: results });
       continue;
     }
-    if (s.adminGuard && (e.action_type === 30 || e.action_type === 31)) {
+
+    // 👑 Permisos peligrosos puestos a un rol (o a @everyone) → se quitan
+    if (e.action_type === 30 || e.action_type === 31) {
       const perm = (e.changes || []).find((c) => c.key === 'permissions');
       if (!perm) continue;
       const nowP = big(perm.new_value);
       const before = e.action_type === 31 ? big(perm.old_value) : 0n;
-      if (!(nowP & ADMIN) || (before & ADMIN)) continue;
+      const isEveryone = e.target_id === gid;
+      const added = nowP & ~before & (isEveryone ? everyoneMask : grantMask);
+      if (!added) continue;
       const role = guild.roles.cache.get(e.target_id);
+      const names = permList(added);
       let res;
+      let ok = true;
       try {
-        await client.rest.patch(Routes.guildRole(gid, e.target_id), { body: { permissions: String(nowP & ~ADMIN) }, reason: reasonText(`Administrador puesto por ${uid}, que no es de confianza`) });
-        res = '✅ Le he quitado el Administrador al rol';
+        await client.rest.patch(Routes.guildRole(gid, e.target_id), { body: { permissions: String(nowP & ~added) }, reason: reasonText(`permisos peligrosos (${names.join(', ')}) puestos por ${uid}, que no es de confianza`) });
+        res = `✅ Le he quitado ${names.length > 1 ? 'esos permisos' : 'ese permiso'} al rol`;
       } catch (err) {
+        ok = false;
         res = `❌ No he podido quitarlo: ${errText(err)}`;
       }
+      const admin = names.includes('Administrador');
+      const roleTxt = isEveryone ? '@everyone' : role ? `<@&${role.id}>` : `\`${e.target_id}\``;
       await alert(client, cfg, {
-        title: '👑 Administrador puesto a un rol sin permiso',
-        lines: [`<@${uid}> le ha puesto **Administrador** al rol ${role ? `<@&${role.id}>` : `\`${e.target_id}\``}.`, `**Resultado:** ${res}`],
+        title: admin && !isEveryone ? '👑 Administrador puesto a un rol sin permiso' : '👑 Permisos peligrosos puestos a un rol',
+        kind: 'perm',
+        head: head(isEveryone ? 'PERMISOS PELIGROSOS EN @EVERYONE' : 'PERMISOS PELIGROSOS EN UN ROL', `ID ${uid}`, ok ? 'PERMISOS RETIRADOS' : 'NO SE HA PODIDO DESHACER', ok),
+        lines: [
+          `<@${uid}> le ha puesto **${names.join(', ')}** al rol ${roleTxt}.`,
+          '',
+          `➜ ⚡ **Resultado:** ${res}`,
+          isEveryone ? '⚠️ Con eso, **cualquiera** del servidor habría podido usarlos.' : null,
+        ],
       });
-      out.push({ type: 'admin-role', uid, target: e.target_id, res });
+      out.push({ type: admin ? 'admin-role' : 'perm-role', uid, target: e.target_id, res });
+      continue;
+    }
+
+    // ⚙️ Ajustes del servidor cambiados por alguien que no es de confianza → se dejan como estaban
+    if (e.action_type === 1 && s.serverGuard) {
+      const r = await restoreServer(client, gid, e).catch((err) => ({ ok: false, restored: [], failed: [errText(err)] }));
+      if (!r.restored.length && !r.failed.length) continue;
+      await alert(client, cfg, {
+        title: '⚙️ Ajustes del servidor cambiados sin permiso',
+        kind: 'serverGuard',
+        head: head('CAMBIO EN EL SERVIDOR SIN AUTORIZACIÓN', `ID ${uid}`, r.failed.length ? 'RESTAURADO EN PARTE' : 'TODO RESTAURADO', !r.failed.length),
+        lines: [
+          `<@${uid}> ha cambiado los ajustes del servidor.`,
+          '',
+          r.restored.length ? `➜ ✅ **Restaurado:** ${r.restored.join(', ')}` : null,
+          r.failed.length ? `➜ ❌ **Sin poder:** ${r.failed.join(', ')}` : null,
+          '💡 Si el cambio era bueno, que lo haga el dueño o alguien de «Personas de confianza».',
+        ],
+      });
+      out.push({ type: 'server', uid, res: r });
       continue;
     }
 
@@ -234,7 +351,11 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
     if (!(await db.lock(`guard:act:${gid}:${uid}`, 30 * 60_000))) continue;
     const summary = Object.entries(counts).map(([k, v]) => `${v} ${KIND_LABEL[k]}`).join(', ');
     const res = await neutralize(client, guild, cfg, uid, `antinuke (${summary} en ${s.nukeMinutes} min)`);
-    const lines = [`<@${uid}> ha hecho **${summary}** en menos de ${s.nukeMinutes} min.`, `**Resultado:** ${res.text}`];
+    const lines = [
+      `<@${uid}> ha hecho **${summary}** en menos de ${s.nukeMinutes} min.`,
+      '',
+      `➜ ⚡ **Resultado:** ${res.text}`,
+    ];
     if (s.nukeUndoBans) {
       const banned = [...new Set(all.filter((x) => x.target).map((x) => x.target))].slice(0, 50);
       let undone = 0;
@@ -244,15 +365,231 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
           undone++;
         } catch { /* ya no estaba baneado */ }
       }
-      if (banned.length) lines.push(`**Baneos deshechos:** ${undone} de ${banned.length}`);
+      if (banned.length) lines.push(`➜ 🔓 **Baneos deshechos:** ${undone} de ${banned.length}`);
     }
     if (over.includes('channelDelete') || over.includes('roleDelete')) lines.push('⚠️ Los canales y roles borrados no se pueden recuperar solos: revisa el registro de auditoría.');
     if (!res.ok) lines.push('👉 El rol del bot tiene que estar **por encima** de los roles de esa persona (Ajustes del servidor → Roles: arrastra el rol del bot arriba del todo).');
-    await alert(client, cfg, { title: '🚨 Antinuke: alguien está destrozando el servidor', lines });
+    await alert(client, cfg, {
+      title: '🚨 Antinuke: alguien está destrozando el servidor',
+      kind: 'nuke',
+      head: head('INTENTO DE NUKE', `ID ${uid}`, res.ok ? 'ATACANTE NEUTRALIZADO' : 'NO SE HA PODIDO FRENAR', res.ok),
+      lines,
+    });
     out.push({ type: 'nuke', uid, counts, res });
   }
   return out;
 }
+
+// ───────────────────────── Ajustes del servidor ─────────────────────────
+
+const VERIF = ['Ninguna', 'Baja', 'Media', 'Alta', 'Muy alta'];
+const FILTER = ['Desactivado', 'Miembros sin roles', 'Todos'];
+const SERVER_KEYS = {
+  name: { label: 'Nombre', body: (v) => ({ name: v }) },
+  icon_hash: { label: 'Icono', body: null }, // se descarga el anterior
+  verification_level: { label: 'Nivel de verificación', body: (v) => ({ verification_level: v }) },
+  explicit_content_filter: { label: 'Filtro de contenido', body: (v) => ({ explicit_content_filter: v }) },
+  default_message_notifications: { label: 'Notificaciones', body: (v) => ({ default_message_notifications: v }) },
+  system_channel_id: { label: 'Canal del sistema', body: (v) => ({ system_channel_id: v ?? null }) },
+  rules_channel_id: { label: 'Canal de normas', body: (v) => ({ rules_channel_id: v ?? null }) },
+  public_updates_channel_id: { label: 'Canal de avisos de la comunidad', body: (v) => ({ public_updates_channel_id: v ?? null }) },
+};
+
+/** Descarga el icono anterior del servidor (Discord lo sigue sirviendo por su código). */
+async function oldIcon(gid, hash) {
+  if (!hash) return null;
+  const ext = String(hash).startsWith('a_') ? 'gif' : 'png';
+  const base = process.env.DISCORD_CDN_URL || 'https://cdn.discordapp.com';
+  const r = await fetch(`${base}/icons/${gid}/${hash}.${ext}?size=1024`, { signal: AbortSignal.timeout(6000) });
+  if (!r.ok) throw new Error(`icono anterior no disponible (${r.status})`);
+  const buf = Buffer.from(await r.arrayBuffer());
+  return `data:image/${ext};base64,${buf.toString('base64')}`;
+}
+
+/** Deja los ajustes como estaban antes de la entrada de auditoría. */
+async function restoreServer(client, gid, entry) {
+  const body = {};
+  const restored = [];
+  const failed = [];
+  for (const c of entry.changes || []) {
+    const def = SERVER_KEYS[c.key];
+    if (!def) continue;
+    if (c.key === 'icon_hash') {
+      try {
+        body.icon = await oldIcon(gid, c.old_value);
+        restored.push(def.label);
+      } catch (err) {
+        failed.push(`${def.label} (${String(err?.message || err).slice(0, 60)})`);
+      }
+      continue;
+    }
+    if (c.key === 'name' && !c.old_value) continue;
+    Object.assign(body, def.body(c.old_value));
+    const extra = c.key === 'verification_level' ? ` (${VERIF[c.old_value] || c.old_value})` : c.key === 'explicit_content_filter' ? ` (${FILTER[c.old_value] || c.old_value})` : c.key === 'name' ? ` («${c.old_value}»)` : '';
+    restored.push(def.label + extra);
+  }
+  if (!Object.keys(body).length) return { ok: !failed.length, restored: [], failed };
+  try {
+    await client.rest.patch(Routes.guild(gid), { body, reason: reasonText(`se deshace un cambio en los ajustes hecho por ${entry.user_id}, que no es de confianza`) });
+  } catch (err) {
+    return { ok: false, restored: [], failed: [...restored, ...failed].map((x) => `${x}: ${errText(err)}`).slice(0, 6) };
+  }
+  return { ok: !failed.length, restored, failed };
+}
+
+// ───────────────────────── Suplantación de identidad ─────────────────────────
+
+// Letras que se parecen (cirílico, griego, números…): «Аdmіn» o «4dm1n» cuentan como «admin»
+const LOOKALIKE = {
+  а: 'a', е: 'e', о: 'o', р: 'p', с: 'c', у: 'y', х: 'x', і: 'i', ј: 'j', ѕ: 's', ԁ: 'd', ɡ: 'g', ӏ: 'i', к: 'k', м: 'm', т: 't', в: 'b', н: 'h',
+  ο: 'o', α: 'a', ν: 'v', τ: 't', ι: 'i', κ: 'k', ρ: 'p', ε: 'e', υ: 'u', χ: 'x',
+  0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', 8: 'b', '@': 'a', $: 's', '!': 'i', '|': 'i', l: 'i',
+};
+/** Nombre «limpio» para comparar: sin tildes, letras raras, números que imitan letras, ni letras repetidas. */
+function normName(s) {
+  return [...String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()]
+    .map((c) => LOOKALIKE[c] ?? c).join('')
+    .replace(/[^a-z]/g, '')
+    .replace(/(.)\1+/g, '$1');
+}
+// Palabras que solo puede llevar el staff (ya «limpias»)
+const STAFF_WORDS = ['admin', 'moderador', 'moderacion', 'staf', 'soporte', 'fundador', 'fundacion', 'owner', 'dueno', 'discord', 'astrix', 'security', 'sistema'].map(normName);
+
+function lev(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 9;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  }
+  return d[a.length][b.length];
+}
+
+/** ¿Se parece este nombre a alguno protegido? Devuelve el motivo o null. */
+function impersonates(name, { people = [], words = [] } = {}) {
+  const n = normName(name);
+  if (n.length < 3) return null;
+  for (const w of words) if (w.length >= 4 && n.includes(w)) return { why: 'palabra', match: w };
+  for (const p of people) {
+    for (const pn of p.names) {
+      const q = normName(pn);
+      if (q.length < 4) continue;
+      const dist = q.length >= 9 ? 2 : q.length >= 5 ? 1 : 0;
+      if (n === q || (dist && lev(n, q) <= dist) || (q.length >= 6 && n.includes(q))) return { why: 'persona', match: pn, id: p.id };
+    }
+  }
+  return null;
+}
+
+const displayNames = (u) => [u?.global_name, u?.username].filter(Boolean);
+const STAFF_ROLE_KEYS = ['staffRoles', 'adminRoles', 'fundacionRoles'];
+const staffRolesOf = (cfg) => STAFF_ROLE_KEYS.flatMap((k) => cfg.general?.[k] || []);
+
+/**
+ * Nombres protegidos: el dueño, las personas de confianza y el staff (con roles de staff del panel), y el bot.
+ * Con la lista de miembros (`allMembers`) se recalcula y se guarda; si no, se usa la guardada.
+ */
+async function protectedPeople(client, gid, cfg, { ownerId, allMembers } = {}) {
+  const key = `guard:names:${gid}`;
+  const staffRoles = new Set(staffRolesOf(cfg));
+  const ids = new Set([ownerId, ...(cfg.security?.trustedUsers || [])].filter(Boolean));
+  let people = null;
+  if (allMembers?.size) {
+    people = [];
+    for (const m of allMembers.values()) {
+      const u = m.user || {};
+      if (!u.id || u.bot) continue;
+      if (!ids.has(u.id) && !(m.roles || []).some((r) => staffRoles.has(r))) continue;
+      people.push({ id: u.id, names: [...displayNames(u), m.nick].filter(Boolean) });
+    }
+    const saved = await db.kvGet(key).catch(() => null);
+    if (JSON.stringify(saved?.people) !== JSON.stringify(people)) await db.kvSet(key, { people }, 3 * 86_400_000).catch(() => {});
+  } else {
+    people = (await db.kvGet(key).catch(() => null))?.people || null;
+    if (!people) {
+      people = [];
+      for (const id of [...ids].slice(0, 10)) {
+        const u = await client.rest.get(Routes.user(id)).catch(() => null);
+        if (u) people.push({ id, names: displayNames(u) });
+      }
+      await db.kvSet(key, { people }, 6 * 3_600_000).catch(() => {});
+    }
+  }
+  const botNames = [client.user?.username, client.user?.globalName, cfg.botProfile?.nick].filter(Boolean);
+  if (botNames.length) people.push({ id: client.user?.id || 'bot', names: botNames });
+  return people;
+}
+
+/**
+ * Mira si un miembro se hace pasar por el staff. `m` = { id, user?, nick?, roles? }.
+ * Devuelve el resultado (y avisa) o null si no pasa nada.
+ */
+async function checkImpersonation(client, gid, cfg, m, { ownerId, allMembers, source = 'entrada' } = {}) {
+  const s = cfg.security;
+  if (!s?.impersonation || !m?.id || m.id === ownerId || m.id === client.user?.id) return null;
+  if ((s.trustedUsers || []).includes(m.id)) return null;
+  let raw = m;
+  if (!raw.user || !raw.roles) raw = { ...(await client.rest.get(Routes.guildMember(gid, m.id)).catch(() => ({}))), ...Object.fromEntries(Object.entries(m).filter(([, v]) => v !== undefined)) };
+  if (raw.user?.bot) return null;
+  const staffRoles = new Set(staffRolesOf(cfg));
+  if ((raw.roles || []).some((r) => staffRoles.has(r))) return null;
+  const people = (await protectedPeople(client, gid, cfg, { ownerId, allMembers })).filter((p) => p.id !== m.id);
+  const words = [...STAFF_WORDS, ...(s.protectedNames || []).map(normName).filter((w) => w.length >= 4)];
+  const names = [...new Set([raw.nick, ...displayNames(raw.user)].filter(Boolean))];
+  let hit = null;
+  let bad = null;
+  for (const n of names) {
+    hit = impersonates(n, { people, words });
+    if (hit) { bad = n; break; }
+  }
+  if (!hit) return null;
+  if (!(await db.lock(`guard:imp:${gid}:${m.id}:${normName(bad)}`, 12 * 3_600_000))) return null;
+
+  const action = s.impersonationAction || 'rename';
+  const reason = reasonText(`suplantación («${bad}» se parece a ${hit.why === 'persona' ? `«${hit.match}»` : 'un nombre del staff'})`);
+  let res;
+  let ok = true;
+  try {
+    if (action === 'kick') {
+      await client.rest.delete(Routes.guildMember(gid, m.id), { reason });
+      res = '👢 Expulsado';
+    } else if (action === 'timeout') {
+      await client.rest.patch(Routes.guildMember(gid, m.id), { body: { communication_disabled_until: new Date(Date.now() + 86_400_000).toISOString(), nick: 'Nombre no permitido' }, reason });
+      res = '🔇 Aislado 24 h y renombrado';
+    } else if (action === 'rename') {
+      // Si solo el apodo es el problema, se le quita; si es su nombre de Discord, se le pone uno neutro
+      const userBad = displayNames(raw.user).some((n) => impersonates(n, { people, words }));
+      await client.rest.patch(Routes.guildMember(gid, m.id), { body: { nick: userBad ? 'Nombre no permitido' : null }, reason });
+      res = userBad ? '🏷️ Renombrado a «Nombre no permitido»' : '🏷️ Apodo quitado';
+    } else {
+      res = '📣 Solo aviso';
+    }
+  } catch (err) {
+    ok = false;
+    res = `❌ No he podido actuar: ${errText(err)}`;
+  }
+  if (ok && action !== 'alert') {
+    try {
+      const dm = await client.rest.post(Routes.userChannels(), { body: { recipient_id: m.id } });
+      await client.rest.post(Routes.channelMessages(dm.id), { body: { content: `🎭 Tu nombre (**${bad.slice(0, 60)}**) se parece al de alguien del staff o del bot, y eso no está permitido en este servidor. ${action === 'kick' ? 'Se te ha expulsado: cámbiatelo antes de volver.' : 'Se te ha cambiado el nombre en el servidor.'}`, allowed_mentions: { parse: [] } } });
+    } catch { /* privados cerrados */ }
+  }
+  const avatar = raw.user?.avatar ? `https://cdn.discordapp.com/avatars/${m.id}/${raw.user.avatar}.png?size=256` : null;
+  await alert(client, cfg, {
+    title: '🎭 Suplantación de identidad',
+    kind: 'impostor',
+    thumb: avatar,
+    head: head('SUPLANTACIÓN DE IDENTIDAD', `ID ${m.id}`, ok ? plainRes(res) : 'NO SE HA PODIDO ACTUAR', ok),
+    lines: [
+      `➜ 👤 **Usuario:** <@${m.id}>`,
+      `➜ 🏷️ **Nombre:** \`${bad.replace(/`/g, "'").slice(0, 80)}\` (${source === 'apodo' ? 'apodo nuevo' : 'al entrar'})`,
+      `➜ 🎭 **Se hace pasar por:** ${hit.why === 'persona' ? (/^\d+$/.test(hit.id || '') ? `<@${hit.id}>` : `\`${hit.match}\``) : `el staff (contiene «${hit.match}»)`}`,
+      `➜ ⚡ **Resultado:** ${res}`,
+    ],
+  });
+  return { ok, res, name: bad, match: hit.match };
+}
+const plainRes = (t) => String(t).replace(/^[^\p{L}]+/u, '').toUpperCase();
 
 // ───────────────────────── Antirraid y edad de la cuenta (entradas) ─────────────────────────
 
@@ -260,7 +597,7 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
  * Revisa a quien acaba de entrar. `members` son datos de Discord ({ user, joined_at }).
  * Devuelve el conjunto de IDs que se han expulsado (para no darles la bienvenida).
  */
-async function onJoins(client, gid, cfg, members, { now = Date.now() } = {}) {
+async function onJoins(client, gid, cfg, members, { now = Date.now(), ownerId = null, allMembers = null } = {}) {
   const removed = new Set();
   if (!wantsJoins(cfg) || !members?.length) return removed;
   if (!(await premiumOk(gid))) return removed;
@@ -288,11 +625,35 @@ async function onJoins(client, gid, cfg, members, { now = Date.now() } = {}) {
       }
     }
     if (results.length) {
-      await alert(client, cfg, { title: '🧒 Cuentas demasiado nuevas', color: 0xFEE75C, lines: [`Mínimo: ${s.minAccountAge} día(s).`, ...results.slice(0, 25)] });
+      await alert(client, cfg, {
+        title: '🧒 Cuentas demasiado nuevas',
+        kind: 'newAccount',
+        head: head('CUENTAS DEMASIADO NUEVAS', `${results.length} cuenta(s)`, `MÍNIMO ${s.minAccountAge} DÍA(S)`),
+        lines: [`➜ ⏳ **Mínimo:** ${s.minAccountAge} día(s) de antigüedad`, '', ...results.slice(0, 25)],
+      });
     }
   }
 
-  if (!s.antiraid) return removed;
+  if (s.antiraid) await raidCheck(client, gid, cfg, humans, removed, now);
+
+  // 🎭 Suplantación: nombres del dueño, del staff, del bot o con «admin», «moderador»…
+  if (s.impersonation) {
+    const left = humans.filter((m) => !removed.has(m.user.id)).slice(0, 30);
+    if (left.length) {
+      const owner = ownerId || (await client.rest.get(Routes.guild(gid)).catch(() => null))?.owner_id || null;
+      for (const m of left) {
+        const r = await checkImpersonation(client, gid, cfg, { id: m.user.id, user: m.user, nick: m.nick || null, roles: m.roles || [] }, { ownerId: owner, allMembers, source: 'entrada' })
+          .catch((err) => { console.error('[seguridad] suplantación', err?.message || err); return null; });
+        if (r?.ok && (cfg.security.impersonationAction === 'kick')) removed.add(m.user.id);
+      }
+    }
+  }
+  return removed;
+}
+
+/** Antirraid: muchas entradas seguidas → cierre unos minutos. Añade a `removed` a quien se expulsa. */
+async function raidCheck(client, gid, cfg, humans, removed, now) {
+  const s = cfg.security;
   const rest = humans.filter((m) => !removed.has(m.user.id));
   // Se guardan las entradas recientes (de esta y de revisiones anteriores) para ver si hay un raid
   const key = `guard:joins:${gid}`;
@@ -322,7 +683,7 @@ async function onJoins(client, gid, cfg, members, { now = Date.now() } = {}) {
     // Una sola alerta por raid aunque haya dos instancias a la vez (se identifica por la primera cuenta)
     started = await db.lock(`guard:raidalert:${gid}:${raidGroup[0].id}`, 30 * 60_000);
   }
-  if (!(lock?.until > now)) return removed;
+  if (!(lock?.until > now)) return;
 
   // Cierre activo: a quien ha entrado en el raid y a quien entra ahora
   const targets = new Set([...(raidGroup || []).map((x) => x.id), ...rest.map((m) => m.user.id)]);
@@ -348,17 +709,19 @@ async function onJoins(client, gid, cfg, members, { now = Date.now() } = {}) {
     const verb = s.raidAction === 'kick' ? 'expulsado' : s.raidAction === 'timeout' ? 'aislado 1 h' : null;
     await alert(client, cfg, {
       title: '🚪 Raid detectado',
+      kind: 'raid',
+      head: head('RAID DE CUENTAS', `${raidGroup.length} cuentas en ${s.raidSeconds} s`, verb ? `CIERRE ${s.lockdownMinutes} MIN · ${verb.toUpperCase()}` : 'SOLO AVISO', !!verb),
       lines: [
         `Han entrado **${raidGroup.length} cuentas** en menos de ${s.raidSeconds} s.`,
-        `🔒 Cierre durante **${s.lockdownMinutes} min**: ${verb ? `a quien entre se le ${verb === 'expulsado' ? 'expulsa' : 'aísla 1 h'}` : 'solo aviso'}.`,
-        verb ? `**Por ahora:** ${done} ${verb}${failed.length ? ` · ${failed.length} sin poder (${failed[0]})` : ''}` : null,
-        `Cuentas: ${raidGroup.slice(-20).map((x) => `<@${x.id}>`).join(' ')}`,
+        '',
+        `➜ 🔒 **Cierre:** ${s.lockdownMinutes} min · ${verb ? `a quien entre se le ${verb === 'expulsado' ? 'expulsa' : 'aísla 1 h'}` : 'solo aviso'}`,
+        verb ? `➜ ⚡ **Por ahora:** ${done} ${verb}${failed.length ? ` · ${failed.length} sin poder (${failed[0]})` : ''}` : null,
+        `➜ 👥 **Cuentas:** ${raidGroup.slice(-20).map((x) => `<@${x.id}>`).join(' ')}`,
       ],
     });
   } else if (done || failed.length) {
     console.log(`[seguridad] cierre por raid en ${gid}: ${done} más`);
   }
-  return removed;
 }
 
 /** ¿Hay un cierre por raid ahora mismo? (para el panel) */
@@ -405,5 +768,6 @@ function panelAllowed(cfg, uid, ownerId) {
 
 module.exports = {
   on, premiumOk, trusted, wantsAudit, wantsJoins, alertChannel, onAuditEntries, onJoins, lockdownStatus,
+  checkImpersonation, impersonates, normName, permList, DANGER_EVERYONE, DANGER_ROLE, alert, head,
   commandAllowed, canEditSecurity, panelAllowed, _cmdHits: cmdHits,
 };

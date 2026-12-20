@@ -959,6 +959,32 @@ function createApp() {
     });
   });
 
+  // Escáner de seguridad: nota de 0 a 100 con lo que hay que arreglar
+  api.get('/guilds/:guildId/security-scan', guildAccess, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      const result = await require('../bot/modules/securityScan').scan(discord.getRestClient(), req.guild.id, getConfig(req.guild.id));
+      const canFix = guard.canEditSecurity(getConfig(req.guild.id), req.session.user.id, req.guild.ownerId)
+        || await premiumMod.isOwner(discord.getRestClient(), req.session.user.id).catch(() => false);
+      res.json({ ...result, canFix });
+    } catch (err) {
+      res.status(400).json({ error: [50013, 50001].includes(err.code) ? 'Al bot le faltan permisos para revisar el servidor.' : err.message });
+    }
+  });
+  api.post('/guilds/:guildId/security-scan/fix', writeLimit, guildAccess, async (req, res) => {
+    if (!guard.canEditSecurity(getConfig(req.guild.id), req.session.user.id, req.guild.ownerId)
+      && !(await premiumMod.isOwner(discord.getRestClient(), req.session.user.id).catch(() => false))) {
+      return res.status(403).json({ error: 'Solo el dueño del servidor, las personas de confianza y el creador del bot pueden arreglar la seguridad.' });
+    }
+    try {
+      const r = await require('../bot/modules/securityScan').autoFix(discord.getRestClient(), req.guild.id, { by: req.session.user.username });
+      console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) usó «Arreglar» del escáner en ${req.guild.id}: ${r.done.join(' · ') || 'nada'}`);
+      res.json({ ok: true, ...r });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
   /** Estado de la seguridad para el panel: permisos del bot, posición de su rol y cierre por raid. */
   async function securityStatus(g, cfg) {
     const me = g.members.me;

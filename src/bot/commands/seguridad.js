@@ -110,6 +110,23 @@ module.exports = [
     },
   },
 
+  // ───────────────────────── /seguridad escaneo ─────────────────────────
+  {
+    category: 'Moderación',
+    data: new SlashCommandBuilder().setName('seguridad').setDescription('Seguridad del servidor (staff)')
+      .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
+      .addSubcommand((s) => s.setName('escaneo').setDescription('Revisa el servidor y da una nota de seguridad con lo que hay que arreglar')),
+    async execute(interaction, { cfg }) {
+      if (!isStaff(interaction.member, cfg)) return reply.error(interaction, 'Solo el staff puede usar el escáner de seguridad.');
+      await interaction.deferReply({ flags: require('discord.js').MessageFlags.Ephemeral });
+      try {
+        return await require('../modules/securityScan').replyScan(interaction, cfg);
+      } catch (err) {
+        return interaction.editReply({ content: `❌ No he podido escanear el servidor: ${String(err?.message || err).slice(0, 200)}` });
+      }
+    },
+  },
+
   // ───────────────────────── Reportes ─────────────────────────
   {
     category: 'Soporte',
