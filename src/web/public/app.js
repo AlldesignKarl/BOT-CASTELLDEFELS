@@ -43,7 +43,7 @@
   const fmtNum = (n) => Number(n || 0).toLocaleString('es-ES');
   const slugGroup = (g) => `g-${String(g || 'datos').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()}`;
   // Iconos en 3D (Fluent Emoji de Microsoft, licencia MIT) guardados en /icons. Si falta uno, se ve el emoji normal.
-  const ICON_FILES = new Set(['1f310', '1f334', '1f389', '1f396-fe0f', '1f399-fe0f', '1f39f-fe0f', '1f3a8', '1f3ab', '1f3ad', '1f3ae', '1f3c6', '1f3d9-fe0f', '1f3dd-fe0f', '1f3e0', '1f3f0', '1f441-fe0f', '1f449', '1f44b', '1f44d', '1f44e', '1f451', '1f453', '1f462', '1f464', '1f465', '1f48e', '1f49b', '1f4a1', '1f4a3', '1f4a4', '1f4ac', '1f4b0', '1f4b3', '1f4c2', '1f4c5', '1f4c8', '1f4c9', '1f4ca', '1f4cb', '1f4cd', '1f4da', '1f4dc', '1f4e2', '1f4e3', '1f4e4', '1f4f1', '1f504', '1f507', '1f50a', '1f50d', '1f510', '1f511', '1f512', '1f513', '1f517', '1f527', '1f52b', '1f534', '1f552', '1f5a5-fe0f', '1f5bc-fe0f', '1f5c2-fe0f', '1f5d1-fe0f', '1f600', '1f648', '1f680', '1f693', '1f697', '1f6a8', '1f6aa', '1f6ab', '1f6d2', '1f6e0-fe0f', '1f6e1-fe0f', '1f7e2', '1f916', '1f92c', '1f9d1-200d-1f91d-200d-1f9d1', '1f9e9', '1fa7a', '1faaa', '2139-fe0f', '2328-fe0f', '23f0', '23f1-fe0f', '23f3', '23f8-fe0f', '25b6-fe0f', '2696-fe0f', '2699-fe0f', '26a0-fe0f', '26a1', '26d4', '2705', '270f-fe0f', '2714-fe0f', '2716-fe0f', '2728', '274c', '2795', '2b06-fe0f', '2b1b', '2b50']);
+  const ICON_FILES = new Set(['1f310', '1f334', '1f382', '1f389', '1f396-fe0f', '1f399-fe0f', '1f39f-fe0f', '1f3a8', '1f3ab', '1f3ad', '1f3ae', '1f3c6', '1f3d9-fe0f', '1f3dd-fe0f', '1f3e0', '1f3f0', '1f441-fe0f', '1f449', '1f44b', '1f44d', '1f44e', '1f451', '1f453', '1f462', '1f464', '1f465', '1f48e', '1f49b', '1f4a1', '1f4a3', '1f4a4', '1f4ac', '1f4b0', '1f4b3', '1f4c2', '1f4c5', '1f4c8', '1f4c9', '1f4ca', '1f4cb', '1f4cd', '1f4da', '1f4dc', '1f4e2', '1f4e3', '1f4e4', '1f4f1', '1f504', '1f507', '1f50a', '1f50d', '1f510', '1f511', '1f512', '1f513', '1f517', '1f527', '1f52b', '1f534', '1f552', '1f5a5-fe0f', '1f5bc-fe0f', '1f5c2-fe0f', '1f5d1-fe0f', '1f600', '1f648', '1f680', '1f693', '1f697', '1f6a8', '1f6aa', '1f6ab', '1f6d2', '1f6e0-fe0f', '1f6e1-fe0f', '1f7e2', '1f916', '1f92c', '1f9d1-200d-1f91d-200d-1f9d1', '1f9e9', '1fa7a', '1faaa', '2139-fe0f', '2328-fe0f', '23f0', '23f1-fe0f', '23f3', '23f8-fe0f', '25b6-fe0f', '2696-fe0f', '2699-fe0f', '26a0-fe0f', '26a1', '26d4', '2705', '270f-fe0f', '2714-fe0f', '2716-fe0f', '2728', '274c', '2795', '2b06-fe0f', '2b1b', '2b50']);
   const cpOf = (e) => [...e].map((c) => c.codePointAt(0).toString(16)).join('-');
   const emo = (e) => {
     if (typeof e !== 'string') return e;
@@ -1711,6 +1711,7 @@
       '{category}': 'Soporte',
       '{prize}': 'Premio',
       '{winners}': '1',
+      '{age}': '18',
     };
   }
 
@@ -1832,6 +1833,13 @@
     if (p.autoImage === 'donations' && !img && c.autoImage !== false) {
       const qs = new URLSearchParams({ color: c.cardColor || '', xmas: c.christmas === false ? '0' : '1', font: c.titleStyle || 'cursiva', sub: c.cardSubtitle || '', perks: c.cardPerks || '', btn: c.cardButton || '', bg: c.cardBackground || '' });
       const im = h('img.img', { src: `/api/guilds/${G.guild.id}/donation-image.png?${qs}`, alt: 'Imagen de donaciones' });
+      im.addEventListener('error', () => im.remove());
+      embed.append(im);
+    }
+    // Cumpleaños: la imagen con globos, tarta y confeti que pone el bot
+    if (p.autoImage === 'birthday' && c.card !== false) {
+      const qs = new URLSearchParams({ color: c.color || '', title: c.cardTitle || '', age: c.showAge === false ? '0' : '1', bg: c.cardBackground || '' });
+      const im = h('img.img', { src: `/api/guilds/${G.guild.id}/birthday-image.png?${qs}`, alt: 'Imagen de cumpleaños' });
       im.addEventListener('error', () => im.remove());
       embed.append(im);
     }

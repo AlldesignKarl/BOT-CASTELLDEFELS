@@ -257,6 +257,7 @@ async function runScheduledTasks(client, { lockMs = 50_000 } = {}) {
     await community.processDue(client).catch((e) => console.error('[tareas] comunidad', e?.message || e));
     await staff.processInactivity(client).catch((e) => console.error('[tareas] inactividad', e?.message || e));
     await require('./modules/shifts').processShifts(client).catch((e) => console.error('[tareas] turnos', e?.message || e));
+    await require('./modules/birthdays').processBirthdays(client).catch((e) => console.error('[tareas] cumpleaños', e?.message || e));
     await db.cleanup().catch(() => {});
   } finally {
     await db.kvDel('scheduler').catch(() => {});

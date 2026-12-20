@@ -162,6 +162,32 @@ const modules = [
     ],
   },
 
+  // ───────────────────────── CUMPLEAÑOS ─────────────────────────
+  {
+    key: 'birthdays',
+    name: 'Cumpleaños',
+    icon: '🎂',
+    group: 'Comunidad',
+    description: 'Cada miembro guarda su cumpleaños con /cumpleaños y ese día el bot le felicita con una imagen y le da un rol especial.',
+    variables: ['{user}', '{user.name}', '{user.tag}', '{user.id}', '{server}', '{age}', '{date}'],
+    actions: [{ id: 'test-birthday', label: 'Enviar prueba al canal' }],
+    preview: { title: 'title', description: 'message', color: 'color', autoImage: 'birthday' },
+    fields: [
+      { key: 'enabled', type: 'boolean', label: 'Activado', default: true },
+      { key: 'channel', type: 'channel', label: 'Canal de felicitaciones', default: null },
+      { key: 'role', type: 'role', label: 'Rol de cumpleañero (solo durante su día)', default: null, help: 'El rol del bot tiene que estar por encima de este rol.' },
+      { key: 'hour', type: 'number', label: 'Hora de la felicitación (hora del servidor, 0-23)', default: 9, min: 0, max: 23, help: 'Usa la zona horaria de Ajustes generales.' },
+      { key: 'mention', type: 'boolean', label: 'Mencionar al cumpleañero', default: true },
+      { key: 'title', type: 'string', label: 'Título', default: '🎂 ¡Feliz cumpleaños!', max: 256 },
+      { key: 'message', type: 'text', label: 'Mensaje', default: '🎉 ¡Hoy es el cumpleaños de {user}! Cumple **{age}** años.\n\nToda la comunidad de **{server}** te desea un día increíble. 🥳', max: 4000, help: 'Si la persona no puso el año, la frase con {age} se quita sola.' },
+      { key: 'color', type: 'color', label: 'Color', default: '#EC4899' },
+      { key: 'showAge', type: 'boolean', label: 'Enseñar la edad (si la persona puso su año)', default: true },
+      { key: 'card', type: 'boolean', label: 'Imagen generada (globos, tarta y confeti)', default: true },
+      { key: 'cardTitle', type: 'string', label: 'Título de la imagen', default: '¡FELIZ CUMPLEAÑOS!', max: 40 },
+      { key: 'cardBackground', type: 'url', label: 'Fondo de la imagen', default: '', help: 'Vacío = la foto de noche nevada con la policía que trae el bot.' },
+    ],
+  },
+
   // ───────────────────────── VERIFICACIÓN ─────────────────────────
   {
     key: 'verification',

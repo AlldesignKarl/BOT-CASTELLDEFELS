@@ -1046,6 +1046,34 @@ function createApp() {
     return res.send(buf);
   });
 
+  // Vista previa de la felicitación de cumpleaños (con la foto y el nombre de quien mira el panel)
+  api.get('/guilds/:guildId/birthday-image.png', guildAccess, async (req, res) => {
+    const q = req.query;
+    const over = {
+      color: /^#[0-9a-f]{6}$/i.test(String(q.color || '')) ? String(q.color) : undefined,
+      cardTitle: typeof q.title === 'string' ? q.title.slice(0, 40) : undefined,
+      showAge: q.age === '0' ? false : q.age === '1' ? true : undefined,
+      cardBackground: typeof q.bg === 'string' ? (/^https:\/\/\S{4,500}$/.test(q.bg) ? q.bg : '') : undefined,
+    };
+    const u = req.session.user || {};
+    const viewer = {
+      id: u.id,
+      name: u.globalName || u.username || 'Tu nombre',
+      avatarUrl: u.id && u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=256` : null,
+    };
+    const cfg = getConfig(req.guild.id);
+    const key = JSON.stringify(['bday', req.guild.id, cfg.general?.serverName || req.guild.name, cfg.general?.logoUrl, over, cfg.birthdays, viewer]);
+    let buf = verifyPreviewCache.get(key);
+    if (!buf) {
+      buf = await require('../bot/modules/birthdays').previewImage(req.guild, cfg, over, viewer).catch(() => null);
+      if (!buf) return res.status(503).json({ error: 'No se pudo generar la imagen' });
+      if (verifyPreviewCache.size > 40) verifyPreviewCache.clear();
+      verifyPreviewCache.set(key, buf);
+    }
+    res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=300' });
+    return res.send(buf);
+  });
+
   api.get('/guilds/:guildId/users', guildAccess, async (req, res) => {
     const ids = String(req.query.ids || '').split(',').filter((x) => /^\d{16,21}$/.test(x)).slice(0, 25);
     const out = [];

@@ -629,7 +629,7 @@ async function photoMemberCard(opts) {
   ctx.fillText(sName, 92, 58);
   ctx.font = '13px CastBold';
   ctx.fillStyle = mix(accent, '#FFFFFF', 0.45);
-  spacedText(ctx, goodbye ? 'HA SALIDO DEL SERVIDOR' : 'NUEVO MIEMBRO', 92, 79, 3);
+  spacedText(ctx, cleanText(opts.badge || '').toUpperCase() || (goodbye ? 'HA SALIDO DEL SERVIDOR' : 'NUEVO MIEMBRO'), 92, 79, 3);
   ctx.restore();
   // Número de miembro (arriba a la derecha)
   const count = Number(opts.memberCount) || 0;

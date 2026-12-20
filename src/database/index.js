@@ -336,6 +336,15 @@ CREATE TABLE IF NOT EXISTS suggestion_votes (
   vote BIGINT NOT NULL,
   PRIMARY KEY (suggestion_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS birthdays (
+  guild_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  day BIGINT NOT NULL,
+  month BIGINT NOT NULL,
+  year BIGINT,
+  created_at BIGINT NOT NULL,
+  PRIMARY KEY (guild_id, user_id)
+);
 `;
 
 // Si al conectar Neon en Vercel se puso un prefijo (p. ej. STORAGE_DATABASE_URL), también se detecta.

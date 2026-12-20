@@ -60,6 +60,12 @@ const ACTIONS = {
     const ch = await welcome.sendTest(guild, member, 'welcome');
     return { message: `Prueba enviada a #${ch.name}` };
   },
+  'test-birthday': async ({ guild, userId }) => {
+    const { member } = await actor(guild, userId);
+    if (!member) throw new Error('Tienes que estar en el servidor para enviar la prueba.');
+    const ch = await require('../bot/modules/birthdays').sendTest(guild, member);
+    return { message: `Prueba enviada a #${ch.name}` };
+  },
   'test-goodbye': async ({ guild, userId }) => {
     const { member } = await actor(guild, userId);
     if (!member) throw new Error('Tienes que estar en el servidor para enviar la prueba.');

@@ -6,6 +6,7 @@ const welcome = require('../modules/welcome');
 const verification = require('../modules/verification');
 const rules = require('../modules/rules');
 const requests = require('../modules/requests');
+const birthdays = require('../modules/birthdays');
 
 const TEXT_CHANNELS = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
 
@@ -101,6 +102,93 @@ module.exports = [
       } catch (err) {
         return reply.error(interaction, err.message);
       }
+    },
+  },
+
+  {
+    category: 'Comunidad',
+    data: new SlashCommandBuilder()
+      .setName('cumpleaños')
+      .setDescription('Guarda tu cumpleaños y el bot te felicitará ese día')
+      .addSubcommand((s) => s.setName('poner').setDescription('Guarda tu cumpleaños (el año es opcional y nunca se enseña)')
+        .addIntegerOption((o) => o.setName('dia').setDescription('Día (1-31)').setRequired(true).setMinValue(1).setMaxValue(31))
+        .addIntegerOption((o) => o.setName('mes').setDescription('Mes').setRequired(true)
+          .addChoices(...birthdays.MONTHS.map((m, i) => ({ name: m[0].toUpperCase() + m.slice(1), value: i + 1 }))))
+        .addIntegerOption((o) => o.setName('año').setDescription('Año de nacimiento (opcional, para decir cuántos cumples)').setMinValue(1900).setMaxValue(2100))
+        .addUserOption((o) => o.setName('usuario').setDescription('Otra persona (solo Administración)')))
+      .addSubcommand((s) => s.setName('ver').setDescription('Mira tu cumpleaños o el de otra persona')
+        .addUserOption((o) => o.setName('usuario').setDescription('Persona (por defecto, tú)')))
+      .addSubcommand((s) => s.setName('quitar').setDescription('Borra tu cumpleaños guardado')
+        .addUserOption((o) => o.setName('usuario').setDescription('Otra persona (solo Administración)')))
+      .addSubcommand((s) => s.setName('proximos').setDescription('Los próximos cumpleaños del servidor'))
+      .addSubcommand((s) => s.setName('probar').setDescription('Envía una felicitación de prueba al canal (solo Administración)')),
+    async execute(interaction, { cfg }) {
+      const sub = interaction.options.getSubcommand();
+      const c = cfg.birthdays || {};
+      const gid = interaction.guildId;
+      const admin = isAdmin(interaction.member, cfg);
+      const target = interaction.options.getUser('usuario');
+      const other = target && target.id !== interaction.user.id;
+
+      if (sub === 'probar') {
+        if (!adminOnly(interaction, cfg)) return null;
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        try {
+          const ch = await birthdays.sendTest(interaction.guild, interaction.member);
+          return reply.success(interaction, `Prueba enviada a <#${ch.id}>.`);
+        } catch (err) {
+          return reply.error(interaction, err.message);
+        }
+      }
+      if (!c.enabled && !admin) return reply.error(interaction, 'Los cumpleaños no están activados en este servidor. Un administrador puede activarlos en el panel.');
+      if (other && sub !== 'ver' && !admin) return reply.error(interaction, 'Solo **Administración** puede cambiar el cumpleaños de otra persona.');
+      if (target?.bot) return reply.error(interaction, 'Los bots no tienen cumpleaños. 🤖');
+      const uid = target?.id || interaction.user.id;
+      const who = other ? `<@${uid}>` : 'tu';
+
+      if (sub === 'poner') {
+        const day = interaction.options.getInteger('dia');
+        const month = interaction.options.getInteger('mes');
+        const year = interaction.options.getInteger('año');
+        try {
+          await birthdays.setBirthday(gid, uid, day, month, year ?? null);
+        } catch (err) {
+          return reply.error(interaction, err.message);
+        }
+        const notes = [];
+        if (!c.enabled) notes.push('⚠️ El módulo está **desactivado**: actívalo en el panel para que se felicite.');
+        else if (!c.channel && !c.role) notes.push('⚠️ Falta elegir el **canal** o el **rol** de cumpleaños en el panel.');
+        return reply.success(interaction, `🎂 Guardado: ${other ? `el cumpleaños de ${who} es` : 'tu cumpleaños es'} el **${birthdays.formatDate(day, month)}**.${year ? '\n🔒 El año solo se usa para decir cuántos años se cumplen; nunca se enseña.' : ''}${notes.length ? `\n\n${notes.join('\n')}` : ''}`);
+      }
+
+      if (sub === 'ver') {
+        const b = await birthdays.getBirthday(gid, uid);
+        if (!b) return reply.info(interaction, other ? `<@${uid}> no ha guardado su cumpleaños.` : 'Aún no has guardado tu cumpleaños. Usa `/cumpleaños poner`.');
+        const [next] = (await birthdays.upcoming(gid, cfg.general?.timezone, 500)).filter((x) => x.userId === uid);
+        const when = next ? (next.inDays === 0 ? ' · 🎉 **¡es hoy!**' : next.inDays === 1 ? ' · mañana' : ` · faltan **${next.inDays}** días`) : '';
+        return reply.info(interaction, `🎂 ${other ? `El cumpleaños de ${who}` : 'Tu cumpleaños'}: **${birthdays.formatDate(b.day, b.month)}**${when}`);
+      }
+
+      if (sub === 'quitar') {
+        const ok = await birthdays.removeBirthday(gid, uid);
+        return ok ? reply.success(interaction, other ? `Cumpleaños de ${who} borrado.` : 'Tu cumpleaños se ha borrado.') : reply.info(interaction, other ? `<@${uid}> no tenía cumpleaños guardado.` : 'No tenías cumpleaños guardado.');
+      }
+
+      // proximos
+      const list = await birthdays.upcoming(gid, cfg.general?.timezone, 10);
+      const lines = list.map((x) => {
+        const when = x.inDays === 0 ? '🎉 **¡hoy!**' : x.inDays === 1 ? 'mañana' : `en ${x.inDays} días`;
+        return `🎂 <@${x.userId}> · **${birthdays.formatDate(x.day, x.month)}** · ${when}`;
+      });
+      return interaction.reply({
+        embeds: [makeEmbed(cfg, {
+          title: '🎂 Próximos cumpleaños',
+          description: lines.length ? lines.join('\n') : 'Nadie ha guardado su cumpleaños todavía.\nUsa `/cumpleaños poner` para que te feliciten.',
+          color: c.color || cfg.general.embedColor,
+        })],
+        allowedMentions: { parse: [] },
+        flags: MessageFlags.Ephemeral,
+      });
     },
   },
 
