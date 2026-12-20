@@ -79,7 +79,7 @@ function sessionSecret() {
 const BOT_PERMISSIONS = new PermissionsBitField([
   'ViewChannel', 'SendMessages', 'EmbedLinks', 'AttachFiles', 'ReadMessageHistory', 'AddReactions', 'UseExternalEmojis',
   'ManageMessages', 'ManageChannels', 'ManageRoles', 'KickMembers', 'BanMembers', 'ModerateMembers', 'MentionEveryone',
-  'ManageThreads', 'SendMessagesInThreads', 'ViewAuditLog', 'ManageGuild',
+  'ManageThreads', 'SendMessagesInThreads', 'ViewAuditLog', 'ManageGuild', 'ManageWebhooks',
 ]).bitfield.toString();
 
 /** URL pública del panel (para el inicio de sesión con Discord). */

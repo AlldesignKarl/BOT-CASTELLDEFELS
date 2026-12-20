@@ -64,6 +64,27 @@ const modules = [
     ],
   },
 
+  // ───────────────────────── ASPECTO DEL BOT POR CANAL ─────────────────────────
+  {
+    key: 'channelLook',
+    name: 'Aspecto por canal',
+    icon: '🎭',
+    group: 'Configuración',
+    description: 'Haz que el bot salga con otro nombre y otro logo en canales concretos (por ejemplo «ASTRIX Security» en los canales de seguridad y «Castelldefels RP» en los de anuncios). Los mensajes que publica el bot en esos canales salen con ese aspecto; las respuestas a comandos (/…) siempre salen con el perfil normal del bot, porque Discord no deja cambiarlas. El bot necesita el permiso «Gestionar webhooks».',
+    fields: [
+      { key: 'enabled', type: 'boolean', label: 'Activado', default: true },
+      {
+        key: 'profiles', type: 'list', label: 'Canales con otro aspecto', max: 25, itemLabel: 'name', default: [],
+        help: 'Añade un canal, ponle el nombre y el logo con el que quieres que salga el bot allí.',
+        itemFields: [
+          { key: 'channel', type: 'channel', label: 'Canal', default: null },
+          { key: 'name', type: 'string', label: 'Nombre del bot en ese canal', default: 'ASTRIX', max: 80 },
+          { key: 'avatarImage', type: 'url', label: 'Logo (foto) del bot en ese canal', default: '', help: 'Sube una imagen cuadrada. Vacío = la foto normal del bot.' },
+        ],
+      },
+    ],
+  },
+
   // ───────────────────────── CANALES DE COMANDOS ─────────────────────────
   {
     key: 'commands',
@@ -531,6 +552,7 @@ const modules = [
     fields: [
       { key: 'enabled', type: 'boolean', label: 'Activado', default: false },
       { key: 'channel', type: 'channel', label: 'Canal trampa', default: null, help: 'O pulsa «Crear el canal trampa» y el bot lo crea con el aviso puesto.' },
+      { key: 'astrixLook', type: 'boolean', label: 'En el canal trampa el bot sale como «ASTRIX Security» con el logo de ASTRIX', default: true, help: 'Necesita el permiso «Gestionar webhooks». Si lo quitas, sale con el nombre y la foto normales del bot.' },
       {
         key: 'action', type: 'select', label: 'Qué se hace con quien escribe', default: 'ban',
         options: [

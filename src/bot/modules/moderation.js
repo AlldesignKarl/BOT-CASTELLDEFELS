@@ -76,7 +76,7 @@ function fullDate(ms, tz = 'Europe/Madrid') {
  * Aviso público de una sanción (para el canal público): quién, tipo, motivo, notas, si se puede apelar,
  * quién la puso y cuándo. Sin menciones, para no molestar a nadie.
  */
-function publicSanctionEmbed(guild, cfg, s, { userName, staffName } = {}) {
+function publicSanctionEmbed(guild, cfg, s, { userName, staffName, avatar } = {}) {
   const c = cfg.sanctions;
   const type = getType(cfg, s.type);
   const isBan = s.type === 'ban';
@@ -89,22 +89,36 @@ function publicSanctionEmbed(guild, cfg, s, { userName, staffName } = {}) {
   if (s.duration_ms) notes.push(`Duración: ${formatDuration(s.duration_ms)} (termina ${ts(s.expires_at, 'R')})`);
   if (s.evidence) notes.push(`Pruebas: ${String(s.evidence).slice(0, 500)}`);
   const appealable = isBan ? !!c.publicBanAppealable : s.category !== 'administrativa';
+  const auto = s.category === 'automatica';
+  const typeEmoji = isBan ? '⛔' : auto ? '🛡️' : type?.emoji || '⚠️';
   const fields = [
-    { name: `${arrow} Tipo`, value: `${isBan ? '⛔' : s.category === 'automatica' ? '🛡️' : type?.emoji || '⚠️'} ${typeName}` },
-    { name: `${arrow} Motivo`, value: String(s.reason || 'Sin motivo').slice(0, 1024) },
-    { name: `${arrow} Notas`, value: notes.length ? notes.join('\n').slice(0, 1024) : 'N/A' },
-    { name: `${arrow} Apelable`, value: appealable ? 'Sí' : 'No', inline: true },
+    { name: `${arrow} 📋 Tipo`, value: `${typeEmoji} ${typeName}`, inline: true },
+    { name: `${arrow} 🆔 Caso`, value: `\`#${s.id}\``, inline: true },
+    { name: `${arrow} 📝 Motivo`, value: String(s.reason || 'Sin motivo').slice(0, 1024) },
+    { name: `${arrow} 🗒️ Notas`, value: notes.length ? notes.join('\n').slice(0, 1024) : 'N/A' },
+    { name: `${arrow} ⚖️ Apelable`, value: appealable ? '✅ Sí' : '❌ No', inline: true },
   ];
-  if (c.publicShowStaff !== false) fields.push({ name: `${arrow} Staff`, value: staffName || `<@${s.moderator_id}>`, inline: true });
-  fields.push({ name: `${arrow} Fecha`, value: fullDate(s.created_at, cfg.general.timezone), inline: true });
+  if (c.publicShowStaff !== false) fields.push({ name: `${arrow} 👮 Staff`, value: staffName || `<@${s.moderator_id}>`, inline: true });
+  fields.push({ name: `${arrow} 📅 Fecha`, value: fullDate(s.created_at, cfg.general.timezone), inline: true });
   const title = fill(c.publicTitle || 'Nueva sanción — {server}', { server });
   return {
     author: { name: title.slice(0, 256), icon_url: logo },
-    description: `**${userName || `<@${s.user_id}>`}** ha recibido ${isBan ? 'un **baneo**' : `una **${typeName.toLowerCase()}**`} por parte ${s.category === 'automatica' ? 'del sistema de seguridad' : 'del staff'}.`,
-    color: parseInt(String(color).replace('#', ''), 16) || 0xEF4444,
+    description: `${require('../utils/secStyle').terminal([[isBan ? 'rojo' : auto ? 'rojo' : 'amarillo', `█▓▒░ ${isBan ? 'BANEO' : auto ? 'SANCIÓN AUTOMÁTICA' : 'SANCIÓN'} REGISTRADA · CASO #${s.id} ░▒▓█`]])}\n${isBan ? '🔨' : auto ? '🤖' : '📢'} **${userName || `<@${s.user_id}>`}** ha recibido ${isBan ? 'un **baneo**' : `una **${typeName.toLowerCase()}**`} por parte ${auto ? 'del sistema de seguridad' : 'del staff'}.`,
+    thumbnail: avatar ? { url: avatar } : undefined,
+    footer: { text: `🛡️ ${require('../../brand').name} Security · Registro público de sanciones` },
+    color: 0x010101,
     fields,
     timestamp: new Date(Number(s.created_at)).toISOString(),
   };
+}
+
+/** Banner de ASTRIX Security para el aviso público (baneo, sanción automática o sanción del staff). */
+async function publicBanner(cfg, s) {
+  const { securityAttachment } = require('../utils/securityCard');
+  if (s.type === 'ban') return securityAttachment('ban', { sub: s.type_name || 'Expulsado del servidor', accent: /^#[0-9a-f]{6}$/i.test(cfg.bans.color || '') ? cfg.bans.color : undefined });
+  if (s.category === 'automatica') return securityAttachment('autoSanction', { sub: s.type_name || 'Aplicada por el sistema de seguridad' });
+  const color = getType(cfg, s.type)?.color;
+  return securityAttachment('sanction', { sub: s.type_name || 'Sanción', accent: /^#[0-9a-f]{6}$/i.test(color || '') ? color : undefined });
 }
 
 /** Publica el aviso en el canal público de sanciones (si hay uno configurado). */
@@ -113,8 +127,13 @@ async function postPublic(guild, cfg, record, { user, moderator }) {
   const ch = await getTextChannel(guild, cfg.sanctions.publicChannel);
   if (!ch) return false;
   const name = (u) => (u ? (u.globalName && u.globalName !== u.username ? `${u.globalName} (${u.username})` : u.username) : null);
-  const embed = publicSanctionEmbed(guild, cfg, record, { userName: name(user), staffName: name(moderator) });
-  return ch.send({ embeds: [embed], allowedMentions: { parse: [] } }).then(() => true).catch(() => false);
+  const avatar = user?.displayAvatarURL?.({ extension: 'png', size: 128 }) || null;
+  const embed = publicSanctionEmbed(guild, cfg, record, { userName: name(user), staffName: name(moderator), avatar });
+  const banner = await publicBanner(cfg, record);
+  if (banner) embed.image = { url: banner.url };
+  await require('../utils/emojis').ensure(guild.client);
+  require('../utils/emojis').swap(embed);
+  return ch.send({ embeds: [embed], files: banner ? [banner.file] : [], allowedMentions: { parse: [] } }).then(() => true).catch(() => false);
 }
 
 const AUTO_KINDS = {
@@ -128,7 +147,7 @@ const AUTO_KINDS = {
  * Registra una sanción puesta por el propio bot (canal trampa, escudo antirraid…) en el historial
  * y la publica en el canal público de sanciones. Funciona solo con REST (sin servidor cargado).
  */
-async function recordAuto(client, gid, cfg, { userId, userName, kind, reason, durationMs = 0, by, guild = null }) {
+async function recordAuto(client, gid, cfg, { userId, userName, avatar, kind, reason, durationMs = 0, by, guild = null }) {
   const k = AUTO_KINDS[kind];
   if (!k || !userId) return null;
   try {
@@ -141,8 +160,12 @@ async function recordAuto(client, gid, cfg, { userId, userName, kind, reason, du
     const showPublic = cfg.sanctions?.publicChannel && (k.type !== 'ban' || cfg.bans?.publicBans !== false);
     if (record && showPublic) {
       const brand = require('../../brand');
-      const embed = publicSanctionEmbed(guild, cfg, record, { userName, staffName: by || `🤖 ${brand.name} (automático)` });
-      await client.rest.post(require('discord.js').Routes.channelMessages(cfg.sanctions.publicChannel), { body: { embeds: [embed], allowed_mentions: { parse: [] } } }).catch(() => {});
+      const embed = publicSanctionEmbed(guild, cfg, record, { userName, avatar, staffName: by || `🤖 ${brand.name} (automático)` });
+      const banner = await publicBanner(cfg, record);
+      if (banner) embed.image = { url: banner.url };
+      await require('../utils/emojis').ensure(client);
+      require('../utils/emojis').swap(embed);
+      await client.rest.post(require('discord.js').Routes.channelMessages(cfg.sanctions.publicChannel), { body: { embeds: [embed], allowed_mentions: { parse: [] } }, files: banner ? [banner.rest] : undefined }).catch(() => {});
     }
     return record;
   } catch (err) {

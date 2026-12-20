@@ -3,11 +3,37 @@
  */
 const { SlashCommandBuilder, ContextMenuCommandBuilder, ApplicationCommandType, ChannelType, PermissionFlagsBits } = require('discord.js');
 const { reply, makeEmbed } = require('../utils/embeds');
+const { securityAttachment } = require('../utils/securityCard');
+const brand = require('../../brand');
+const emojis = require('../utils/emojis');
+const { BLACK, terminal } = require('../utils/secStyle');
 const { isAdmin, isStaff } = require('../utils/permissions');
 const { ts } = require('../utils/time');
 
 const TEXT_CHANNELS = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
 const LOCKABLE = [ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildVoice, ChannelType.GuildForum, ChannelType.GuildStageVoice];
+
+/** Aviso que se publica en el canal al cerrarlo o abrirlo (con el banner de ASTRIX Security). */
+async function lockNotice(client, cfg, kind, reason, staffId) {
+  const banner = await securityAttachment(kind);
+  await emojis.ensure(client);
+  const locked = kind === 'locked';
+  const embed = makeEmbed(cfg, {
+    title: locked ? '🔒 CANAL CERRADO ・ cierre de emergencia' : '🔓 CANAL ABIERTO ・ vuelta a la normalidad',
+    description: (locked
+      ? [terminal([['rojo', '█▓▒░ CIERRE DE EMERGENCIA ░▒▓█'], ['amarillo', '▶ SOLO EL STAFF PUEDE ESCRIBIR']]), '🚧 **El staff ha cerrado este canal temporalmente.**', '⏳ Volverá a abrirse en cuanto todo esté bajo control.']
+      : [terminal([['verde', '█▓▒░ CANAL REABIERTO ░▒▓█'], ['blanco', '▶ TODO BAJO CONTROL']]), '✅ **Ya podéis volver a escribir con normalidad.**', '💙 Gracias por vuestra paciencia.']).join('\n'),
+    color: BLACK,
+    fields: [
+      ...(locked ? [{ name: '📝 Motivo', value: String(reason || 'Cierre de emergencia').slice(0, 1024), inline: true }] : []),
+      { name: '👮 Staff', value: `<@${staffId}>`, inline: true },
+      { name: '🛡️ Estado', value: locked ? '`🔴 CERRADO`' : '`🟢 ABIERTO`', inline: true },
+    ],
+    footer: `🛡️ ${brand.name} Security`,
+  });
+  if (banner) embed.setImage(banner.url);
+  return emojis.swapPayload({ embeds: [embed], files: banner ? [banner.file] : [], allowedMentions: { parse: [] } });
+}
 
 module.exports = [
   // ───────────────────────── /bloqueo y /desbloqueo ─────────────────────────
@@ -37,9 +63,10 @@ module.exports = [
           const ch = interaction.options.getChannel('canal') || interaction.channel;
           await lockdown.lockChannel(interaction.client, interaction.guildId, ch.id, { reason, by });
           const target = interaction.guild.channels.cache.get(ch.id) || ch;
-          if (target?.send && ch.id !== interaction.channelId) await target.send({ embeds: [makeEmbed(cfg, { title: '🔒 Canal cerrado', description: `El staff ha cerrado este canal temporalmente.\n**Motivo:** ${reason}`, color: '#EF4444' })] }).catch(() => {});
+          const notice = await lockNotice(interaction.client, cfg, 'locked', reason, interaction.user.id);
+          if (target?.send && ch.id !== interaction.channelId) await target.send(notice).catch(() => {});
           await reply.success(interaction, `🔒 <#${ch.id}> cerrado. Para abrirlo: \`/desbloqueo canal\`.`);
-          if (ch.id === interaction.channelId) await interaction.followUp({ embeds: [makeEmbed(cfg, { title: '🔒 Canal cerrado', description: `El staff ha cerrado este canal temporalmente.\n**Motivo:** ${reason}`, color: '#EF4444' })] }).catch(() => {});
+          if (ch.id === interaction.channelId) await interaction.followUp(notice).catch(() => {});
           return null;
         }
         if (sub === 'servidor') {
@@ -67,7 +94,12 @@ module.exports = [
         if (interaction.options.getSubcommand() === 'canal') {
           const ch = interaction.options.getChannel('canal') || interaction.channel;
           await lockdown.unlockChannel(interaction.client, interaction.guildId, ch.id);
-          return reply.success(interaction, `🔓 <#${ch.id}> abierto de nuevo, con sus permisos de antes.`);
+          const notice = await lockNotice(interaction.client, cfg, 'unlocked', null, interaction.user.id);
+          const target = interaction.guild.channels.cache.get(ch.id) || ch;
+          await reply.success(interaction, `🔓 <#${ch.id}> abierto de nuevo, con sus permisos de antes.`);
+          if (ch.id === interaction.channelId) await interaction.followUp(notice).catch(() => {});
+          else if (target?.send) await target.send(notice).catch(() => {});
+          return null;
         }
         if (!isAdmin(interaction.member, cfg)) return reply.error(interaction, 'Solo Administración puede abrir todo el servidor.');
         const r = await lockdown.unlockGuild(interaction.client, interaction.guildId);

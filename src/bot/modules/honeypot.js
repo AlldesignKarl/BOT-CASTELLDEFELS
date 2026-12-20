@@ -6,11 +6,12 @@
  * Lo revisa el vigía de cada minuto (modWatch). Como el resto del vigía, en una revisión sin novedades no
  * toca la base de datos: el cursor va en memoria y solo se guarda cuando hay mensajes nuevos.
  */
-const fs = require('fs');
-const path = require('path');
 const { Routes, PermissionFlagsBits, ChannelType } = require('discord.js');
 const db = require('../../database');
 const brand = require('../../brand');
+const { securityAttachment } = require('../utils/securityCard');
+const emojis = require('../utils/emojis');
+const { BLACK, terminal, plain } = require('../utils/secStyle');
 
 const ACTION_TEXT = {
   ban: { short: 'BANEO AUTOMÁTICO', long: 'el **baneo automático**', done: '⛔ Baneado' },
@@ -27,62 +28,50 @@ const big = (id) => { try { return BigInt(id || 0); } catch { return 0n; } };
 const kvKey = (gid) => `hp:cursor:${gid}`;
 const errText = (err) => (err?.code === 50013 || err?.status === 403 ? 'el bot no tiene permiso (sube su rol por encima)' : String(err?.message || err).slice(0, 90));
 
-function hexColor(hex, fallback = 0xF5C518) {
-  const n = parseInt(String(hex || '').replace('#', ''), 16);
-  return Number.isFinite(n) ? n : fallback;
-}
-
-let shieldMemo = null;
-/** Escudo 3D para el aviso (PNG, porque es lo que mejor muestra Discord en las miniaturas). */
-async function shieldPng() {
-  if (shieldMemo) return shieldMemo;
-  try {
-    const { createCanvas, loadImage } = require('@napi-rs/canvas');
-    const img = await loadImage(fs.readFileSync(path.join(__dirname, '../../web/public/icons/1f6e1-fe0f.webp')));
-    const c = createCanvas(256, 256);
-    c.getContext('2d').drawImage(img, 0, 0, 256, 256);
-    shieldMemo = c.toBuffer('image/png');
-  } catch {
-    shieldMemo = null;
-  }
-  return shieldMemo;
+/** Foto de perfil de un usuario de Discord (o la de por defecto). */
+function avatarUrl(user) {
+  if (!user?.id) return null;
+  if (user.avatar) return `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.${String(user.avatar).startsWith('a_') ? 'gif' : 'png'}?size=128`;
+  return `https://cdn.discordapp.com/embed/avatars/${Number((big(user.id) >> 22n) % 6n)}.png`;
 }
 
 /** Mensaje de aviso que se fija en el canal trampa. */
 async function warningPayload(serverName, cfg) {
   const h = cfg.honeypot;
   const act = ACTION_TEXT[h.action] || ACTION_TEXT.ban;
-  const png = await shieldPng();
+  const banner = await securityAttachment('trap', { accent: /^#[0-9a-f]{6}$/i.test(h.color || '') ? h.color : undefined });
+  const logo = cfg.general.logoUrl;
   const embed = {
-    title: '⛔ ZONA RESTRINGIDA · CANAL TRAMPA',
+    title: '⛔ ZONA RESTRINGIDA ・ CANAL TRAMPA 🍯',
     description: [
-      '```diff',
-      '- ALERTA DE SEGURIDAD: CANAL VIGILADO · NO ESCRIBAS AQUÍ -',
-      '```',
-      `Este canal forma parte del sistema de defensa de **${serverName}** y **no es para hablar, usar comandos ni hacer pruebas**.`,
+      terminal([
+        ['rojo', '█▓▒░ ⚠ ALERTA DE SEGURIDAD ⚠ ░▒▓█'],
+        ['amarillo', '▶ CANAL VIGILADO 24/7 · NO ESCRIBAS AQUÍ'],
+        ['blanco', `▶ RESPUESTA: ${act.short}`],
+      ]),
+      `🛡️ Este canal forma parte del **sistema de defensa de ${serverName}**.`,
+      '🚷 **No es para hablar, usar comandos ni hacer pruebas.**',
     ].join('\n'),
-    color: hexColor(h.color),
+    color: BLACK,
     fields: [
       {
-        name: '🎯 Para qué sirve este canal',
-        value: '• **Detección temprana:** es un señuelo que caza bots de raid, programas de spam y cuentas robadas antes de que hagan daño en el resto del servidor.\n'
-          + '• **Respuesta automática:** el bot vigila este canal sin descanso, sin que tenga que intervenir nadie del staff.',
+        name: '🎯 ¿Para qué sirve?',
+        value: '🤖 **Caza bots de raid** y programas de spam\n🔓 **Detecta cuentas robadas** antes de que hagan daño\n⚡ **Actúa sola**, al instante y sin descanso',
       },
       {
-        name: '🚨 Aviso importante (léelo)',
-        value: '• **NO escribas** ningún mensaje, emoji ni comando en este canal.\n'
-          + '• **NO hagas pruebas:** cualquier mensaje se trata como un ataque.\n'
-          + `• **Sanción inmediata:** escribir aquí supone ${act.long}.`,
+        name: '🚨 Aviso importante',
+        value: '❌ **No escribas nada:** ni mensajes, ni emojis, ni comandos\n🧪 **No hagas pruebas:** todo se trata como un ataque\n'
+          + `🔨 **Sanción:** escribir aquí supone ${act.long}`,
       },
-      {
-        name: '\u200b',
-        value: `📡 **Estado del sensor:** \`ACTIVO · VIGILANCIA 24/7\`\n⚡ **Respuesta:** \`${act.short}\``,
-      },
+      { name: '📡 Sensor', value: '`🟢 ACTIVO`', inline: true },
+      { name: '⏱️ Vigilancia', value: '`24/7`', inline: true },
+      { name: '⚡ Respuesta', value: `\`${act.short}\``, inline: true },
     ],
-    footer: { text: `${brand.name} Security · Canal trampa activo` },
+    footer: { text: `🛡️ ${brand.name} Security · Canal trampa activo` },
   };
-  if (png) embed.thumbnail = { url: 'attachment://escudo.png' };
-  return { embeds: [embed], files: png ? [{ attachment: png, name: 'escudo.png' }] : [], allowedMentions: { parse: [] } };
+  if (logo) embed.thumbnail = { url: logo };
+  if (banner) embed.image = { url: banner.url };
+  return { embeds: [embed], files: banner ? [banner.file] : [], allowedMentions: { parse: [] } };
 }
 
 /** Publica (y fija) el aviso en el canal trampa. */
@@ -90,7 +79,8 @@ async function publishWarning(guild, cfg, channelId = cfg.honeypot.channel) {
   if (!channelId) throw new Error('Primero elige el canal trampa (o pulsa «Crear el canal trampa»).');
   const ch = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null);
   if (!ch?.isTextBased?.()) throw new Error('No encuentro el canal trampa o el bot no puede verlo.');
-  const msg = await ch.send(await warningPayload(cfg.general.serverName || guild.name, cfg));
+  await emojis.ensure(guild.client);
+  const msg = await ch.send(emojis.swapPayload(await warningPayload(cfg.general.serverName || guild.name, cfg)));
   await msg.pin().catch(() => {});
   // El aviso del propio bot no cuenta: el cursor empieza después de él
   cursors.set(guild.id, { channel: ch.id, last: msg.id });
@@ -164,12 +154,16 @@ async function punish(client, gid, cfg, uid, serverName) {
   }
 }
 
-async function alert(client, cfg, embed) {
+async function alert(client, cfg, embed, banner = null) {
   const ch = cfg.honeypot.logChannel || require('./guard').alertChannel(cfg);
   if (!ch) return false;
   const roles = (cfg.security?.alertRoles || []).slice(0, 5);
+  if (banner) embed.image = { url: banner.url };
+  await emojis.ensure(client);
+  emojis.swap(embed);
   return client.rest.post(Routes.channelMessages(ch), {
     body: { content: roles.length ? roles.map((r) => `<@&${r}>`).join(' ') : undefined, embeds: [embed], allowed_mentions: { parse: [], roles } },
+    files: banner ? [banner.rest] : undefined,
   }).then(() => true).catch(() => false);
 }
 
@@ -235,25 +229,38 @@ async function poll(client, gid, cfg, { getGuild, now = Date.now() } = {}) {
     results.push({ uid, ...res });
     if (res.ok) {
       await require('./moderation').recordAuto(client, gid, cfg, {
-        userId: uid, userName: user.global_name || user.username, guild,
+        userId: uid, userName: user.global_name || user.username, avatar: avatarUrl(user), guild,
         kind: h.action === 'timeout' ? 'timeout' : h.action, durationMs: h.action === 'timeout' ? TIMEOUT_MS : 0,
         reason: 'Escribir en el canal trampa (protección contra bots de raid y cuentas robadas)',
       });
     }
     const preview = String(list[0]?.content || '').replace(/`/g, "'").slice(0, 300);
+    const created = Math.floor(Number((big(uid) >> 22n) + 1420070400000n) / 1000);
+    const young = Date.now() / 1000 - created < 30 * 86400;
     await alert(client, cfg, {
-      title: '🍯 Canal trampa activado',
+      author: { name: `${user.global_name || user.username} · ha caído en la trampa`, icon_url: avatarUrl(user) },
+      title: '🍯 CANAL TRAMPA ACTIVADO ・ intruso cazado',
       description: [
-        `<@${uid}> (**${user.global_name || user.username}** · \`${uid}\`) ha escrito en <#${h.channel}>.`,
-        preview ? `> ${preview.replace(/\n/g, '\n> ')}` : (list[0]?.attachments?.length ? '> 📎 (archivo adjunto)' : null),
-        '',
-        `**Medida:** ${res.text}`,
-        `**Cuenta creada:** <t:${Math.floor(Number((big(uid) >> 22n) + 1420070400000n) / 1000)}:R>`,
+        terminal([
+          ['rojo', '█▓▒░ INTRUSIÓN DETECTADA · CANAL TRAMPA ░▒▓█'],
+          ['amarillo', `▶ INTRUSO: ${user.username}`],
+          res.ok ? ['verde', `▶ ESTADO: NEUTRALIZADO · ${plain(res.text).toUpperCase()}`] : ['rojo', `▶ ESTADO: ${plain(res.text).toUpperCase()}`],
+        ]),
+        preview ? `💬 **Lo que escribió:**\n> ${preview.replace(/\n/g, '\n> ')}` : (list[0]?.attachments?.length ? '💬 **Lo que mandó:** 📎 un archivo adjunto' : null),
       ].filter((x) => x !== null).join('\n').slice(0, 4000),
-      color: res.ok ? 0xF5C518 : 0xED4245,
+      thumbnail: { url: avatarUrl(user) },
+      fields: [
+        { name: '👤 Usuario', value: `<@${uid}>\n\`${user.username}\``, inline: true },
+        { name: '🆔 ID', value: `\`${uid}\``, inline: true },
+        { name: '📍 Canal', value: `<#${h.channel}>`, inline: true },
+        { name: '📅 Cuenta creada', value: `<t:${created}:R>${young ? '\n⚠️ **Cuenta nueva**' : ''}`, inline: true },
+        { name: '💥 Mensajes', value: `\`${list.length}\` borrado(s)`, inline: true },
+        { name: '⚖️ Medida', value: res.text, inline: true },
+      ],
+      color: BLACK,
       timestamp: new Date(now).toISOString(),
-      footer: { text: `${brand.name} · Canal trampa` },
-    });
+      footer: { text: `🛡️ ${brand.name} Security · Canal trampa` },
+    }, await securityAttachment('trapHit'));
   }
   return { news: msgs.length, punished: results.filter((r) => r.ok).length, results };
 }

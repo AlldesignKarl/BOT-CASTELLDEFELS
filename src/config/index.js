@@ -259,6 +259,8 @@ async function setModule(guildId, moduleKey, data) {
     ON CONFLICT(guild_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`, guildId, JSON.stringify(stored), Date.now());
   const cfg = build(stored);
   cache.set(guildId, { cfg, at: Date.now() });
+  // Aspecto del bot por canal: se actualiza el índice canal → nombre/logo
+  if (moduleKey === 'channelLook' || moduleKey === 'honeypot') await require('../bot/modules/channelLook').reindex(guildId, cfg).catch((e) => console.error('[aspecto]', e?.message));
   return cfg[moduleKey];
 }
 

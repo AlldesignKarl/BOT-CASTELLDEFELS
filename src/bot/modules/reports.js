@@ -10,6 +10,10 @@ const { makeEmbed, reply, truncate } = require('../utils/embeds');
 const { getTextChannel, button, row, buildModal, getModalValue, dm } = require('../utils/helpers');
 const { canUse } = require('../utils/permissions');
 const { ts } = require('../utils/time');
+const { securityAttachment } = require('../utils/securityCard');
+const brand = require('../../brand');
+const emojis = require('../utils/emojis');
+const { BLACK, terminal } = require('../utils/secStyle');
 
 const STATUS = {
   abierto: { label: '🟡 Abierto', color: null },
@@ -21,7 +25,7 @@ const OPEN = ['abierto', 'revision'];
 const get = (id) => db.get('SELECT * FROM reports WHERE id = ?', id);
 const isReviewer = (member, cfg) => canUse(member, cfg, cfg.reports.reviewRoles, 'staff');
 
-function staffPayload(cfg, r) {
+function staffPayload(cfg, r, { image } = {}) {
   const c = cfg.reports;
   const st = STATUS[r.status] || STATUS.abierto;
   const open = OPEN.includes(r.status);
@@ -36,7 +40,16 @@ function staffPayload(cfg, r) {
     { name: '📅 Fecha', value: ts(r.created_at, 'R'), inline: true },
     { name: '📌 Estado', value: `${st.label}${r.claimed_by && open ? `\n🙋 Lo lleva <@${r.claimed_by}>` : ''}${r.resolved_by ? `\nPor <@${r.resolved_by}>` : ''}${r.note ? `\n> ${truncate(r.note, 800).replace(/\n/g, '\n> ')}` : ''}`, inline: true },
   );
-  const embed = makeEmbed(cfg, { title: `🚨 Reporte #${r.number}`, color: st.color || c.color, fields, footer: `Reporte #${r.number}` });
+  const embed = makeEmbed(cfg, {
+    title: `🚨 Reporte #${r.number} ・ ${st.label.split(' (')[0]}`,
+    description: [
+      terminal(open ? [['rojo', `█▓▒░ NUEVO REPORTE · #${r.number} ░▒▓█`], ['amarillo', r.claimed_by ? '▶ EN REVISIÓN POR EL STAFF' : '▶ PENDIENTE DE REVISIÓN']] : [[r.status === 'aceptado' ? 'verde' : 'gris', `█▓▒░ REPORTE #${r.number} CERRADO ░▒▓█`], ['blanco', `▶ ${r.status === 'aceptado' ? 'ACEPTADO · SE HAN TOMADO MEDIDAS' : 'RECHAZADO'}`]]),
+      open ? '🔎 **Un miembro ha enviado un reporte.** Revísalo y decide con los botones de abajo.' : '🗂️ **Reporte cerrado.** Queda guardado en el historial.',
+    ].join('\n'),
+    color: BLACK, fields, footer: `🛡️ ${brand.name} Security · Reporte #${r.number}`,
+  });
+  if (image) embed.setImage(image);
+  emojis.swap(embed);
   const components = open ? [row(
     button(`rep:claim:${r.id}`, r.claimed_by ? 'Reclamado' : 'Reclamar', ButtonStyle.Secondary, '🙋', !!r.claimed_by),
     button(`rep:accept:${r.id}`, 'Aceptar', ButtonStyle.Success, '✅'),
@@ -47,9 +60,10 @@ function staffPayload(cfg, r) {
 
 async function refresh(guild, r) {
   if (!r?.message_id) return;
+  await emojis.ensure(guild.client);
   const ch = await getTextChannel(guild, r.channel_id);
   const msg = ch ? await ch.messages.fetch(r.message_id).catch(() => null) : null;
-  if (msg) await msg.edit({ ...staffPayload(getConfig(guild.id), r), allowedMentions: { parse: [] } }).catch(() => {});
+  if (msg) await msg.edit({ ...staffPayload(getConfig(guild.id), r, { image: msg.embeds?.[0]?.image?.url }), allowedMentions: { parse: [] } }).catch(() => {});
 }
 
 async function create(guild, userId, { target, reason, evidence, place }) {
@@ -71,7 +85,14 @@ async function create(guild, userId, { target, reason, evidence, place }) {
     guild.id, number, userId, truncate(target, 300), truncate(reason, 2000), evidence ? truncate(evidence, 1000) : null, place ? truncate(place, 300) : null, now, now);
   const r = await get(ins.lastId);
   const pings = (c.pingRoles || []).slice(0, 5);
-  const msg = await channel.send({ content: pings.length ? pings.map((p) => `<@&${p}>`).join(' ') : undefined, ...staffPayload(cfg, r), allowedMentions: { roles: pings } });
+  const att = await securityAttachment('report');
+  await emojis.ensure(guild.client);
+  const msg = await channel.send({
+    content: pings.length ? pings.map((p) => `<@&${p}>`).join(' ') : undefined,
+    ...staffPayload(cfg, r, { image: att?.url }),
+    files: att ? [att.file] : [],
+    allowedMentions: { roles: pings },
+  });
   await db.run('UPDATE reports SET channel_id = ?, message_id = ? WHERE id = ?', channel.id, msg.id, r.id);
   return { ...r, channel_id: channel.id, message_id: msg.id };
 }
@@ -111,8 +132,23 @@ async function publishPanel(guild, channelId) {
   const c = cfg.reports;
   const channel = await getTextChannel(guild, channelId || c.panelChannel);
   if (!channel) throw new Error('No hay canal para el panel de reportes o el bot no puede verlo.');
+  const att = await securityAttachment('reportsPanel');
+  const embed = makeEmbed(cfg, {
+    title: c.panelTitle,
+    description: c.panelDescription,
+    color: BLACK,
+    fields: [
+      { name: '📝 Qué puedes reportar', value: '⚔️ Antirrol, RDM o VDM\n🤬 Insultos o acoso\n🕵️ Hacks, exploits o bugs\n💸 Estafas o enlaces raros', inline: true },
+      { name: '🔒 Cómo funciona', value: '1️⃣ Pulsa **Reportar**\n2️⃣ Rellena el formulario\n3️⃣ El staff lo revisa\n4️⃣ Te avisamos por privado', inline: true },
+    ],
+    footer: `🛡️ ${brand.name} Security · Tus reportes son privados`,
+  });
+  if (att) embed.setImage(att.url);
+  await emojis.ensure(guild.client);
+  emojis.swap(embed);
   await channel.send({
-    embeds: [makeEmbed(cfg, { title: c.panelTitle, description: c.panelDescription, color: c.color })],
+    embeds: [embed],
+    files: att ? [att.file] : [],
     components: [row(button('rep:new', 'Reportar', ButtonStyle.Danger, '🚨'))],
   });
   return channel;
@@ -120,6 +156,7 @@ async function publishPanel(guild, channelId) {
 
 async function handle(interaction, action, args) {
   const guild = interaction.guild;
+  if (['claim'].includes(action)) await emojis.ensure(interaction.client);
   const cfg = getConfig(guild.id);
   const id = Number(args[0]);
   try {
@@ -145,7 +182,7 @@ async function handle(interaction, action, args) {
       if (!r || r.guild_id !== guild.id || !OPEN.includes(r.status)) return reply.error(interaction, 'Ese reporte ya no está abierto.');
       const done = (await db.run(`UPDATE reports SET claimed_by = ?, status = 'revision', updated_at = ? WHERE id = ? AND claimed_by IS NULL`, interaction.user.id, Date.now(), id)).changes;
       if (!done) return reply.info(interaction, 'Otra persona del staff ya lo ha reclamado.');
-      await interaction.update({ ...staffPayload(cfg, await get(id)), allowedMentions: { parse: [] } });
+      await interaction.update({ ...staffPayload(cfg, await get(id), { image: interaction.message?.embeds?.[0]?.image?.url }), allowedMentions: { parse: [] } });
       return null;
     }
     if (action === 'accept' || action === 'reject') {

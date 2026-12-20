@@ -15,6 +15,9 @@ const { Routes, PermissionFlagsBits, ChannelType } = require('discord.js');
 const db = require('../../database');
 const { getConfig, setModule } = require('../../config');
 const brand = require('../../brand');
+const { securityAttachment } = require('../utils/securityCard');
+const emojis = require('../utils/emojis');
+const { BLACK, terminal, plain } = require('../utils/secStyle');
 
 const EPOCH = 1420070400000n;
 const LEVELS = {
@@ -146,12 +149,16 @@ function alertChannel(cfg) {
   return cfg.shield.alertChannel || require('./guard').alertChannel(cfg);
 }
 
-async function alert(client, cfg, embed, { ping = false } = {}) {
+async function alert(client, cfg, embed, { ping = false, banner = null } = {}) {
   const ch = alertChannel(cfg);
   if (!ch) return false;
   const roles = ping ? (cfg.security?.alertRoles || []).slice(0, 5) : [];
+  if (banner) embed.image = { url: banner.url };
+  await emojis.ensure(client);
+  emojis.swap(embed);
   return client.rest.post(Routes.channelMessages(ch), {
     body: { content: roles.length ? roles.map((x) => `<@&${x}>`).join(' ') : undefined, embeds: [embed], allowed_mentions: { parse: [], roles } },
+    files: banner ? [banner.rest] : undefined,
   }).then(() => true).catch(() => false);
 }
 
@@ -168,6 +175,7 @@ async function scan(client, gid, cfg, messages, { memberRoles, isExemptUser, now
     if (exemptCh.has(m.channel_id)) continue;
     // Webhooks hackeados: estafa o @everyone desde un webhook → se borra el webhook
     if (m.webhook_id) {
+      if (await require('./channelLook').isOwnWebhook(m.channel_id, m.webhook_id)) continue; // mensajes del propio bot (aspecto por canal)
       const hit = analyze({ ...m, author: { id: m.webhook_id } }, cfg, { level: s.level });
       if (hit && hit.severity !== 'low') found.push({ m, hit: { ...hit, severity: 'high', reasons: ['🪝 Webhook enviando contenido peligroso (posible webhook robado)', ...hit.reasons] }, webhook: m.webhook_id });
       continue;
@@ -218,6 +226,7 @@ async function scan(client, gid, cfg, messages, { memberRoles, isExemptUser, now
       if (kind && !measure.startsWith('❌')) {
         await require('./moderation').recordAuto(client, gid, cfg, {
           userId: who, userName: worst.m.author.global_name || worst.m.author.username, kind,
+          avatar: worst.m.author.avatar ? `https://cdn.discordapp.com/avatars/${who}/${worst.m.author.avatar}.png?size=128` : `https://cdn.discordapp.com/embed/avatars/${Number((BigInt(who) >> 22n) % 6n)}.png`,
           durationMs: act === 'timeout1h' ? 3_600_000 : act === 'timeout1d' ? 86_400_000 : 0,
           reason: `Escudo antirraid: ${reasons.map((r) => r.replace(/[`*]/g, '')).slice(0, 3).join(' · ')}`,
         });
@@ -226,23 +235,46 @@ async function scan(client, gid, cfg, messages, { memberRoles, isExemptUser, now
     if (worst.hit.severity === 'high') threats++;
     const m = worst.m;
     const preview = String(m.content || '').replace(/`/g, "'").slice(0, 350);
-    const sevLabel = { high: '🔴 ALTA', medium: '🟠 MEDIA', low: '🟡 BAJA' }[worst.hit.severity];
+    const sev = worst.hit.severity;
+    const sevLabel = { high: '🔴 ALTA', medium: '🟠 MEDIA', low: '🟡 BAJA' }[sev];
+    const created = worst.webhook ? null : Math.floor(Number((BigInt(who) >> 22n) + EPOCH) / 1000);
+    const name = m.author.global_name || m.author.username;
+    const av = m.author.avatar ? `https://cdn.discordapp.com/avatars/${m.author.id}/${m.author.avatar}.png?size=128` : `https://cdn.discordapp.com/embed/avatars/${Number((BigInt(m.author.id || 0) >> 22n) % 6n)}.png`;
+    const fields = worst.webhook
+      ? [
+        { name: '🪝 Webhook', value: `\`${worst.webhook}\`\n${m.author.username || 'sin nombre'}`, inline: true },
+        { name: '📍 Canal', value: `<#${m.channel_id}>`, inline: true },
+        { name: '🚦 Nivel', value: sevLabel, inline: true },
+      ]
+      : [
+        { name: '👤 Usuario', value: `<@${who}>\n\`${m.author.username}\``, inline: true },
+        { name: '🆔 ID', value: `\`${who}\``, inline: true },
+        { name: '📍 Canal', value: `<#${m.channel_id}>`, inline: true },
+        { name: '📅 Cuenta creada', value: `<t:${created}:R>${Date.now() / 1000 - created < 30 * 86400 ? '\n⚠️ **Cuenta nueva**' : ''}`, inline: true },
+        { name: '🚦 Nivel', value: sevLabel, inline: true },
+        { name: '🗑️ Borrados', value: `\`${deleted}\` mensaje(s)`, inline: true },
+      ];
+    fields.push(
+      { name: '🔎 Qué se ha detectado', value: reasons.map((r) => `› ${r}`).join('\n').slice(0, 1024) },
+      { name: '⚖️ Medida tomada', value: measure.slice(0, 1024) },
+    );
     await alert(client, cfg, {
-      title: `🛡️ Escudo antirraid · amenaza ${sevLabel}`,
+      author: { name: worst.webhook ? 'Webhook sospechoso' : `${name} · amenaza neutralizada`, icon_url: av },
+      title: `🛡️ ESCUDO ANTIRRAID ・ amenaza ${sevLabel}`,
       description: [
-        worst.webhook ? `Webhook \`${worst.webhook}\` en <#${m.channel_id}>` : `<@${who}> (**${m.author.global_name || m.author.username}** · \`${who}\`) en <#${m.channel_id}>`,
-        preview ? `> ${preview.replace(/\n/g, '\n> ')}` : null,
-        '',
-        '**Qué se ha detectado:**',
-        ...reasons.map((r) => `• ${r}`),
-        '',
-        `**Medida:** ${measure}${deleted ? ` · 🗑️ ${deleted} mensaje(s) borrado(s)` : ''}`,
-        worst.webhook ? null : `**Cuenta creada:** <t:${Math.floor(Number((BigInt(who) >> 22n) + EPOCH) / 1000)}:R>`,
+        terminal([
+          sev === 'high' ? ['rojo', '█▓▒░ AMENAZA ALTA · ATAQUE BLOQUEADO ░▒▓█'] : ['amarillo', `█▓▒░ AMENAZA ${sev === 'medium' ? 'MEDIA' : 'BAJA'} · ACTIVIDAD SOSPECHOSA ░▒▓█`],
+          ['amarillo', `▶ DETECCIÓN: ${plain(reasons[0]).replace(/\s*\(.*$/, '').toUpperCase()}`],
+          measure.startsWith('❌') ? ['rojo', `▶ ESTADO: ${plain(measure).toUpperCase()}`] : ['verde', '▶ ESTADO: NEUTRALIZADA'],
+        ]),
+        preview ? `💬 **Mensaje:**\n> ${preview.replace(/\n/g, '\n> ')}` : null,
       ].filter((x) => x !== null).join('\n').slice(0, 4000),
-      color: worst.hit.severity === 'high' ? 0xED4245 : worst.hit.severity === 'medium' ? 0xF97316 : 0xEAB308,
+      thumbnail: { url: av },
+      fields,
+      color: BLACK,
       timestamp: new Date(now).toISOString(),
-      footer: { text: `${brand.name} · Escudo antirraid` },
-    }, { ping: worst.hit.severity === 'high' });
+      footer: { text: `🛡️ ${brand.name} Security · Escudo antirraid` },
+    }, { ping: sev === 'high', banner: await securityAttachment(sev === 'high' ? 'threatHigh' : sev === 'medium' ? 'threatMedium' : 'threatLow') });
   }
 
   // Muchos ataques a la vez → cierre de emergencia del servidor
@@ -254,12 +286,25 @@ async function scan(client, gid, cfg, messages, { memberRoles, isExemptUser, now
       threatsByGuild.set(gid, []);
       const res = await require('./lockdown').lockGuild(client, gid, { reason: 'Escudo antirraid: varios ataques a la vez', by: client.user?.id }).catch((e) => ({ error: e.message }));
       await alert(client, cfg, {
-        title: '🚨 RAID DETECTADO · servidor cerrado',
-        description: `Se han detectado **${list.length} ataques** en menos de 3 minutos. ${res?.error ? `❌ No se ha podido cerrar el servidor: ${res.error}` : `🔒 He cerrado **${res?.locked || 0} canales** (nadie puede escribir).`}\n\nCuando esté todo bajo control, usa \`/desbloqueo servidor\`.`,
-        color: 0xED4245,
+        title: '🚨 RAID DETECTADO ・ servidor cerrado 🔒',
+        description: [
+          terminal([
+            ['rojo', '█▓▒░ ALERTA MÁXIMA · RAID EN CURSO ░▒▓█'],
+            ['amarillo', `▶ ATAQUES: ${list.length} EN MENOS DE 3 MINUTOS`],
+            res?.error ? ['rojo', '▶ SERVIDOR: NO SE HA PODIDO CERRAR'] : ['rojo', `▶ SERVIDOR: CERRADO · ${res?.locked || 0} CANALES`],
+          ]),
+          res?.error ? `❌ **No se ha podido cerrar el servidor:** ${res.error}` : '🔒 **He cerrado el servidor:** nadie puede escribir salvo el staff.',
+        ].join('\n'),
+        fields: [
+          { name: '💥 Ataques', value: `\`${list.length}\` en menos de 3 min`, inline: true },
+          { name: '🔒 Canales cerrados', value: `\`${res?.locked || 0}\``, inline: true },
+          { name: '👮 Staff', value: 'Avisado', inline: true },
+          { name: '🛠️ Qué hacer ahora', value: '1️⃣ Revisa los avisos de arriba\n2️⃣ Banea a quien haga falta\n3️⃣ Cuando esté todo bajo control, usa `/desbloqueo servidor`' },
+        ],
+        color: BLACK,
         timestamp: new Date(now).toISOString(),
-        footer: { text: `${brand.name} · Escudo antirraid` },
-      }, { ping: true });
+        footer: { text: `🛡️ ${brand.name} Security · Escudo antirraid` },
+      }, { ping: true, banner: await securityAttachment('raid') });
     }
   }
   return { threats, found: found.length };

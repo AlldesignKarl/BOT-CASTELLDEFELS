@@ -284,6 +284,7 @@ async function runScheduledTasks(client, { lockMs = 50_000 } = {}) {
     await staff.processInactivity(client).catch((e) => console.error('[tareas] inactividad', e?.message || e));
     await require('./modules/shifts').processShifts(client).catch((e) => console.error('[tareas] turnos', e?.message || e));
     await require('./modules/birthdays').processBirthdays(client).catch((e) => console.error('[tareas] cumpleaños', e?.message || e));
+    await require('./utils/emojis').ensure(client, { upload: true }).catch(() => {});
     await db.cleanup().catch(() => {});
   } finally {
     await db.kvDel('scheduler').catch(() => {});
