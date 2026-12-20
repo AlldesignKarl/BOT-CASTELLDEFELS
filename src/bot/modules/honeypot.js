@@ -1,7 +1,8 @@
 /**
  * Canal trampa (honeypot): un canal señuelo en el que nadie debe escribir.
  * Los bots de raid y las cuentas robadas escriben en todos los canales que ven; en cuanto alguien escribe
- * aquí, se le banea (o expulsa / aísla) y se borran sus mensajes.
+ * aquí, se borra su mensaje y se le banea (o expulsa / aísla). Solo se libran el dueño y los administradores
+ * (a ellos se les borra el mensaje igualmente).
  *
  * Lo revisa el vigía de cada minuto (modWatch). Como el resto del vigía, en una revisión sin novedades no
  * toca la base de datos: el cursor va en memoria y solo se guarda cuando hay mensajes nuevos.
@@ -103,19 +104,47 @@ async function createChannel(guild, cfg) {
   return created;
 }
 
-/** ¿Hay que dejarle en paz? (dueño, bot, confianza, staff y roles exentos) */
-function isExempt(cfg, uid, roles, { ownerId, botId, guildRoles }) {
+/**
+ * ¿Se le deja sin sanción? Solo al dueño, al propio bot, a los administradores (rol con «Administrador»)
+ * y a los roles que se hayan puesto a mano como exentos. Su mensaje se borra igualmente.
+ */
+function isExempt(cfg, uid, roles, { ownerId, botId, guildRoles, guildId }) {
   const h = cfg.honeypot;
   if (uid === ownerId || uid === botId) return true;
-  if ((cfg.security?.trustedUsers || []).includes(uid)) return true;
   if (!roles) return false;
   if ((h.exemptRoles || []).some((r) => roles.includes(r))) return true;
-  if (h.exemptStaff) {
-    const staffRoles = [...(cfg.general.fundacionRoles || []), ...(cfg.general.adminRoles || []), ...(cfg.general.staffRoles || [])];
-    if (staffRoles.some((r) => roles.includes(r))) return true;
-    if (guildRoles && roles.some((r) => { const role = guildRoles.get(r); return role && (BigInt(role.permissions?.bitfield ?? role.permissions ?? 0) & STAFF_PERMS); })) return true;
+  if (h.exemptStaff !== false && guildRoles) {
+    const perms = (r) => { const role = guildRoles.get(r); return role ? BigInt(role.permissions?.bitfield ?? role.permissions ?? 0) : 0n; };
+    // @everyone también cuenta (su id es el del servidor)
+    if ([...roles, guildId].some((r) => r && (perms(r) & PermissionFlagsBits.Administrator))) return true;
   }
   return false;
+}
+
+/** Roles del servidor con sus permisos (de la caché o, si no hay, directamente de Discord). */
+async function rolesMap(client, gid, guild) {
+  if (guild?.roles?.cache?.size) return guild.roles.cache;
+  const list = await client.rest.get(Routes.guildRoles(gid)).catch(() => []);
+  return new Map((list || []).map((r) => [r.id, r]));
+}
+
+/** Borra mensajes del canal trampa: en bloque si son recientes, uno a uno si no. Devuelve cuántos. */
+async function wipe(client, channelId, ids) {
+  let n = 0;
+  const fresh = ids.filter((id) => Date.now() - Number((big(id) >> 22n) + 1420070400000n) < 13 * 86_400_000);
+  const old = ids.filter((id) => !fresh.includes(id));
+  for (let i = 0; i < fresh.length; i += 100) {
+    const part = fresh.slice(i, i + 100);
+    try {
+      if (part.length >= 2) await client.rest.post(Routes.channelBulkDelete(channelId), { body: { messages: part }, reason: 'Canal trampa' });
+      else await client.rest.delete(Routes.channelMessage(channelId, part[0]), { reason: 'Canal trampa' });
+      n += part.length;
+    } catch {
+      for (const id of part) await client.rest.delete(Routes.channelMessage(channelId, id), { reason: 'Canal trampa' }).then(() => { n += 1; }).catch(() => {});
+    }
+  }
+  for (const id of old) await client.rest.delete(Routes.channelMessage(channelId, id), { reason: 'Canal trampa' }).then(() => { n += 1; }).catch(() => {});
+  return n;
 }
 
 async function sendDm(client, uid, payload) {
@@ -204,28 +233,42 @@ async function poll(client, gid, cfg, { getGuild, now = Date.now() } = {}) {
   st.last = last;
   await db.kvSet(kvKey(gid), { channel: h.channel, last }).catch(() => {});
 
+  // Todo lo que se escriba en el canal trampa se borra (persona, bot o webhook), menos lo del propio ASTRIX
+  const botId = client.user?.id || (await client.rest.get(Routes.user('@me')).catch(() => null))?.id || null;
+  const look = require('./channelLook');
+  const toWipe = [];
   const byUser = new Map();
   for (const m of msgs) {
-    if (!m.author || m.author.bot || m.webhook_id || ![0, 19, 20].includes(m.type ?? 0)) continue;
-    if (!byUser.has(m.author.id)) byUser.set(m.author.id, { user: m.author, msgs: [] });
-    byUser.get(m.author.id).msgs.push(m);
+    if (!m.author || m.pinned || m.author.id === botId) continue;
+    if (m.webhook_id) {
+      if (!(await look.isOwnWebhook(h.channel, m.webhook_id).catch(() => false))) toWipe.push(m.id);
+      continue; // un webhook no se puede banear: se borra su mensaje y ya
+    }
+    toWipe.push(m.id);
+    // Quién lo ha escrito: en un comando (/…) de otro bot, quien lo usó; los avisos del sistema
+    // (por ejemplo «X se ha unido») se borran pero no cuentan como escribir
+    const type = m.type ?? 0;
+    const who = [20, 23].includes(type) ? (m.interaction_metadata?.user || m.interaction?.user) : ([0, 19].includes(type) ? m.author : null);
+    if (!who?.id || who.id === botId) continue;
+    if (!byUser.has(who.id)) byUser.set(who.id, { user: who, msgs: [] });
+    byUser.get(who.id).msgs.push(m);
   }
-  if (!byUser.size) return { news: msgs.length, punished: 0 };
+  const wiped = toWipe.length ? await wipe(client, h.channel, toWipe) : 0;
+  if (!byUser.size) return { news: msgs.length, punished: 0, wiped };
 
   const guild = getGuild ? await getGuild(gid).catch(() => null) : null;
-  const ownerId = guild?.ownerId || null;
-  const botId = client.user?.id || null;
+  const ownerId = guild?.ownerId || (await client.rest.get(Routes.guild(gid)).catch(() => null))?.owner_id || null;
+  const guildRoles = await rolesMap(client, gid, guild);
   const serverName = cfg.general.serverName || guild?.name || 'el servidor';
   const results = [];
   for (const [uid, { user, msgs: list }] of byUser) {
     const member = await client.rest.get(Routes.guildMember(gid, uid)).catch(() => null);
-    if (isExempt(cfg, uid, member?.roles || null, { ownerId, botId, guildRoles: guild?.roles?.cache })) {
+    if (isExempt(cfg, uid, member?.roles || null, { ownerId, botId, guildRoles, guildId: gid })) {
       results.push({ uid, exempt: true });
       continue;
     }
     if (!(await db.lock(`hp:${gid}:${uid}`, 10 * 60_000))) continue; // ya se está sancionando
-    // Se borran sus mensajes del canal trampa (el baneo también borra los del resto del servidor)
-    for (const m of list) await client.rest.delete(Routes.channelMessage(h.channel, m.id), { reason: 'Canal trampa' }).catch(() => {});
+    // El baneo (y el softban) borra también lo que haya escrito en el resto del servidor
     const res = member ? await punish(client, gid, cfg, uid, serverName) : { ok: false, text: '🚪 Ya se había ido del servidor' };
     results.push({ uid, ...res });
     if (res.ok) {
@@ -263,7 +306,7 @@ async function poll(client, gid, cfg, { getGuild, now = Date.now() } = {}) {
       footer: { text: `🛡️ ${brand.name} Security · Canal trampa` },
     }, await securityAttachment('trapHit'), gid);
   }
-  return { news: msgs.length, punished: results.filter((r) => r.ok).length, results };
+  return { news: msgs.length, punished: results.filter((r) => r.ok).length, wiped, results };
 }
 
 function forget(gid) {

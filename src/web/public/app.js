@@ -1074,7 +1074,21 @@
     };
     const lockdown = (on) => modal(on ? '🚨 Cerrar todo el servidor' : '🔓 Abrir el servidor',
       h('p', on ? (G.config.security?.lockdownStaff === false ? 'Nadie podrá escribir salvo el staff hasta que lo abras.' : 'Nadie podrá escribir, tampoco el staff, hasta que lo abras. Solo el dueño y quien tenga Administrador (Discord no deja bloquearlos).') + ' Se avisa en el servidor, al staff y en los registros de ASTRIX. Tarda unos segundos.' : 'Todos los canales vuelven a tener exactamente los permisos que tenían antes del cierre.'),
-      { okText: on ? 'Cerrar el servidor' : 'Abrir el servidor', danger: on, onOk: async () => { const r = await api('POST', `/guilds/${gid}/security-center/lockdown`, { on }); toast(r.message); load(); } });
+      { okText: on ? 'Cerrar el servidor' : 'Abrir el servidor', danger: on, onOk: async () => { const r = await api('POST', `/guilds/${gid}/security-center/lockdown`, { on }); toast(r.message); load(); if (on) setTimeout(() => lockReport(r), 250); } });
+    // Resultado del cierre, comprobado con los permisos reales de Discord
+    const lockReport = (r) => {
+      const c = r.check;
+      if (!c) return;
+      const bad = c.open.length > 0;
+      modal(bad ? '⚠️ Cierre incompleto' : '✅ Cierre comprobado', h('div.lock-report',
+        bad
+          ? [h('p', 'He mirado los permisos reales de Discord y estos roles todavía pueden escribir en algún canal:'),
+            h('ul', c.open.map((o) => h('li', h('b', o.role), ` · en ${o.channels} canal(es)`))),
+            h('p.muted', 'Suele ser porque el rol de ASTRIX está por debajo de esos roles o no tiene permiso en esos canales. Arreglo: en Discord, Ajustes del servidor → Roles, arrastra el rol del bot arriba del todo (o dale Administrador al bot) y vuelve a cerrar.')]
+          : h('p', `He mirado los permisos reales de Discord: ningún rol normal puede escribir en los ${r.total} canales.`),
+        c.admins.length ? h('p', '👑 Pueden escribir siempre porque tienen ', h('b', 'Administrador'), ` (Discord no deja bloquearlos): ${c.admins.join(', ')}.`) : null,
+        h('p.muted', 'Tú, como dueño, también puedes escribir siempre. Para verlo como los demás: en Discord, Ajustes del servidor → Roles → @everyone → «Ver el servidor como este rol».')), { okText: 'Entendido' });
+    };
     const draw = (d) => {
       const off = d.protections.filter((p) => !p.on).length;
       const recentHigh = d.events.filter((e) => e.level === 'high' && Date.now() - e.t < 86_400_000).length;

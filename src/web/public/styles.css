@@ -1121,3 +1121,7 @@ select.input option, select.input optgroup { background: #2f2f2f; }
 
 .landing .glow.a { opacity: .22; }
 .landing .glow.b { opacity: .14; }
+
+.lock-report p { margin: 0 0 10px; line-height: 1.55; }
+.lock-report ul { margin: 0 0 12px; padding-left: 20px; line-height: 1.7; }
+.lock-report b { color: #fff; }

@@ -72,7 +72,7 @@ module.exports = [
         if (sub === 'servidor') {
           if (!isAdmin(interaction.member, cfg)) return reply.error(interaction, 'Solo Administración puede cerrar todo el servidor.');
           const r = await lockdown.lockGuild(interaction.client, interaction.guildId, { reason, by });
-          return reply.success(interaction, `🚨 **Servidor cerrado**: ${r.locked} canal(es) cerrados${r.failed ? ` (${r.failed} no se han podido: al bot le falta permiso)` : ''}. ${r.staffToo ? 'No escribe nadie, tampoco el staff (solo el dueño y quien tenga Administrador).' : 'Solo el staff puede escribir.'}\nSe ha avisado en el servidor y en los registros. Para abrirlo todo como estaba: \`/desbloqueo servidor\`.`);
+          return reply.success(interaction, `🚨 **Servidor cerrado**: ${r.locked} canal(es) cerrados${r.failed ? ` (${r.failed} no se han podido: al bot le falta permiso)` : ''}. ${r.staffToo ? 'No escribe nadie, tampoco el staff (solo el dueño y quien tenga Administrador).' : 'Solo el staff puede escribir.'}${r.check?.open?.length ? `\n⚠️ **Aún pueden escribir:** ${r.check.open.map((o) => `${o.role} (${o.channels} canales)`).join(', ').slice(0, 600)}. Sube el rol del bot arriba del todo en Ajustes → Roles y vuelve a cerrar.` : '\n✅ Comprobado: ningún rol normal puede escribir.'}${r.check?.admins?.length ? `\n👑 Con Administrador (no se pueden bloquear): ${r.check.admins.join(', ').slice(0, 300)}.` : ''}\nSe ha avisado en el servidor y en los registros. Para abrirlo todo como estaba: \`/desbloqueo servidor\`.`);
         }
       } catch (err) {
         return reply.error(interaction, err.message);
