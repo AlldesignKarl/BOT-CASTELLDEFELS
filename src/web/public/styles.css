@@ -1125,3 +1125,17 @@ select.input option, select.input optgroup { background: #2f2f2f; }
 .lock-report p { margin: 0 0 10px; line-height: 1.55; }
 .lock-report ul { margin: 0 0 12px; padding-left: 20px; line-height: 1.7; }
 .lock-report b { color: #fff; }
+
+/* ── Aviso de cierre: vista previa a la derecha ── */
+.ld-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.ld-grid > .card { margin: 0; }
+.ld-side { position: sticky; top: 84px; }
+.ld-side .card { margin: 0; }
+.ld-tabs { display: flex; gap: 8px; margin: 4px 0 12px; }
+.ld-tabs .btn.on { background: var(--card-3, #3a3a3a); border-color: #6d5dfc; color: #fff; }
+.ld-where { font-size: 12px; font-weight: 700; color: #949ba4; padding: 0 0 8px; border-bottom: 1px solid #3f4147; margin-bottom: 10px; }
+.ld-ping { margin: 2px 0 2px; font-size: 14px; }
+.ld-img { display: block; width: 100%; border-radius: 6px; margin-top: 10px; background: #0b0b0d; }
+.dc-ansi .w { color: #dbdee1; }
+.dc-embed.black .f { font-size: 12px; color: #949ba4; margin-top: 8px; }
+@media (max-width: 1100px) { .ld-grid { grid-template-columns: 1fr; } .ld-side { position: static; } }

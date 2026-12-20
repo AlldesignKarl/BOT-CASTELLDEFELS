@@ -1164,7 +1164,9 @@
       state.dirty = JSON.stringify(state.draft) !== JSON.stringify(G.config[mod.key]);
       savebar(mod);
       if (preview) renderPreview(preview, mod, state.draft);
+      if (lockPrev) lockPrev();
     };
+    let lockPrev = null;
 
     // Interruptor principal en la cabecera
     let enable = null;
@@ -1210,7 +1212,17 @@
       }
       for (const [title, fs] of sections) {
         const m = /^(\p{Extended_Pictographic}\uFE0F?)\s*(.*)$/u.exec(title);
-        cards.push(card(m ? m[1] : '⚙️', m ? m[2] : title, null, fs));
+        const c = card(m ? m[1] : '⚙️', m ? m[2] : title, null, fs);
+        if (mod.key === 'security' && /Aviso de cierre/.test(title)) {
+          const box = h('div.dc');
+          let tab = 'locked';
+          const tabs = h('div.ld-tabs', [['locked', '🔒 Al cerrar'], ['unlocked', '🔓 Al abrir']].map(([k, l]) => h('button.btn.small', { type: 'button', class: k === tab ? 'on' : '', onclick: (e) => { tab = k; tabs.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === e.currentTarget)); lockPrev(); } }, l)));
+          lockPrev = () => box.replaceChildren(lockdownPreview(state.draft, tab));
+          lockPrev();
+          cards.push(h('div.ld-grid', c, h('div.ld-side', h('div.card',
+            h('div.card-head', tile('👁️', mod.group, 'sm'), h('div.grow', h('h3', 'Vista previa'), h('p', 'Así saldrá el aviso en Discord'))),
+            tabs, box, h('p.preview-note', '{servidor}, {motivo} y {por} se cambian por datos de ejemplo. Cambia mientras escribes.')))));
+        } else cards.push(c);
       }
     } else {
       if (basic.length) cards.push(card('⚙️', 'Ajustes', 'Canales, roles y comportamiento', basic));
@@ -2013,6 +2025,39 @@
     s = s.replace(/^&gt; (.*)$/gm, '<span style="border-left:4px solid #4e5058;padding-left:8px;display:inline-block">$1</span>');
     s = s.replace(/&lt;#\d+&gt;/g, '<span class="mention">#canal</span>').replace(/&lt;@&amp;\d+&gt;/g, '<span class="mention">@rol</span>').replace(/&lt;a?:(\w+):\d+&gt;/g, ':$1:');
     return s;
+  }
+
+  /** Vista previa del aviso de cierre / apertura del servidor (igual que lo manda el bot). */
+  function lockdownPreview(c, kind) {
+    const G = state.guild;
+    const locked = kind === 'locked';
+    const server = G.config.general?.serverName || G.guild.name;
+    const who = state.me?.user?.globalName || state.me?.user?.username || 'Staff';
+    const vars = (t) => String(t || '').replace(/\{(servidor|server)\}/gi, server).replace(/\{motivo\}/gi, 'Raid en curso').replace(/\{por\}/gi, `@${who}`);
+    const all = c.lockdownStaff !== false;
+    const title = vars(locked ? (c.lockdownTitle || '🚨 SERVIDOR CERRADO ・ cierre de emergencia') : (c.lockdownOpenTitle || '🔓 SERVIDOR ABIERTO ・ vuelta a la normalidad'));
+    const text = vars(locked ? (c.lockdownText ?? '') : (c.lockdownOpenText ?? ''));
+    const ansi = (lines) => h('pre.dc-ansi', lines.map(([k, t]) => h('span', { class: k }, t + '\n')));
+    const ping = locked && ['here', 'everyone'].includes(c.lockdownPing) ? c.lockdownPing : null;
+    const ch = (G.channels || []).find((x) => x.id === c.lockdownChannel);
+    return h('div', { style: 'display:contents' },
+      h('div.ld-where', ch ? `# ${ch.name}` : '# canal del sistema (o el primero que vean todos)'),
+      h('div.dc-msg',
+        imgOr(botLook().avatar, '🤖'),
+        h('div', { style: 'flex:1;min-width:0' },
+          h('div', h('span.dc-name', botLook().name), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 03:12')),
+          ping ? h('div.ld-ping', h('span.mention', `@${ping}`)) : null,
+          h('div.dc-embed.black',
+            h('div.t', { html: md(title.slice(0, 256)) }),
+            locked ? ansi([['r', '█▓▒░ CIERRE DE EMERGENCIA ░▒▓█'], ['y', all ? '▶ NADIE PUEDE ESCRIBIR' : '▶ SOLO EL STAFF PUEDE ESCRIBIR']])
+              : ansi([['g', '█▓▒░ SERVIDOR REABIERTO ░▒▓█'], ['w', '▶ TODO BAJO CONTROL']]),
+            text.trim() ? h('div.d', { html: md(text.slice(0, 4000)) }) : null,
+            h('div.dc-fields',
+              locked ? h('div', h('b', '📝 Motivo'), h('span', 'Raid en curso')) : null,
+              h('div', h('b', '👮 Por'), h('span.mention', `@${who}`)),
+              h('div', h('b', '🛡️ Estado'), h('code', locked ? '🔴 CERRADO' : '🟢 ABIERTO'))),
+            c.lockdownBanner === false ? null : h('img.ld-img', { src: locked ? '/lockdown-cierre.jpg' : '/sec-banner/abierto.jpg', alt: '', loading: 'lazy' }),
+            h('div.f', '🛡️ ASTRIX Security · Cierre de emergencia')))));
   }
 
   /** Vista previa del diseño moderno (contenedor de Discord con barra de color e imagen grande). */

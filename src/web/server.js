@@ -1394,6 +1394,7 @@ function createApp() {
   });
   // Banners de ASTRIX Security (los mismos que salen en Discord) para la portada
   const PUBLIC_BANNERS = {
+    abierto: ['unlocked', { title: 'SERVIDOR ABIERTO', sub: 'Ya podéis volver a escribir con normalidad' }],
     trap: ['trap'], raid: ['raid'], amenaza: ['threatHigh'], suplantacion: ['impostor'], antinuke: ['nuke'], trampa: ['trapHit'],
     escaner: ['scan', { title: 'NOTA 96/100 · A', sub: 'Escáner de seguridad · servidor blindado', pills: [['0 CRÍTICOS', '#22C55E'], ['0 RIESGOS', '#22C55E'], ['14 BIEN', '#22C55E']] }],
   };
@@ -1404,6 +1405,11 @@ function createApp() {
     if (!buf) return res.status(503).end();
     res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=86400' });
     return res.send(buf);
+  });
+  // Imagen del aviso de cierre (la misma que manda el bot), para la vista previa del panel
+  app.get('/lockdown-cierre.jpg', (req, res) => {
+    res.set({ 'Cache-Control': 'public, max-age=3600' });
+    return res.sendFile(path.join(__dirname, '../../assets/lockdown-cierre.jpg'), (err) => { if (err && !res.headersSent) res.status(404).end(); });
   });
   app.get('/brand-logo', (req, res) => {
     if (!BRAND_LOGO) return res.status(404).end();
