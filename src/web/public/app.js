@@ -329,6 +329,16 @@
           h('div.trust', h('span', 'Actúa en segundos'), h('span', 'Inicio de sesión seguro con Discord'), h('span', 'Funciona 24/7')),
           h('div#setup')),
         h('div.mock', h('div.mock-inner', h('div.mock-bar', h('i'), h('i'), h('i'), h('span.mock-title', '# 🛡️・antirraid')), demoEmbed))),
+      h('div.l-stats',
+        h('div.l-stat', h('b.grad-text', { 'data-count': '1' }, '12'), h('span', 'protecciones activas a la vez')),
+        h('div.l-stat', h('b.grad-text', '< 1 s'), h('span', 'en reaccionar a un ataque')),
+        h('div.l-stat', h('b.grad-text', '24/7'), h('span', 'vigilando, aunque no estés')),
+        h('div.l-stat', h('b.grad-text', '0-100'), h('span', 'nota de seguridad del servidor'))),
+      (() => {
+        const tags = ['💣 Antinuke', '🚪 Antirraid', '🛡️ Escudo antiestafas', '🍯 Canal trampa', '🎭 Antisuplantación', '👑 Permisos peligrosos', '⚙️ Ajustes protegidos', '🤖 Bots no autorizados', '🔒 Cierre de emergencia', '🧒 Cuentas nuevas', '🔍 Escáner con nota', '🔗 Enlaces maliciosos'];
+        const row = () => tags.map((t) => h('span.tag', h('i'), t));
+        return h('div.l-marquee', { 'aria-hidden': 'true' }, h('div.track', row(), row()));
+      })(),
       h('section.section',
         h('div.sec-kicker', 'ASTRIX SECURITY'),
         h('h2', 'Seguridad de verdad, no de adorno'),
@@ -1099,7 +1109,7 @@
             leds),
           gauge),
         h('div.sc-bottom',
-          h('div.sc-log', h('div.sc-log-head', h('b', '📡 Últimos avisos'), h('small', 'en directo')), feed),
+          h('div.sc-log', h('div.sc-log-head', h('b', '📡 Últimos avisos'), h('span.live-pill', h('i'), 'En directo')), feed),
           actions));
     };
     const load = (rescan) => api('GET', `/guilds/${gid}/security-center${rescan ? '?rescan=1' : ''}`).then(draw).catch(() => box.remove());
@@ -2372,6 +2382,64 @@
     ]);
     return load();
   }
+
+
+  // ───────── Efectos: cascada, luz que sigue al ratón, onda al pulsar, cifras que cuentan y aparición al hacer scroll ─────────
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const STAGGER = '.mods, .stats, .guilds, .features, .sec-grid, .sc-leds, .tm-list, .sc-log ul, .sc-log';
+  const SPOT = '.mod-card, .guild-card, .feature, .sec-card, .stat, .l-stat';
+  const reveal = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) { e.target.classList.add('in'); reveal.unobserve(e.target); }
+  }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' }) : null;
+  function countUp(el) {
+    const raw = el.textContent.trim();
+    const m = /^(\d{1,3}(?:[.\s]\d{3})*|\d+)$/.exec(raw);
+    if (!m || calm || el.dataset.counted) return;
+    const target = Number(raw.replace(/[.\s]/g, ''));
+    if (!target || target > 1e7) return;
+    el.dataset.counted = '1';
+    const t0 = performance.now();
+    const dur = Math.min(1100, 450 + target * 6);
+    const step = (t) => {
+      const k = Math.min(1, (t - t0) / dur);
+      const v = Math.round(target * (1 - (1 - k) ** 3));
+      el.textContent = fmtNum(v);
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  function enhance(root) {
+    if (!(root instanceof Element)) return;
+    const pick = (sel) => [...(root.matches(sel) ? [root] : []), ...root.querySelectorAll(sel)];
+    for (const list of pick(STAGGER)) [...list.children].forEach((c, i) => c.style.setProperty('--i', Math.min(i, 14)));
+    for (const card of pick(SPOT)) {
+      if (card.querySelector(':scope > .fx-light')) continue;
+      card.classList.add('fx-spot');
+      card.prepend(h('span.fx-light'));
+    }
+    for (const n of pick('.stat .n, .l-stat b[data-count]')) countUp(n);
+    if (reveal) for (const el of pick('.landing .section > h2, .landing .section > p, .landing .section > .sec-kicker, .sec-card, .feature, .step, .l-stat')) {
+      if (el.classList.contains('reveal')) continue;
+      el.classList.add('reveal');
+      reveal.observe(el);
+    }
+  }
+  new MutationObserver((muts) => { for (const m of muts) for (const n of m.addedNodes) enhance(n); }).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('pointermove', (e) => {
+    const card = e.target.closest?.('.fx-spot');
+    if (!card) return;
+    const r = card.getBoundingClientRect();
+    card.style.setProperty('--mx', `${e.clientX - r.left}px`);
+    card.style.setProperty('--my', `${e.clientY - r.top}px`);
+  }, { passive: true });
+  document.addEventListener('pointerdown', (e) => {
+    const btn = e.target.closest?.('.btn');
+    if (!btn || calm || btn.disabled) return;
+    const r = btn.getBoundingClientRect();
+    const dot = h('span.fx-ripple', { style: `left:${e.clientX - r.left}px;top:${e.clientY - r.top}px` });
+    btn.append(dot);
+    setTimeout(() => dot.remove(), 650);
+  });
 
   route();
 })();
