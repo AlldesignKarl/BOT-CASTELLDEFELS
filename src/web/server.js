@@ -1046,6 +1046,27 @@ function createApp() {
     return res.send(buf);
   });
 
+  // Vista previa de la imagen «TICKETS» del panel de tickets (con lo que se está editando)
+  api.get('/guilds/:guildId/ticket-panel-image.png', guildAccess, async (req, res) => {
+    const q = req.query;
+    const over = {
+      panelImageSubtitle: typeof q.sub === 'string' ? q.sub.slice(0, 60) : undefined,
+      panelImageStyle: q.style === 'foto' || q.style === 'playa' ? q.style : undefined,
+      panelImageBackground: typeof q.bg === 'string' ? (/^https:\/\/\S{4,500}$/.test(q.bg) ? q.bg : '') : undefined,
+    };
+    const cfg = getConfig(req.guild.id);
+    const key = JSON.stringify(['tkp', req.guild.id, cfg.general?.serverName || req.guild.name, cfg.general?.logoUrl, over, cfg.tickets?.panelImageSubtitle, cfg.tickets?.panelImageBackground, cfg.tickets?.panelImageStyle]);
+    let buf = verifyPreviewCache.get(key);
+    if (!buf) {
+      buf = await require('../bot/modules/tickets').ticketPanelImage(req.guild, cfg, over).catch(() => null);
+      if (!buf) return res.status(503).json({ error: 'No se pudo generar la imagen' });
+      if (verifyPreviewCache.size > 40) verifyPreviewCache.clear();
+      verifyPreviewCache.set(key, buf);
+    }
+    res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=300' });
+    return res.send(buf);
+  });
+
   // Vista previa de la felicitación de cumpleaños (con la foto y el nombre de quien mira el panel)
   api.get('/guilds/:guildId/birthday-image.png', guildAccess, async (req, res) => {
     const q = req.query;

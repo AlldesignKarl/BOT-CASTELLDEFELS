@@ -13,6 +13,7 @@ const { hasAnyRole, isOwner, hasAdminPerm } = require('../utils/permissions');
 const { createTranscript } = require('../utils/transcript');
 const { formatDuration, ts } = require('../utils/time');
 const { withBanner, keepBanner, bannerImage } = require('../utils/premium');
+const { ticketPanelCard } = require('../utils/ticketPanelCard');
 const { storeImage } = require('../utils/storedImages');
 const { ticketCard } = require('../utils/ticketCard');
 
@@ -146,14 +147,28 @@ function classicPanel(guild, cfg) {
   return { embeds: [embed], components: panelControls(c, cats) };
 }
 
+/** Imagen «TICKETS» con el atardecer en Castelldefels (over: cambios sin guardar, para la vista previa). */
+function ticketPanelImage(guild, cfg, over = {}) {
+  const c = { ...cfg.tickets, ...Object.fromEntries(Object.entries(over).filter(([, v]) => v !== undefined)) };
+  return ticketPanelCard({
+    serverName: cfg.general?.serverName || guild.name,
+    subtitle: c.panelImageSubtitle,
+    logoUrl: cfg.general?.logoUrl || guild.iconURL?.({ extension: 'png', size: 256 }) || null,
+    background: c.panelImageBackground || null,
+    style: c.panelImageStyle,
+  });
+}
+
 /** Imagen grande del panel moderno: la que se haya puesto o una cabecera generada (guardada con enlace fijo). */
 async function panelImage(guild, cfg, title) {
   const c = cfg.tickets;
   if (c.panelImage) return { url: c.panelImage };
-  const buf = await bannerImage({
-    kind: 'tickets', title, subtitle: 'Elige una categoría y abre tu ticket', accent: c.panelColor,
-    serverName: guild.name, serverIcon: guild.iconURL?.({ extension: 'png', size: 256 }),
-  }).catch(() => null);
+  const buf = c.panelImageStyle === 'clasico'
+    ? await bannerImage({
+      kind: 'tickets', title, subtitle: 'Elige una categoría y abre tu ticket', accent: c.panelColor,
+      serverName: guild.name, serverIcon: guild.iconURL?.({ extension: 'png', size: 256 }),
+    }).catch(() => null)
+    : await ticketPanelImage(guild, cfg).catch((e) => { console.error('[tickets] imagen', e?.message || e); return null; });
   if (!buf) return null;
   const stored = await storeImage(guild.id, buf).catch(() => null);
   if (stored?.url) return { url: stored.url };
@@ -202,7 +217,17 @@ async function modernPanel(guild, cfg) {
 async function panelPayload(guild) {
   const cfg = getConfig(guild.id);
   if (cfg.tickets.panelLayout === 'classic') {
-    return withBanner(guild, classicPanel(guild, cfg), { kind: 'tickets', subtitle: 'Elige una categoría y abre tu ticket' });
+    if (cfg.tickets.panelImage || cfg.tickets.panelImageStyle === 'clasico') {
+      return withBanner(guild, classicPanel(guild, cfg), { kind: 'tickets', subtitle: 'Elige una categoría y abre tu ticket' });
+    }
+    // Clásico con la imagen «TICKETS» grande abajo del embed
+    const payload = classicPanel(guild, cfg);
+    const img = await panelImage(guild, cfg, '');
+    if (img) {
+      payload.embeds[0].setImage(img.url);
+      if (img.file) payload.files = [img.file];
+    }
+    return payload;
   }
   return modernPanel(guild, cfg);
 }
@@ -594,6 +619,7 @@ module.exports = {
   pingRolesFor,
   publishPanel,
   panelPayload,
+  ticketPanelImage,
   getTicketByChannel,
   getCategory,
   isTicketStaff,

@@ -1740,6 +1740,12 @@
         im.addEventListener('error', () => im.replaceWith(h('div.card-ph.dc-media', { html: '🖼️ No se puede cargar la imagen' })));
         return im;
       }
+      if (c.panelImageStyle !== 'clasico') {
+        const qs = new URLSearchParams({ sub: c.panelImageSubtitle ?? '', bg: c.panelImageBackground || '', style: c.panelImageStyle || 'playa' });
+        const im = h('img.dc-media', { src: `/api/guilds/${G.guild.id}/ticket-panel-image.png?${qs}`, alt: 'Imagen del panel de tickets' });
+        im.addEventListener('error', () => im.replaceWith(h('div.card-ph.dc-media', { html: '🖼️ Imagen generada' })));
+        return im;
+      }
       return h('div.card-ph.dc-media', { html: `🖼️ Imagen generada<small>${md(c.panelTitle || '')}</small>` });
     };
     const top = c.panelImagePosition === 'top';
