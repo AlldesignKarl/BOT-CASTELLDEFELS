@@ -18,7 +18,7 @@ async function getState(gid) {
   return (await db.kvGet(key(gid)).catch(() => null)) || { channels: {} };
 }
 async function saveState(gid, st) {
-  if (!Object.keys(st.channels).length) return db.kvDel(key(gid)).catch(() => {});
+  if (!Object.keys(st.channels).length && !st.guild && !(st.roles || []).length) return db.kvDel(key(gid)).catch(() => {});
   return db.kvSet(key(gid), st).catch(() => {});
 }
 
@@ -26,17 +26,23 @@ function staffRoleIds(cfg) {
   return [...new Set([...(cfg.general.fundacionRoles || []), ...(cfg.general.adminRoles || []), ...(cfg.general.staffRoles || [])])];
 }
 
+/** ¿El cierre también es para el staff? (por defecto sí: solo escriben el dueño y quien tenga Administrador) */
+const staffToo = (cfg) => cfg.security?.lockdownStaff !== false;
+
 /** Cierra un canal (devuelve false si ya estaba cerrado o no se puede). */
-async function lockOne(client, gid, ch, cfg, st, reason) {
+async function lockOne(client, gid, ch, cfg, st, reason, keep = new Set()) {
   if (st.channels[ch.id]) return false;
-  const staff = staffRoleIds(cfg);
+  const all = staffToo(cfg);
+  const staff = all ? [] : staffRoleIds(cfg);
   const overwrites = ch.permission_overwrites || [];
   const saved = [];
   const targets = new Map();
   const everyone = overwrites.find((o) => o.id === gid) || { id: gid, type: 0, allow: '0', deny: '0', missing: true };
   targets.set(gid, everyone);
   for (const o of overwrites) {
-    if (o.type === 0 && o.id !== gid && !staff.includes(o.id) && (B(o.allow) & PermissionFlagsBits.SendMessages)) targets.set(o.id, o);
+    if (o.id === gid || keep.has(o.id) || !(B(o.allow) & PermissionFlagsBits.SendMessages)) continue;
+    // Roles normales siempre; con el cierre para todos, también los roles del staff y las personas sueltas
+    if (all || (o.type === 0 && !staff.includes(o.id))) targets.set(o.id, o);
   }
   for (const [id, o] of targets) {
     saved.push({ id, type: o.type, allow: String(o.allow || '0'), deny: String(o.deny || '0'), existed: !o.missing });
@@ -63,7 +69,7 @@ async function lockChannel(client, gid, channelId, { reason = 'Cierre de emergen
   const st = await getState(gid);
   const ch = await client.rest.get(Routes.channel(channelId));
   if (!LOCKABLE.has(ch.type)) throw new Error('Ese canal no se puede cerrar.');
-  const done = await lockOne(client, gid, ch, cfg, st, `${reason}${by ? ` · por ${by}` : ''}`.slice(0, 400));
+  const done = await lockOne(client, gid, ch, cfg, st, `${reason}${by ? ` · por ${by}` : ''}`.slice(0, 400), await botIds(client, gid));
   if (!done) throw new Error('Ese canal ya está cerrado.');
   st.at = st.at || Date.now();
   await saveState(gid, st);
@@ -76,46 +82,220 @@ async function unlockChannel(client, gid, channelId, { reason = 'Fin del cierre'
   if (!saved) throw new Error('Ese canal no está cerrado por el bot.');
   await unlockOne(client, channelId, saved, reason);
   delete st.channels[channelId];
-  if (st.guild && !Object.keys(st.channels).length) st.guild = null;
+  if (st.guild && !Object.keys(st.channels).length && !(st.roles || []).length) st.guild = null;
   await saveState(gid, st);
   return true;
 }
 
-/** Cierra todos los canales en los que se puede escribir. */
-async function lockGuild(client, gid, { reason = 'Cierre de emergencia del servidor', by } = {}) {
-  const cfg = await loadConfig(gid, 60_000);
-  const st = await getState(gid);
-  const channels = await client.rest.get(Routes.guildChannels(gid));
-  const skip = new Set([cfg.shield?.alertChannel, cfg.security?.alertChannel, cfg.logs?.channel, cfg.logs?.modChannel, cfg.general?.logChannel, cfg.honeypot?.channel].filter(Boolean));
-  const list = channels.filter((c) => LOCKABLE.has(c.type) && !skip.has(c.id)).slice(0, 150);
-  let locked = 0;
-  let failed = 0;
-  const why = `${reason}${by ? ` · ${by}` : ''}`.slice(0, 400);
-  for (let i = 0; i < list.length; i += 5) {
-    await Promise.all(list.slice(i, i + 5).map((c) => lockOne(client, gid, c, cfg, st, why).then((ok) => { if (ok) locked++; }).catch(() => { failed++; })));
-  }
-  st.guild = { at: Date.now(), reason, by: by || null };
-  st.at = st.at || Date.now();
-  await saveState(gid, st);
-  await require('./secEvents').push(gid, { title: `Servidor cerrado · ${reason}`, kind: 'locked', level: 'high' });
-  return { locked, failed, total: list.length };
+/** Canal público donde todos ven el aviso: el del sistema o el primer canal de texto que ve @everyone. */
+function publicChannel(guild, channels, gid) {
+  const visible = (c) => c && c.type === 0 && !(c.permission_overwrites || []).some((o) => o.id === gid && (B(o.deny) & PermissionFlagsBits.ViewChannel));
+  const sys = channels.find((c) => c.id === guild?.system_channel_id);
+  if (visible(sys)) return sys.id;
+  return [...channels].sort((a, b) => (a.position || 0) - (b.position || 0)).find(visible)?.id || null;
 }
 
-async function unlockGuild(client, gid, { reason = 'Fin del cierre de emergencia' } = {}) {
+/**
+ * Avisa del cierre o la apertura: mensaje grande en un canal público (para que se vea en Discord),
+ * aviso al staff en el canal de alertas y entrada en los registros de ASTRIX.
+ */
+async function announce(client, gid, cfg, kind, { reason, by, result = {}, channels = null, staffAlert = true } = {}) {
+  const locked = kind === 'locked';
+  const who = by ? (/^\d{16,21}$/.test(String(by)) ? `<@${by}>` : String(by)) : 'ASTRIX';
+  const all = staffToo(cfg);
+  const out = { public: null, alert: false, log: 0 };
+  try {
+    const [guild, list] = await Promise.all([
+      client.rest.get(Routes.guild(gid)).catch(() => null),
+      channels ? Promise.resolve(channels) : client.rest.get(Routes.guildChannels(gid)).catch(() => []),
+    ]);
+    const ch = publicChannel(guild, list, gid);
+    if (ch) {
+      const { securityAttachment } = require('../utils/securityCard');
+      const { BLACK, terminal } = require('../utils/secStyle');
+      const emojis = require('../utils/emojis');
+      const banner = await securityAttachment(kind, locked ? { title: 'SERVIDOR CERRADO', sub: all ? 'Nadie puede escribir hasta nuevo aviso' : 'Solo el staff puede escribir por ahora' } : { title: 'SERVIDOR ABIERTO', sub: 'Ya podéis volver a escribir con normalidad' }).catch(() => null);
+      const embed = {
+        title: locked ? '🚨 SERVIDOR CERRADO ・ cierre de emergencia' : '🔓 SERVIDOR ABIERTO ・ vuelta a la normalidad',
+        description: (locked
+          ? [terminal([['rojo', '█▓▒░ CIERRE DE EMERGENCIA ░▒▓█'], ['amarillo', all ? '▶ NADIE PUEDE ESCRIBIR' : '▶ SOLO EL STAFF PUEDE ESCRIBIR']]),
+            '🚧 **El servidor está cerrado temporalmente por seguridad.**', '⏳ Se abrirá en cuanto todo esté bajo control.']
+          : [terminal([['verde', '█▓▒░ SERVIDOR REABIERTO ░▒▓█'], ['blanco', '▶ TODO BAJO CONTROL']]), '✅ **Ya podéis volver a escribir con normalidad.**', '💙 Gracias por vuestra paciencia.']).join('\n'),
+        color: BLACK,
+        fields: [
+          ...(locked ? [{ name: '📝 Motivo', value: String(reason || 'Cierre de emergencia').slice(0, 1024), inline: true }] : []),
+          { name: '👮 Por', value: who.slice(0, 100), inline: true },
+          { name: '🛡️ Estado', value: locked ? '`🔴 CERRADO`' : '`🟢 ABIERTO`', inline: true },
+        ],
+        image: banner ? { url: banner.url } : undefined,
+        timestamp: new Date().toISOString(),
+        footer: { text: 'ASTRIX Security · Cierre de emergencia' },
+      };
+      await emojis.ensure(client).catch(() => {});
+      emojis.swap(embed);
+      await client.rest.post(Routes.channelMessages(ch), { body: { embeds: [embed], allowed_mentions: { parse: [] } }, files: banner ? [banner.rest] : undefined })
+        .then(() => { out.public = ch; }).catch(() => {});
+    }
+  } catch { /* el aviso público es extra: el cierre ya está hecho */ }
+  // Aviso al staff (canal de alertas de seguridad)
+  if (staffAlert) {
+    const guard = require('./guard');
+    out.alert = await guard.alert(client, cfg, {
+      title: locked ? '🚨 CIERRE DE EMERGENCIA ・ servidor cerrado' : '🔓 Servidor abierto de nuevo',
+      kind,
+      head: locked ? [['rojo', '█▓▒░ CIERRE DE EMERGENCIA ░▒▓█'], ['amarillo', `▶ POR: ${String(by || 'ASTRIX').slice(0, 40).toUpperCase()}`], ['rojo', all ? '▶ NADIE PUEDE ESCRIBIR (NI EL STAFF)' : '▶ SOLO EL STAFF PUEDE ESCRIBIR']]
+        : [['verde', '█▓▒░ SERVIDOR REABIERTO ░▒▓█'], ['blanco', `▶ POR: ${String(by || 'ASTRIX').slice(0, 40).toUpperCase()}`]],
+      lines: locked
+        ? [`📝 **Motivo:** ${reason || 'Cierre de emergencia'}`, `🔒 **Canales cerrados:** ${result.locked ?? '—'}${result.failed ? ` · ⚠️ ${result.failed} sin permiso` : ''}`, '👑 El dueño y quien tenga **Administrador** pueden escribir siempre (Discord no deja bloquearlos).']
+        : ['✅ Todos los canales y roles vuelven a tener los permisos de antes.'],
+    }).catch(() => false);
+  }
+  // Registros de ASTRIX
+  const logs = require('./logs');
+  out.log = await logs.send(client, gid, [{
+    cat: 'moderation',
+    embed: logs.card({
+      color: locked ? 0xEF4444 : 0x22C55E,
+      title: locked ? '🚨 Cierre de emergencia · servidor cerrado' : '🔓 Fin del cierre · servidor abierto',
+      lines: locked
+        ? [`**Motivo:** ${reason || 'Cierre de emergencia'}`, `**Canales cerrados:** ${result.locked ?? '—'}${result.roles ? ` · **roles:** ${result.roles}` : ''}${result.failed ? ` · ⚠️ ${result.failed} sin permiso` : ''}`, all ? 'Nadie puede escribir, tampoco el staff (salvo dueño y Administrador).' : 'Solo el staff puede escribir.']
+        : [`**Roles restaurados:** ${result.roles ?? 0} · **canales restaurados:** ${result.unlocked ?? 0}`],
+      who,
+    }),
+  }], cfg).catch(() => 0);
+  return out;
+}
+
+/** Cierre por canales, uno a uno (lento: solo si el bot no puede tocar los roles). */
+/** El bot y su rol propio: nunca se les quita el permiso de escribir (tiene que avisar del cierre). */
+async function botIds(client, gid) {
+  const id = client.user?.id || client.application?.id;
+  const keep = new Set(id ? [id] : []);
+  const roles = await client.rest.get(Routes.guildRoles(gid)).catch(() => []);
+  for (const r of roles) if (r.managed && r.tags?.bot_id === id) keep.add(r.id);
+  return keep;
+}
+
+async function lockByChannels(client, gid, list, cfg, st, why, keep) {
+  let locked = 0;
+  let failed = 0;
+  for (let i = 0; i < list.length; i += 8) {
+    await Promise.all(list.slice(i, i + 8).map((c) => lockOne(client, gid, c, cfg, st, why, keep).then((ok) => { if (ok) locked++; }).catch(() => { failed++; })));
+    await saveState(gid, st); // se guarda sobre la marcha: si algo se corta, se puede abrir igualmente
+  }
+  return { locked, failed };
+}
+
+/**
+ * Cierra todo el servidor en segundos: en vez de tocar canal por canal, se quita el permiso de escribir
+ * a @everyone y a los roles que no son del staff (unas pocas llamadas a Discord). Solo se tocan a mano
+ * los canales que dan permiso de escribir a propósito a @everyone o a un rol normal.
+ */
+async function lockGuild(client, gid, opts = {}) {
+  const res = await doLock(client, gid, opts);
+  const cfg = await loadConfig(gid, 60_000);
+  res.notice = await announce(client, gid, cfg, 'locked', { reason: opts.reason || 'Cierre de emergencia del servidor', by: opts.by, result: res, staffAlert: opts.staffAlert !== false });
+  return res;
+}
+
+async function doLock(client, gid, { reason = 'Cierre de emergencia del servidor', by } = {}) {
+  const cfg = await loadConfig(gid, 60_000);
+  const st = await getState(gid);
+  if (st.guild) throw new Error('El servidor ya está cerrado. Para abrirlo: /desbloqueo servidor o el botón «Abrir el servidor».');
+  const botId = client.user?.id || client.application?.id;
+  const [channels, roles, me] = await Promise.all([
+    client.rest.get(Routes.guildChannels(gid)),
+    client.rest.get(Routes.guildRoles(gid)),
+    botId ? client.rest.get(Routes.guildMember(gid, botId)).catch(() => null) : null,
+  ]);
+  const skip = new Set([cfg.shield?.alertChannel, cfg.security?.alertChannel, cfg.logs?.channel, cfg.logs?.modChannel, cfg.general?.logChannel, cfg.honeypot?.channel].filter(Boolean));
+  const list = channels.filter((c) => LOCKABLE.has(c.type) && !skip.has(c.id)).slice(0, 200);
+  const why = `${reason}${by ? ` · ${by}` : ''}`.slice(0, 400);
+  const all = staffToo(cfg);
+  const staff = new Set(all ? [] : staffRoleIds(cfg));
+  const keep = new Set([botId, ...roles.filter((r) => r.managed && r.tags?.bot_id === botId).map((r) => r.id)].filter(Boolean));
+  const byId = new Map(roles.map((r) => [r.id, r]));
+  const botTop = Math.max(0, ...((me?.roles || []).map((id) => byId.get(id)?.position || 0)));
+  const ADMIN = PermissionFlagsBits.Administrator;
+  // 1) Roles: @everyone y los roles normales pierden el permiso de escribir; el staff lo gana si no lo tenía
+  const edits = [];
+  let rolesFailed = 0;
+  for (const r of roles) {
+    const perms = B(r.permissions);
+    if (r.managed || (perms & ADMIN)) continue;
+    const editable = r.id === gid || r.position < botTop;
+    if (keep.has(r.id)) continue;
+    if (staff.has(r.id)) {
+      if (!(perms & PermissionFlagsBits.SendMessages) && editable) edits.push({ id: r.id, before: String(r.permissions), after: String(perms | PermissionFlagsBits.SendMessages) });
+    } else if (perms & SEND) {
+      if (editable) edits.push({ id: r.id, before: String(r.permissions), after: String(perms & ~SEND) });
+      else rolesFailed++;
+    }
+  }
+  st.roles = [];
+  st.guild = { at: Date.now(), reason, by: by || null, mode: 'roles' };
+  st.at = st.at || Date.now();
+  let roleMode = true;
+  // @everyone primero: si Discord no deja (sin «Gestionar roles»), se hace a la antigua, canal por canal
+  const ev = edits.find((e) => e.id === gid);
+  if (ev) {
+    try {
+      await client.rest.patch(Routes.guildRole(gid, gid), { body: { permissions: ev.after }, reason: why });
+      st.roles.push({ id: gid, permissions: ev.before });
+    } catch {
+      roleMode = false;
+    }
+  }
+  if (roleMode) {
+    await saveState(gid, st);
+    const rest = edits.filter((e) => e.id !== gid);
+    for (let i = 0; i < rest.length; i += 5) {
+      await Promise.all(rest.slice(i, i + 5).map((e) => client.rest.patch(Routes.guildRole(gid, e.id), { body: { permissions: e.after }, reason: why })
+        .then(() => { st.roles.push({ id: e.id, permissions: e.before }); }).catch(() => { rolesFailed++; })));
+    }
+    await saveState(gid, st);
+    // 2) Canales que dan permiso de escribir a propósito a @everyone o a un rol normal: esos sí se cierran a mano
+    const open = list.filter((c) => (c.permission_overwrites || []).some((o) => !keep.has(o.id) && (B(o.allow) & PermissionFlagsBits.SendMessages)
+      && (all || (o.type === 0 && !staff.has(o.id)))));
+    const r = await lockByChannels(client, gid, open, cfg, st, why, keep);
+    await saveState(gid, st);
+    await require('./secEvents').push(gid, { title: `Servidor cerrado · ${reason}`, kind: 'locked', level: 'high' });
+    return { locked: list.length, failed: r.failed + rolesFailed, total: list.length, roles: st.roles.length, channels: r.locked, fast: true, staffToo: all };
+  }
+  st.guild.mode = 'channels';
+  const r = await lockByChannels(client, gid, list, cfg, st, why, keep);
+  await saveState(gid, st);
+  await require('./secEvents').push(gid, { title: `Servidor cerrado · ${reason}`, kind: 'locked', level: 'high' });
+  return { locked: r.locked, failed: r.failed, total: list.length, roles: 0, channels: r.locked, fast: false, staffToo: all };
+}
+
+async function unlockGuild(client, gid, opts = {}) {
+  const res = await doUnlock(client, gid, opts);
+  const cfg = await loadConfig(gid, 60_000);
+  res.notice = await announce(client, gid, cfg, 'unlocked', { by: opts.by, result: res, staffAlert: opts.staffAlert !== false });
+  return res;
+}
+
+async function doUnlock(client, gid, { reason = 'Fin del cierre de emergencia' } = {}) {
   const st = await getState(gid);
   const ids = Object.keys(st.channels);
-  if (!ids.length) throw new Error('El servidor no está cerrado.');
-  for (let i = 0; i < ids.length; i += 5) {
-    await Promise.all(ids.slice(i, i + 5).map((id) => unlockOne(client, id, st.channels[id], reason)));
+  const roles = st.roles || [];
+  if (!ids.length && !roles.length && !st.guild) throw new Error('El servidor no está cerrado.');
+  // Primero los roles (es lo que de verdad abre el servidor), luego los canales tocados a mano
+  for (let i = 0; i < roles.length; i += 5) {
+    await Promise.all(roles.slice(i, i + 5).map((r) => client.rest.patch(Routes.guildRole(gid, r.id), { body: { permissions: r.permissions }, reason }).catch(() => {})));
+  }
+  for (let i = 0; i < ids.length; i += 8) {
+    await Promise.all(ids.slice(i, i + 8).map((id) => unlockOne(client, id, st.channels[id], reason)));
   }
   await db.kvDel(key(gid)).catch(() => {});
   await require('./secEvents').push(gid, { title: 'Servidor abierto de nuevo', kind: 'unlocked', level: 'ok' });
-  return { unlocked: ids.length };
+  return { unlocked: ids.length, roles: roles.length };
 }
 
 async function status(gid) {
   const st = await getState(gid);
-  return { guild: st.guild || null, channels: Object.keys(st.channels) };
+  return { guild: st.guild || null, channels: Object.keys(st.channels), roles: (st.roles || []).map((r) => r.id) };
 }
 
-module.exports = { lockChannel, unlockChannel, lockGuild, unlockGuild, status, SEND };
+module.exports = { staffToo, lockChannel, unlockChannel, lockGuild, unlockGuild, status, SEND };

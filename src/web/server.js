@@ -1021,12 +1021,13 @@ function createApp() {
       const by = req.session.user.username;
       if (req.body?.on) {
         const r = await lockdown.lockGuild(discord.getRestClient(), req.guild.id, { reason: String(req.body.reason || 'Cierre de emergencia desde el panel').slice(0, 200), by });
-        console.log(`[panel] ${by} (${req.session.user.id}) cerró el servidor ${req.guild.id}: ${r.locked} canales`);
-        return res.json({ ok: true, message: `🔒 Servidor cerrado: ${r.locked} canal(es)${r.failed ? ` · ${r.failed} sin permiso` : ''}. Solo el staff puede escribir.` });
+        console.log(`[panel] ${by} (${req.session.user.id}) cerró el servidor ${req.guild.id}: ${r.locked} canales, ${r.roles} roles`);
+        const where = [r.notice?.public ? 'aviso en el servidor' : null, r.notice?.alert ? 'alerta al staff' : null, r.notice?.log ? 'registros de ASTRIX' : null].filter(Boolean);
+        return res.json({ ok: true, message: `🔒 Servidor cerrado: ${r.locked} canal(es)${r.failed ? ` · ${r.failed} sin permiso` : ''}. ${r.staffToo ? 'No escribe nadie, tampoco el staff (solo el dueño y los administradores).' : 'Solo el staff puede escribir.'}${where.length ? ` Avisado: ${where.join(', ')}.` : ''}`, staffToo: r.staffToo });
       }
-      const r = await lockdown.unlockGuild(discord.getRestClient(), req.guild.id, {});
+      const r = await lockdown.unlockGuild(discord.getRestClient(), req.guild.id, { by });
       console.log(`[panel] ${by} (${req.session.user.id}) abrió el servidor ${req.guild.id}`);
-      return res.json({ ok: true, message: `🔓 Servidor abierto: ${r.unlocked} canal(es) como estaban.` });
+      return res.json({ ok: true, message: `🔓 Servidor abierto: todo vuelve a tener los permisos de antes${r.roles ? ` (${r.roles} rol(es)` : ''}${r.roles ? `${r.unlocked ? ` y ${r.unlocked} canal(es))` : ')'}` : (r.unlocked ? ` (${r.unlocked} canal(es))` : '')}.` });
     } catch (err) {
       return res.status(400).json({ error: err.message });
     }

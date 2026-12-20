@@ -15,13 +15,13 @@ const LOCKABLE = [ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelT
 
 /** Aviso que se publica en el canal al cerrarlo o abrirlo (con el banner de ASTRIX Security). */
 async function lockNotice(client, cfg, kind, reason, staffId) {
-  const banner = await securityAttachment(kind);
+  const banner = await securityAttachment(kind, kind === 'locked' && require('../modules/lockdown').staffToo(cfg) ? { sub: 'Nadie puede escribir por ahora' } : {});
   await emojis.ensure(client);
   const locked = kind === 'locked';
   const embed = makeEmbed(cfg, {
     title: locked ? '🔒 CANAL CERRADO ・ cierre de emergencia' : '🔓 CANAL ABIERTO ・ vuelta a la normalidad',
     description: (locked
-      ? [terminal([['rojo', '█▓▒░ CIERRE DE EMERGENCIA ░▒▓█'], ['amarillo', '▶ SOLO EL STAFF PUEDE ESCRIBIR']]), '🚧 **El staff ha cerrado este canal temporalmente.**', '⏳ Volverá a abrirse en cuanto todo esté bajo control.']
+      ? [terminal([['rojo', '█▓▒░ CIERRE DE EMERGENCIA ░▒▓█'], ['amarillo', require('../modules/lockdown').staffToo(cfg) ? '▶ NADIE PUEDE ESCRIBIR' : '▶ SOLO EL STAFF PUEDE ESCRIBIR']]), '🚧 **El staff ha cerrado este canal temporalmente.**', '⏳ Volverá a abrirse en cuanto todo esté bajo control.']
       : [terminal([['verde', '█▓▒░ CANAL REABIERTO ░▒▓█'], ['blanco', '▶ TODO BAJO CONTROL']]), '✅ **Ya podéis volver a escribir con normalidad.**', '💙 Gracias por vuestra paciencia.']).join('\n'),
     color: BLACK,
     fields: [
@@ -55,7 +55,7 @@ module.exports = [
       try {
         if (sub === 'estado') {
           const st = await lockdown.status(interaction.guildId);
-          if (!st.channels.length) return reply.info(interaction, '🔓 No hay ningún canal cerrado por el bot.');
+          if (!st.channels.length && !st.guild) return reply.info(interaction, '🔓 No hay ningún canal cerrado por el bot.');
           return reply.info(interaction, `${st.guild ? `🔒 **Servidor cerrado** desde ${ts(st.guild.at, 'R')}${st.guild.reason ? ` · ${st.guild.reason}` : ''}\n` : ''}Canales cerrados (${st.channels.length}): ${st.channels.slice(0, 40).map((c) => `<#${c}>`).join(' ')}`);
         }
         if (!isStaff(interaction.member, cfg)) return reply.error(interaction, 'Solo el staff puede cerrar canales.');
@@ -72,7 +72,7 @@ module.exports = [
         if (sub === 'servidor') {
           if (!isAdmin(interaction.member, cfg)) return reply.error(interaction, 'Solo Administración puede cerrar todo el servidor.');
           const r = await lockdown.lockGuild(interaction.client, interaction.guildId, { reason, by });
-          return reply.success(interaction, `🚨 **Servidor cerrado**: ${r.locked} canal(es) cerrados${r.failed ? ` (${r.failed} no se han podido: al bot le falta permiso)` : ''}. Solo el staff puede escribir.\nPara abrirlo todo como estaba: \`/desbloqueo servidor\`.`);
+          return reply.success(interaction, `🚨 **Servidor cerrado**: ${r.locked} canal(es) cerrados${r.failed ? ` (${r.failed} no se han podido: al bot le falta permiso)` : ''}. ${r.staffToo ? 'No escribe nadie, tampoco el staff (solo el dueño y quien tenga Administrador).' : 'Solo el staff puede escribir.'}\nSe ha avisado en el servidor y en los registros. Para abrirlo todo como estaba: \`/desbloqueo servidor\`.`);
         }
       } catch (err) {
         return reply.error(interaction, err.message);
@@ -102,8 +102,8 @@ module.exports = [
           return null;
         }
         if (!isAdmin(interaction.member, cfg)) return reply.error(interaction, 'Solo Administración puede abrir todo el servidor.');
-        const r = await lockdown.unlockGuild(interaction.client, interaction.guildId);
-        return reply.success(interaction, `🔓 Servidor abierto: ${r.unlocked} canal(es) vuelven a tener sus permisos de antes.`);
+        const r = await lockdown.unlockGuild(interaction.client, interaction.guildId, { by: interaction.user.username });
+        return reply.success(interaction, `🔓 Servidor abierto: todo vuelve a tener los permisos de antes (${r.roles} rol(es), ${r.unlocked} canal(es)).`);
       } catch (err) {
         return reply.error(interaction, err.message);
       }

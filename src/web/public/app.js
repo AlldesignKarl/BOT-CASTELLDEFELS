@@ -1073,13 +1073,13 @@
       return `hace ${Math.round(sec / 86400)} d`;
     };
     const lockdown = (on) => modal(on ? '🚨 Cerrar todo el servidor' : '🔓 Abrir el servidor',
-      h('p', on ? 'Nadie podrá escribir en ningún canal salvo el staff hasta que lo abras. Úsalo si hay un raid o un ataque en curso.' : 'Todos los canales vuelven a tener exactamente los permisos que tenían antes del cierre.'),
+      h('p', on ? (G.config.security?.lockdownStaff === false ? 'Nadie podrá escribir salvo el staff hasta que lo abras.' : 'Nadie podrá escribir, tampoco el staff, hasta que lo abras. Solo el dueño y quien tenga Administrador (Discord no deja bloquearlos).') + ' Se avisa en el servidor, al staff y en los registros de ASTRIX. Tarda unos segundos.' : 'Todos los canales vuelven a tener exactamente los permisos que tenían antes del cierre.'),
       { okText: on ? 'Cerrar el servidor' : 'Abrir el servidor', danger: on, onOk: async () => { const r = await api('POST', `/guilds/${gid}/security-center/lockdown`, { on }); toast(r.message); load(); } });
     const draw = (d) => {
       const off = d.protections.filter((p) => !p.on).length;
       const recentHigh = d.events.filter((e) => e.level === 'high' && Date.now() - e.t < 86_400_000).length;
       let state = ['ok', 'PROTEGIDO', 'Todas las defensas están activas y vigilando el servidor 24/7.'];
-      if (d.lockdown.guild) state = ['bad', 'CIERRE ACTIVO', `Servidor cerrado ${ago(d.lockdown.guild.at)}${d.lockdown.guild.reason ? ` · ${d.lockdown.guild.reason}` : ''}. Solo el staff puede escribir.`];
+      if (d.lockdown.guild) state = ['bad', 'CIERRE ACTIVO', `Servidor cerrado ${ago(d.lockdown.guild.at)}${d.lockdown.guild.reason ? ` · ${d.lockdown.guild.reason}` : ''}. ${G.config.security?.lockdownStaff === false ? 'Solo el staff puede escribir.' : 'No escribe nadie, tampoco el staff.'} Tú sí puedes (eres dueño o administrador): para verlo como los demás, en Discord ve a Ajustes del servidor → Roles → @everyone → «Ver el servidor como este rol».`];
       else if (d.lockdown.raidUntil) state = ['bad', 'RAID EN CURSO', `El antirraid está echando a quien entra hasta las ${new Date(d.lockdown.raidUntil).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}.`];
       else if (!d.premium) state = ['warn', 'PROTECCIÓN LIMITADA', 'Sin ASTRIX Premium el antinuke, el antirraid, el escudo y la antisuplantación no actúan.'];
       else if (recentHigh) state = ['warn', 'EN ALERTA', `${recentHigh} amenaza(s) grave(s) en las últimas 24 h. Todas se han neutralizado: revisa los avisos.`];

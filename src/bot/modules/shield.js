@@ -285,7 +285,7 @@ async function scan(client, gid, cfg, messages, { memberRoles, isExemptUser, now
     threatsByGuild.set(gid, list);
     if (list.length >= s.lockdownThreats && await db.lock(`shield:lockdown:${gid}`, 30 * 60_000)) {
       threatsByGuild.set(gid, []);
-      const res = await require('./lockdown').lockGuild(client, gid, { reason: 'Escudo antirraid: varios ataques a la vez', by: client.user?.id }).catch((e) => ({ error: e.message }));
+      const res = await require('./lockdown').lockGuild(client, gid, { reason: 'Escudo antirraid: varios ataques a la vez', by: client.user?.id, staffAlert: false }).catch((e) => ({ error: e.message }));
       await alert(client, cfg, {
         title: '🚨 RAID DETECTADO ・ servidor cerrado 🔒',
         description: [
@@ -294,7 +294,7 @@ async function scan(client, gid, cfg, messages, { memberRoles, isExemptUser, now
             ['amarillo', `▶ ATAQUES: ${list.length} EN MENOS DE 3 MINUTOS`],
             res?.error ? ['rojo', '▶ SERVIDOR: NO SE HA PODIDO CERRAR'] : ['rojo', `▶ SERVIDOR: CERRADO · ${res?.locked || 0} CANALES`],
           ]),
-          res?.error ? `❌ **No se ha podido cerrar el servidor:** ${res.error}` : '🔒 **He cerrado el servidor:** nadie puede escribir salvo el staff.',
+          res?.error ? `❌ **No se ha podido cerrar el servidor:** ${res.error}` : (require('./lockdown').staffToo(cfg) ? '🔒 **He cerrado el servidor:** nadie puede escribir (tampoco el staff) hasta que lo abráis.' : '🔒 **He cerrado el servidor:** nadie puede escribir salvo el staff.'),
         ].join('\n'),
         fields: [
           { name: '💥 Ataques', value: `\`${list.length}\` en menos de 3 min`, inline: true },
