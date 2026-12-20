@@ -106,7 +106,8 @@ function alertChannel(cfg) {
  * Aviso en el canal de alertas, con el estilo de ASTRIX Security: barra negra, cabecera de terminal,
  * emojis 3D y un banner (`kind`, de securityCard) abajo.
  */
-async function alert(client, cfg, { title, lines, fields, kind = null, head = null, thumb = null }) {
+async function alert(client, cfg, { gid = null, title, lines, fields, kind = null, head = null, thumb = null }) {
+  if (gid) await require('./secEvents').push(gid, { title, kind });
   const ch = alertChannel(cfg);
   if (!ch) return false;
   const roles = (cfg.security?.alertRoles || []).slice(0, 5);
@@ -222,6 +223,7 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
         res = ok ? 'El bot ya no estaba' : `❌ No he podido expulsarlo: ${errText(err)}`;
       }
       await alert(client, cfg, {
+      gid,
         title: '🤖 Bot no autorizado',
         kind: 'botBlocked',
         head: head('BOT NO AUTORIZADO', `ID ${uid}`, ok ? 'BOT EXPULSADO' : 'NO SE HA PODIDO EXPULSAR', ok),
@@ -257,6 +259,7 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
       const names = permList(bad.reduce((a, x) => a | x.perms, 0n));
       const admin = names.includes('Administrador');
       await alert(client, cfg, {
+      gid,
         title: admin ? '👑 Administrador dado sin permiso' : '👑 Permisos peligrosos dados sin permiso',
         kind: 'perm',
         head: head(admin ? 'ADMINISTRADOR SIN AUTORIZACIÓN' : 'ESCALADA DE PERMISOS', `ID ${uid}`, allOk ? 'ROL RETIRADO' : 'NO SE HA PODIDO DESHACER', allOk),
@@ -294,6 +297,7 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
       const admin = names.includes('Administrador');
       const roleTxt = isEveryone ? '@everyone' : role ? `<@&${role.id}>` : `\`${e.target_id}\``;
       await alert(client, cfg, {
+      gid,
         title: admin && !isEveryone ? '👑 Administrador puesto a un rol sin permiso' : '👑 Permisos peligrosos puestos a un rol',
         kind: 'perm',
         head: head(isEveryone ? 'PERMISOS PELIGROSOS EN @EVERYONE' : 'PERMISOS PELIGROSOS EN UN ROL', `ID ${uid}`, ok ? 'PERMISOS RETIRADOS' : 'NO SE HA PODIDO DESHACER', ok),
@@ -313,6 +317,7 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
       const r = await restoreServer(client, gid, e).catch((err) => ({ ok: false, restored: [], failed: [errText(err)] }));
       if (!r.restored.length && !r.failed.length) continue;
       await alert(client, cfg, {
+      gid,
         title: '⚙️ Ajustes del servidor cambiados sin permiso',
         kind: 'serverGuard',
         head: head('CAMBIO EN EL SERVIDOR SIN AUTORIZACIÓN', `ID ${uid}`, r.failed.length ? 'RESTAURADO EN PARTE' : 'TODO RESTAURADO', !r.failed.length),
@@ -370,6 +375,7 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
     if (over.includes('channelDelete') || over.includes('roleDelete')) lines.push('⚠️ Los canales y roles borrados no se pueden recuperar solos: revisa el registro de auditoría.');
     if (!res.ok) lines.push('👉 El rol del bot tiene que estar **por encima** de los roles de esa persona (Ajustes del servidor → Roles: arrastra el rol del bot arriba del todo).');
     await alert(client, cfg, {
+      gid,
       title: '🚨 Antinuke: alguien está destrozando el servidor',
       kind: 'nuke',
       head: head('INTENTO DE NUKE', `ID ${uid}`, res.ok ? 'ATACANTE NEUTRALIZADO' : 'NO SE HA PODIDO FRENAR', res.ok),
@@ -576,6 +582,7 @@ async function checkImpersonation(client, gid, cfg, m, { ownerId, allMembers, so
   }
   const avatar = raw.user?.avatar ? `https://cdn.discordapp.com/avatars/${m.id}/${raw.user.avatar}.png?size=256` : null;
   await alert(client, cfg, {
+      gid,
     title: '🎭 Suplantación de identidad',
     kind: 'impostor',
     thumb: avatar,
@@ -626,6 +633,7 @@ async function onJoins(client, gid, cfg, members, { now = Date.now(), ownerId = 
     }
     if (results.length) {
       await alert(client, cfg, {
+      gid,
         title: '🧒 Cuentas demasiado nuevas',
         kind: 'newAccount',
         head: head('CUENTAS DEMASIADO NUEVAS', `${results.length} cuenta(s)`, `MÍNIMO ${s.minAccountAge} DÍA(S)`),
@@ -708,6 +716,7 @@ async function raidCheck(client, gid, cfg, humans, removed, now) {
   if (started) {
     const verb = s.raidAction === 'kick' ? 'expulsado' : s.raidAction === 'timeout' ? 'aislado 1 h' : null;
     await alert(client, cfg, {
+      gid,
       title: '🚪 Raid detectado',
       kind: 'raid',
       head: head('RAID DE CUENTAS', `${raidGroup.length} cuentas en ${s.raidSeconds} s`, verb ? `CIERRE ${s.lockdownMinutes} MIN · ${verb.toUpperCase()}` : 'SOLO AVISO', !!verb),

@@ -154,7 +154,8 @@ async function punish(client, gid, cfg, uid, serverName) {
   }
 }
 
-async function alert(client, cfg, embed, banner = null) {
+async function alert(client, cfg, embed, banner = null, gid = null) {
+  if (gid) await require('./secEvents').push(gid, { title: embed.title, kind: 'trap' });
   const ch = cfg.honeypot.logChannel || require('./guard').alertChannel(cfg);
   if (!ch) return false;
   const roles = (cfg.security?.alertRoles || []).slice(0, 5);
@@ -260,7 +261,7 @@ async function poll(client, gid, cfg, { getGuild, now = Date.now() } = {}) {
       color: BLACK,
       timestamp: new Date(now).toISOString(),
       footer: { text: `🛡️ ${brand.name} Security · Canal trampa` },
-    }, await securityAttachment('trapHit'));
+    }, await securityAttachment('trapHit'), gid);
   }
   return { news: msgs.length, punished: results.filter((r) => r.ok).length, results };
 }

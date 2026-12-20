@@ -287,31 +287,49 @@
       session: 'No se pudo crear la sesión.',
       config: 'Falta configurar el panel (CLIENT_SECRET). Mira la guía.',
     };
+    // Vista de cómo avisa ASTRIX en Discord (el banner es el mismo que manda el bot)
+    const ansi = (lines) => h('pre.dc-ansi', lines.map(([c, t]) => h('span', { class: c }, t + '\n')));
     const demoEmbed = h('div.dc', h('div.dc-msg',
       emblem({ style: 'width:40px;height:40px;border-radius:50%' }),
       h('div', { style: 'flex:1;min-width:0' },
-        h('div', h('span.dc-name', BRAND), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 21:00')),
-        h('div.dc-embed', { style: 'border-left-color:#22C55E' },
-          h('div.t', '🟢 ¡Servidor abierto!'),
-          h('div.d', { html: 'El servidor ya está <b>abierto</b>. ¡Os esperamos en la ciudad! 🌴\n\n<b>Código:</b> <code>TuServerRP</code>' }),
-          h('div.card-ph', { html: '🏙️ Tu servidor RP<small>Imagen del anuncio</small>' }),
-          h('div.f', 'Tu servidor RP · Estado del servidor')),
-        h('div.dc-buttons', h('span.dc-button.grey', '🔗 Conectarse')))));
+        h('div', h('span.dc-name', BRAND), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 03:12')),
+        h('div.dc-embed.black',
+          h('div.t', '🍯 CANAL TRAMPA ACTIVADO ・ intruso cazado'),
+          ansi([['r', '█▓▒░ INTRUSIÓN DETECTADA · CANAL TRAMPA ░▒▓█'], ['y', '▶ INTRUSO: nitro_free_gift'], ['g', '▶ ESTADO: NEUTRALIZADO · BANEADO']]),
+          h('div.dc-fields',
+            h('div', h('b', '👤 Usuario'), h('span', '@nitro_free_gift')),
+            h('div', h('b', '📅 Cuenta creada'), h('span', 'hace 2 horas')),
+            h('div', h('b', '⚖️ Medida'), h('span', '⛔ Baneado'))),
+          h('img.dc-banner', { src: '/sec-banner/trampa.jpg', alt: '', loading: 'lazy' }),
+          h('div.f', '🛡️ ASTRIX Security · Canal trampa')))));
+    const SEC = [
+      ['antinuke', '💣 Antinuke', 'Si alguien empieza a borrar canales, roles o a banear a todos, el bot le quita los permisos en segundos y deshace sus baneos.'],
+      ['raid', '🚪 Antirraid + cierre de emergencia', 'Entradas masivas de cuentas → fuera al momento y el servidor se cierra solo hasta que pase el raid.'],
+      ['amenaza', '🛡️ Escudo', 'Caza estafas de Nitro, phishing, IP loggers, archivos peligrosos, cuentas y webhooks hackeados.'],
+      ['trap', '🍯 Canal trampa', 'Un canal en el que nadie debe escribir: los bots de spam caen al primer mensaje.'],
+      ['suplantacion', '🎭 Antisuplantación', 'Nadie puede hacerse pasar por el staff, el dueño o el bot, aunque use letras trucadas.'],
+      ['escaner', '🔍 Escáner con nota', 'Revisa permisos, roles, bots, webhooks y ajustes, te da una nota de 0 a 100 y arregla lo básico con un botón.'],
+    ];
     $app.replaceChildren(h('div.landing',
       h('div.glow.a'), h('div.glow.b'), h('div.grid-bg'),
       h('nav.l-nav', h('div.brand', emblem(), h('div', h('span.name-full', BRAND), h('small', 'Panel del bot'))), h('div.spacer'), h('a.btn.small', { href: '/login' }, 'Entrar')),
       h('section.hero',
         h('div',
-          h('div.pill', h('b', 'NUEVO'), 'Todo el bot configurable desde la web'),
-          h('h1', h('span.grad-text', BRAND), h('br'), 'el bot todo en uno para tu servidor de rol'),
-          h('p.sub', 'Bienvenidas, verificación, sanciones, tickets, DNI y carnets, economía, turnos de servicio, sugerencias y ER:LC en directo. Todo en un mismo sitio, sin tocar código.'),
+          h('div.pill', h('b', '🛡️ SECURITY'), 'Protección 24/7 contra raids, nukes y estafas'),
+          h('h1', h('span.grad-text', BRAND), h('br'), 'seguridad máxima para tu servidor de rol'),
+          h('p.sub', 'Antinuke, antirraid, escudo contra estafas, canal trampa y antisuplantación que actúan solos en segundos. Y además: bienvenidas, verificación, sanciones, tickets, DNI, economía y mucho más. Todo desde la web, sin tocar código.'),
           err ? h('div.alert', '⚠️ ', errors[err] || 'Ha ocurrido un error al iniciar sesión.') : null,
           h('div.cta',
             h('a.btn.discord.big', { href: '/login' }, 'Iniciar sesión con Discord'),
             h('a.btn.big', { href: '/invite' }, '➕ Añadir a Discord')),
-          h('div.trust', h('span', 'Gratis'), h('span', 'Inicio de sesión seguro con Discord'), h('span', 'Vista previa en directo')),
+          h('div.trust', h('span', 'Actúa en segundos'), h('span', 'Inicio de sesión seguro con Discord'), h('span', 'Funciona 24/7')),
           h('div#setup')),
-        h('div.mock', h('div.mock-inner', h('div.mock-bar', h('i'), h('i'), h('i')), demoEmbed))),
+        h('div.mock', h('div.mock-inner', h('div.mock-bar', h('i'), h('i'), h('i'), h('span.mock-title', '# 🛡️・antirraid')), demoEmbed))),
+      h('section.section',
+        h('div.sec-kicker', 'ASTRIX SECURITY'),
+        h('h2', 'Seguridad de verdad, no de adorno'),
+        h('p', 'Cada protección actúa sola, avisa al staff con todo el detalle y queda registrada. Así se ve en vuestro Discord:'),
+        h('div.sec-grid', SEC.map(([img, t, d]) => h('div.sec-card', h('div.sec-img', h('img', { src: `/sec-banner/${img}.jpg`, alt: '', loading: 'lazy' })), h('b', t), h('span', d))))),
       h('section.section',
         h('h2', 'Todo lo que necesita vuestro servidor'),
         h('p', 'Cada módulo se activa, se configura y se publica desde el panel.'),
@@ -822,6 +840,7 @@
             h('span.hchip', `🧩 ${modsOn}/${modsAll} módulos activos`),
             h('span.hchip', `🤖 Rol: ${G.bot.highestRole}`))),
         h('a.btn.small', { href: `/invite?guild=${G.guild.id}` }, '🔄 Reautorizar bot')),
+      securityCenter(G),
       warnings.map((w) => h('div.alert.warn', '⚠️ ', w)),
       !G.bot.permissions.limited ? null : h('div.callout.warn',
         h('div.callout-icon', '🔒'),
@@ -882,6 +901,70 @@
       statsBox.replaceChildren(h('div.alert', e.message));
     }
     return null;
+  }
+
+  // ───────── Centro de seguridad (portada) ─────────
+  function securityCenter(G) {
+    const gid = G.guild.id;
+    const goMod = (k) => go(`#/g/${gid}/${k}`);
+    const box = h('section.sc.loading',
+      h('div.sc-top',
+        radar(null),
+        h('div.sc-main', h('div.sc-kicker', 'ASTRIX SECURITY · CENTRO DE CONTROL'), h('h2.sc-state', h('i.sc-led'), 'Conectando…'), h('p.sc-sub', 'Leyendo el estado de las protecciones…'))));
+    function radar(score) {
+      const blips = Array.from({ length: 5 }, (_, i) => h('i.sc-blip', { style: `--a:${i * 71 + 20}deg;--r:${28 + ((i * 17) % 50)}%;--d:${i * 0.7}s` }));
+      return h('div.sc-radar', h('div.sc-rings'), h('div.sc-sweep'), blips, h('div.sc-core', emblem()), score ? h('button.sc-radar-tag', { onclick: () => goMod('security') }, score) : null);
+    }
+    const ago = (t) => {
+      const sec = Math.max(0, Math.round((Date.now() - t) / 1000));
+      if (sec < 60) return 'ahora';
+      if (sec < 3600) return `hace ${Math.round(sec / 60)} min`;
+      if (sec < 86400) return `hace ${Math.round(sec / 3600)} h`;
+      return `hace ${Math.round(sec / 86400)} d`;
+    };
+    const lockdown = (on) => modal(on ? '🚨 Cerrar todo el servidor' : '🔓 Abrir el servidor',
+      h('p', on ? 'Nadie podrá escribir en ningún canal salvo el staff hasta que lo abras. Úsalo si hay un raid o un ataque en curso.' : 'Todos los canales vuelven a tener exactamente los permisos que tenían antes del cierre.'),
+      { okText: on ? 'Cerrar el servidor' : 'Abrir el servidor', danger: on, onOk: async () => { const r = await api('POST', `/guilds/${gid}/security-center/lockdown`, { on }); toast(r.message); load(); } });
+    const draw = (d) => {
+      const off = d.protections.filter((p) => !p.on).length;
+      const recentHigh = d.events.filter((e) => e.level === 'high' && Date.now() - e.t < 86_400_000).length;
+      let state = ['ok', 'PROTEGIDO', 'Todas las defensas están activas y vigilando el servidor 24/7.'];
+      if (d.lockdown.guild) state = ['bad', 'CIERRE ACTIVO', `Servidor cerrado ${ago(d.lockdown.guild.at)}${d.lockdown.guild.reason ? ` · ${d.lockdown.guild.reason}` : ''}. Solo el staff puede escribir.`];
+      else if (d.lockdown.raidUntil) state = ['bad', 'RAID EN CURSO', `El antirraid está echando a quien entra hasta las ${new Date(d.lockdown.raidUntil).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}.`];
+      else if (!d.premium) state = ['warn', 'PROTECCIÓN LIMITADA', 'Sin ASTRIX Premium el antinuke, el antirraid, el escudo y la antisuplantación no actúan.'];
+      else if (recentHigh) state = ['warn', 'EN ALERTA', `${recentHigh} amenaza(s) grave(s) en las últimas 24 h. Todas se han neutralizado: revisa los avisos.`];
+      else if (off > 3) state = ['warn', 'PROTECCIÓN PARCIAL', `Hay ${off} defensas apagadas. Actívalas para blindar el servidor.`];
+      const leds = h('div.sc-leds', d.protections.map((p) => h('button.sc-chip', { class: p.on ? 'on' : 'off', onclick: () => goMod(p.module), title: p.on ? 'Activado' : 'Apagado' }, h('i.sc-dot'), h('span', p.icon), h('b', p.label))));
+      const sc = d.score;
+      const color = !sc ? 'var(--muted)' : sc.score >= 75 ? 'var(--ok)' : sc.score >= 55 ? '#eab308' : sc.score >= 35 ? 'var(--warn)' : 'var(--bad)';
+      const gauge = h('button.sc-gauge', { onclick: () => goMod('security'), style: `--p:${sc?.score || 0};--c:${color}`, title: 'Ver el escáner completo' },
+        h('span', sc ? String(sc.score) : '—'), h('small', sc ? `NOTA ${sc.grade}` : 'SIN NOTA'));
+      const feed = d.events.length
+        ? h('ul.sc-feed', d.events.slice(0, 7).map((e) => h('li', { class: e.level }, h('i.sc-dot'), h('span.sc-ev', e.title), h('time', ago(e.t)))))
+        : h('div.sc-empty', h('b', '🟢 Sin amenazas'), h('span', 'Cuando el bot frene algo, aparecerá aquí al momento.'));
+      const actions = h('div.sc-actions',
+        d.canEdit ? (d.lockdown.guild
+          ? h('button.btn.sc-open', { onclick: () => lockdown(false) }, '🔓 Abrir el servidor')
+          : h('button.btn.sc-panic', { onclick: () => lockdown(true) }, '🚨 Cierre de emergencia')) : null,
+        h('button.btn', { onclick: () => goMod('security') }, '🔍 Escáner completo'),
+        h('button.btn.ghost', { onclick: () => load(true) }, '🔄'));
+      box.className = `sc st-${state[0]}`;
+      box.replaceChildren(
+        h('div.sc-top',
+          radar(sc ? `NOTA ${sc.score} · ${sc.grade}` : null),
+          h('div.sc-main',
+            h('div.sc-kicker', 'ASTRIX SECURITY · CENTRO DE CONTROL'),
+            h('h2.sc-state', h('i.sc-led'), state[1]),
+            h('p.sc-sub', state[2]),
+            leds),
+          gauge),
+        h('div.sc-bottom',
+          h('div.sc-log', h('div.sc-log-head', h('b', '📡 Últimos avisos'), h('small', 'en directo')), feed),
+          actions));
+    };
+    const load = (rescan) => api('GET', `/guilds/${gid}/security-center${rescan ? '?rescan=1' : ''}`).then(draw).catch(() => box.remove());
+    load();
+    return box;
   }
 
   // ───────── Comandos ─────────

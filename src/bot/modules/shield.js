@@ -149,7 +149,8 @@ function alertChannel(cfg) {
   return cfg.shield.alertChannel || require('./guard').alertChannel(cfg);
 }
 
-async function alert(client, cfg, embed, { ping = false, banner = null } = {}) {
+async function alert(client, cfg, embed, { ping = false, banner = null, gid = null } = {}) {
+  if (gid) await require('./secEvents').push(gid, { title: embed.title, kind: 'shield' });
   const ch = alertChannel(cfg);
   if (!ch) return false;
   const roles = ping ? (cfg.security?.alertRoles || []).slice(0, 5) : [];
@@ -274,7 +275,7 @@ async function scan(client, gid, cfg, messages, { memberRoles, isExemptUser, now
       color: BLACK,
       timestamp: new Date(now).toISOString(),
       footer: { text: `🛡️ ${brand.name} Security · Escudo antirraid` },
-    }, { ping: sev === 'high', banner: await securityAttachment(sev === 'high' ? 'threatHigh' : sev === 'medium' ? 'threatMedium' : 'threatLow') });
+    }, { gid, ping: sev === 'high', banner: await securityAttachment(sev === 'high' ? 'threatHigh' : sev === 'medium' ? 'threatMedium' : 'threatLow') });
   }
 
   // Muchos ataques a la vez → cierre de emergencia del servidor
@@ -304,7 +305,7 @@ async function scan(client, gid, cfg, messages, { memberRoles, isExemptUser, now
         color: BLACK,
         timestamp: new Date(now).toISOString(),
         footer: { text: `🛡️ ${brand.name} Security · Escudo antirraid` },
-      }, { ping: true, banner: await securityAttachment('raid') });
+      }, { gid, ping: true, banner: await securityAttachment('raid') });
     }
   }
   return { threats, found: found.length };

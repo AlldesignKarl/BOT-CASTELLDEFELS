@@ -959,6 +959,64 @@ function createApp() {
     });
   });
 
+  // Centro de seguridad (portada del panel): protecciones, cierre, últimos avisos y nota del escáner
+  const scanCache = new Map(); // gid → { at, result }
+  const canTouchSecurity = async (req) => guard.canEditSecurity(getConfig(req.guild.id), req.session.user.id, req.guild.ownerId)
+    || premiumMod.isOwner(discord.getRestClient(), req.session.user.id).catch(() => false);
+  api.get('/guilds/:guildId/security-center', guildAccess, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const gid = req.guild.id;
+    const cfg = getConfig(gid);
+    const s = cfg.security || {};
+    const premium = await premiumMod.isPremium(gid).catch(() => false);
+    const sec = !!s.enabled && premium;
+    const protections = [
+      ['security', 'antinuke', '💣', 'Antinuke', sec && s.antinuke],
+      ['security', 'antiraid', '🚪', 'Antirraid', sec && s.antiraid],
+      ['shield', 'shield', '🛡️', 'Escudo', premium && !!cfg.shield?.enabled],
+      ['honeypot', 'honeypot', '🍯', 'Canal trampa', !!(cfg.honeypot?.enabled && cfg.honeypot?.channel)],
+      ['security', 'impersonation', '🎭', 'Antisuplantación', sec && s.impersonation],
+      ['security', 'perms', '👑', 'Permisos', sec && (s.adminGuard || s.dangerPerms)],
+      ['security', 'server', '⚙️', 'Ajustes', sec && s.serverGuard],
+      ['security', 'bots', '🤖', 'Bots', sec && s.blockBots],
+      ['automod', 'automod', '🤬', 'Automoderación', !!cfg.automod?.enabled],
+      ['verification', 'verification', '✅', 'Verificación', !!cfg.verification?.enabled],
+    ].map(([module, key, icon, label, on]) => ({ module, key, icon, label, on: !!on }));
+    let scan = scanCache.get(gid);
+    if (!scan || Date.now() - scan.at > 5 * 60_000 || req.query.rescan) {
+      const result = await require('../bot/modules/securityScan').scan(discord.getRestClient(), gid, cfg, { premium }).catch(() => null);
+      scan = { at: Date.now(), result };
+      if (result) scanCache.set(gid, scan);
+      if (scanCache.size > 200) scanCache.delete(scanCache.keys().next().value);
+    }
+    const lock = await require('../bot/modules/lockdown').status(gid).catch(() => ({ guild: null, channels: [] }));
+    res.json({
+      premium,
+      protections,
+      score: scan.result ? { score: scan.result.score, grade: scan.result.grade, counts: scan.result.counts, at: scan.at } : null,
+      lockdown: { guild: lock.guild, channels: lock.channels.length, raidUntil: await guard.lockdownStatus(gid) },
+      events: (await require('../bot/modules/secEvents').list(gid)).slice(0, 12),
+      canEdit: !!(await canTouchSecurity(req)),
+    });
+  });
+  api.post('/guilds/:guildId/security-center/lockdown', writeLimit, guildAccess, async (req, res) => {
+    if (!(await canTouchSecurity(req))) return res.status(403).json({ error: 'Solo el dueño del servidor, las personas de confianza y el creador del bot pueden cerrar o abrir el servidor.' });
+    const lockdown = require('../bot/modules/lockdown');
+    try {
+      const by = req.session.user.username;
+      if (req.body?.on) {
+        const r = await lockdown.lockGuild(discord.getRestClient(), req.guild.id, { reason: String(req.body.reason || 'Cierre de emergencia desde el panel').slice(0, 200), by });
+        console.log(`[panel] ${by} (${req.session.user.id}) cerró el servidor ${req.guild.id}: ${r.locked} canales`);
+        return res.json({ ok: true, message: `🔒 Servidor cerrado: ${r.locked} canal(es)${r.failed ? ` · ${r.failed} sin permiso` : ''}. Solo el staff puede escribir.` });
+      }
+      const r = await lockdown.unlockGuild(discord.getRestClient(), req.guild.id, {});
+      console.log(`[panel] ${by} (${req.session.user.id}) abrió el servidor ${req.guild.id}`);
+      return res.json({ ok: true, message: `🔓 Servidor abierto: ${r.unlocked} canal(es) como estaban.` });
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+  });
+
   // Escáner de seguridad: nota de 0 a 100 con lo que hay que arreglar
   api.get('/guilds/:guildId/security-scan', guildAccess, async (req, res) => {
     res.set('Cache-Control', 'no-store');
@@ -1180,6 +1238,19 @@ function createApp() {
       'X-Content-Type-Options': 'nosniff',
     });
     return res.send(html);
+  });
+  // Banners de ASTRIX Security (los mismos que salen en Discord) para la portada
+  const PUBLIC_BANNERS = {
+    trap: ['trap'], raid: ['raid'], amenaza: ['threatHigh'], suplantacion: ['impostor'], antinuke: ['nuke'], trampa: ['trapHit'],
+    escaner: ['scan', { title: 'NOTA 96/100 · A', sub: 'Escáner de seguridad · servidor blindado', pills: [['0 CRÍTICOS', '#22C55E'], ['0 RIESGOS', '#22C55E'], ['14 BIEN', '#22C55E']] }],
+  };
+  app.get('/sec-banner/:kind.jpg', async (req, res) => {
+    const def = PUBLIC_BANNERS[req.params.kind];
+    if (!def) return res.status(404).end();
+    const buf = await require('../bot/utils/securityCard').securityCard(def[0], def[1] || {}).catch(() => null);
+    if (!buf) return res.status(503).end();
+    res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=86400' });
+    return res.send(buf);
   });
   app.get('/brand-logo', (req, res) => {
     if (!BRAND_LOGO) return res.status(404).end();

@@ -97,6 +97,7 @@ async function lockGuild(client, gid, { reason = 'Cierre de emergencia del servi
   st.guild = { at: Date.now(), reason, by: by || null };
   st.at = st.at || Date.now();
   await saveState(gid, st);
+  await require('./secEvents').push(gid, { title: `Servidor cerrado · ${reason}`, kind: 'locked', level: 'high' });
   return { locked, failed, total: list.length };
 }
 
@@ -108,6 +109,7 @@ async function unlockGuild(client, gid, { reason = 'Fin del cierre de emergencia
     await Promise.all(ids.slice(i, i + 5).map((id) => unlockOne(client, id, st.channels[id], reason)));
   }
   await db.kvDel(key(gid)).catch(() => {});
+  await require('./secEvents').push(gid, { title: 'Servidor abierto de nuevo', kind: 'unlocked', level: 'ok' });
   return { unlocked: ids.length };
 }
 
