@@ -11,7 +11,7 @@ const clip = (t, n) => (String(t || '').length > n ? `${String(t).slice(0, n - 1
 
 /** Comprueba que la IA y la función estén disponibles. Devuelve el motivo si no. */
 function unavailable(cfg, flag, label) {
-  if (!ai().hasKey()) return 'La IA todavía no está conectada. El creador del bot tiene que poner la clave de Mistral (MISTRAL_API_KEY) en Vercel.';
+  if (!ai().hasKey()) return 'La IA todavía no está conectada. El creador del bot tiene que poner una clave de IA en Vercel (GEMINI_API_KEY, gratis en aistudio.google.com/apikey).';
   if (!cfg.ai?.enabled) return 'La IA de ASTRIX está desactivada en este servidor (panel → IA de ASTRIX).';
   if (cfg.ai[flag] === false) return `${label} está desactivado en este servidor (panel → IA de ASTRIX).`;
   return null;

@@ -1333,8 +1333,8 @@
       try {
         const st = await api('GET', `/guilds/${guildId}/ai`);
         status.replaceChildren(
-          row(st.configured, st.configured ? 'Mistral conectado' : 'Falta conectar Mistral',
-            st.configured ? `Modelo: ${st.model}${st.lastError ? ` · ⚠️ ${st.lastError}` : ''}` : 'El creador del bot tiene que crear una clave gratis en console.mistral.ai y ponerla en Vercel → Settings → Environment Variables como MISTRAL_API_KEY (y volver a desplegar).'),
+          row(st.configured && !st.lastError, st.configured ? `${st.providerName} conectado` : 'Falta conectar la IA',
+            st.configured ? `Modelo: ${st.model}${st.lastError ? ` · ⚠️ ${st.lastError}` : ''}` : `El creador del bot tiene que crear una clave gratis en ${st.keyUrl} y ponerla en Vercel → Settings → Environment Variables como GEMINI_API_KEY (y volver a desplegar).`),
           row(st.premium, st.premium ? 'ASTRIX Premium activo' : 'Hace falta ASTRIX Premium', st.premium ? null : 'La IA es una función Premium.'),
           row(st.usedToday < st.dailyLimit ? true : false, `Usos de hoy: ${st.usedToday} / ${st.dailyLimit}`, 'Cada revisión de mensajes, comando o pregunta cuenta como un uso.'),
           row(null, 'Velocidad', 'Los comandos (/pregunta, /informe…) y esta página responden al momento. La revisión de los mensajes del chat va cada minuto en Vercel, y al instante si tenéis encendida la pieza 24/7.'));
@@ -1351,7 +1351,7 @@
     }) }, '💬 Preguntar');
     load();
     return h('div.grid2.ai-grid',
-      h('div.card', h('div.card-head', tile('🤖', 'Moderación', 'sm'), h('div.grow', h('h3', 'Estado de la IA'), h('p', 'Conexión con Mistral y uso de hoy'))), status, h('div.actions-bar', test)),
+      h('div.card', h('div.card-head', tile('🤖', 'Moderación', 'sm'), h('div.grow', h('h3', 'Estado de la IA'), h('p', 'Conexión con la IA y uso de hoy'))), status, h('div.actions-bar', test)),
       h('div.card', h('div.card-head', tile('💬', 'Moderación', 'sm'), h('div.grow', h('h3', 'Pregúntale a ASTRIX'), h('p', 'Dudas sobre la seguridad y la configuración de este servidor'))), q, h('div.actions-bar', ask), out));
   }
 

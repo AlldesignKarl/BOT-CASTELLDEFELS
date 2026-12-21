@@ -1057,7 +1057,7 @@ function createApp() {
   const aiReady = async (req, res) => {
     const ai = require('../bot/modules/ai');
     const cfg = getConfig(req.guild.id);
-    if (!ai.hasKey()) { res.status(400).json({ error: 'Falta la clave de Mistral: el creador del bot tiene que poner MISTRAL_API_KEY en Vercel (Settings → Environment Variables) y volver a desplegar.' }); return null; }
+    if (!ai.hasKey()) { res.status(400).json({ error: 'Falta la clave de la IA: el creador del bot tiene que crear una clave gratis en https://aistudio.google.com/apikey y ponerla en Vercel (Settings → Environment Variables) como GEMINI_API_KEY, y volver a desplegar.' }); return null; }
     if (!(await premiumMod.isPremium(req.guild.id).catch(() => false))) { res.status(400).json({ error: 'La IA de ASTRIX es de ⭐ ASTRIX Premium.' }); return null; }
     if (!cfg.ai?.enabled) { res.status(400).json({ error: 'Activa la IA de ASTRIX arriba y guarda.' }); return null; }
     return cfg;

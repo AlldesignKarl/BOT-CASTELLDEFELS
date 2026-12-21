@@ -1,7 +1,7 @@
 /**
  * Moderación inteligente con IA (módulo «IA de ASTRIX» → «Moderación inteligente»).
  *
- * Usa el modelo de moderación de Mistral, que entiende el contexto (no solo palabras sueltas):
+ * Usa la IA (con Mistral, su modelo de moderación), que entiende el contexto y el rol (no solo palabras sueltas):
  *  - odio y discriminación, amenazas y violencia, contenido sexual → se borra y se aplica la medida elegida;
  *  - datos personales → se borra (para proteger a quien los ha escrito) y se le avisa, sin sanción;
  *  - contenido peligroso o delitos reales → aviso al staff;
