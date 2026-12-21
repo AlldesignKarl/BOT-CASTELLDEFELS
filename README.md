@@ -43,6 +43,7 @@ Proyecto → **Settings → Environment Variables** y añade (marca *Production*
 | `CLIENT_SECRET` | Client Secret |
 | `PUBLIC_KEY` | Public Key |
 | `CRON_SECRET` | *(opcional)* un texto largo inventado; protege las tareas automáticas |
+| `MISTRAL_API_KEY` | *(opcional, para la IA de ASTRIX)* clave gratis de https://console.mistral.ai/api-keys |
 
 Después: **Deployments → ⋯ (el último) → Redeploy**.
 

@@ -99,6 +99,7 @@ function setupStatus() {
     publicKey: !!require('../discord/interactions').publicKeyHex(),
     database: db.kind === 'postgres' || !process.env.VERCEL,
     vercel: !!process.env.VERCEL,
+    ai: !!process.env.MISTRAL_API_KEY, // solo sí/no: la clave nunca sale
   };
 }
 
