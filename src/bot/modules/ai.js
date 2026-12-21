@@ -42,13 +42,29 @@ const ORDER = ['gemini', 'groq', 'mistral'];
 const ver = (id) => Number((id.match(/(\d+(?:\.\d+)?)/) || [])[1] || 0);
 
 /** Proveedor en uso (el que tenga clave). */
+/**
+ * Claves puestas, reconocidas por su forma (así da igual en qué variable se pegue):
+ * las de Google empiezan por «AIza», las de Groq por «gsk_»; el resto se toma por lo que dice el nombre.
+ */
+function keys() {
+  const found = {};
+  for (const p of ORDER) {
+    const v = String(process.env[PROVIDERS[p].env] || '').trim();
+    if (!v) continue;
+    const real = /^AIza/.test(v) ? 'gemini' : /^gsk_/.test(v) ? 'groq' : p;
+    if (!found[real]) found[real] = v;
+  }
+  return found;
+}
+/** Proveedor en uso (el que tenga clave; si hay varias, AI_PROVIDER o el orden Gemini → Groq → Mistral). */
 function provider() {
+  const k = keys();
   const forced = String(process.env.AI_PROVIDER || '').toLowerCase();
-  if (PROVIDERS[forced] && process.env[PROVIDERS[forced].env]) return forced;
-  return ORDER.find((p) => process.env[PROVIDERS[p].env]) || null;
+  if (k[forced]) return forced;
+  return ORDER.find((p) => k[p]) || null;
 }
 const P = () => PROVIDERS[provider()] || null;
-const keyOf = () => (P() ? process.env[P().env] : null);
+const keyOf = () => (provider() ? keys()[provider()] : null);
 /** Dirección del proveedor (AI_BASE_URL / MISTRAL_BASE_URL solo para pruebas). */
 function base() {
   if (process.env.AI_BASE_URL) return process.env.AI_BASE_URL.replace(/\/+$/, '');
