@@ -145,6 +145,10 @@ function request(path, body, { timeout = 20_000, method = 'POST' } = {}) {
     if (path === '/chat/completions' && (res.status === 404 || (res.status === 429 && /limit: ?0\b|free.?tier|not available|no access/i.test(said)) || (res.status === 400 && /model/i.test(said) && /not|invalid|unknown|found|support/i.test(said)))) {
       throw new AiError(`${name} (${res.status}): ${said}`, 'model');
     }
+    // Modelo saturado («mucha demanda») o caído un momento: se prueba otro modelo enseguida
+    if (path === '/chat/completions' && [500, 502, 503, 504].includes(res.status)) {
+      throw new AiError(`${name} (${res.status}): ${said || 'modelo saturado'}`, 'busy');
+    }
     if (res.status === 429) {
       state.cooldownUntil = Date.now() + 60_000;
       state.lastError = `${name}: demasiadas peticiones seguidas (límite del plan gratuito). Se reintenta en 1 minuto.${said ? ` Mensaje: «${said}»` : ''}`;
@@ -192,7 +196,7 @@ async function candidates() {
 async function completion(body) {
   const list = await candidates();
   let lastErr = null;
-  for (const model of list.slice(0, 4)) {
+  for (const model of list.slice(0, 6)) {
     try {
       const data = await request('/chat/completions', { ...body, model });
       if (state.model !== model) {
@@ -201,15 +205,18 @@ async function completion(body) {
       }
       return data;
     } catch (err) {
-      if (err.code !== 'model') throw err;
+      if (err.code !== 'model' && err.code !== 'busy') throw err;
       lastErr = err;
-      // No existe → se olvida un día; sin cupo (límite del plan gratis) → se vuelve a probar en 30 min
-      state.bad.set(model, Date.now() + (/\(404\)|not found/i.test(err.message) ? 86_400_000 : 30 * 60_000));
+      // No existe → se olvida un día; saturado → 5 min; sin cupo (límite del plan gratis) → 30 min
+      state.bad.set(model, Date.now() + (err.code === 'busy' ? 5 * 60_000 : /\(404\)|not found/i.test(err.message) ? 86_400_000 : 30 * 60_000));
       if (state.model === model) state.model = null;
     }
   }
-  state.lastError = `Ningún modelo de ${P().name} disponible para esta clave. Último mensaje: ${lastErr?.message || 'sin modelos'}`;
-  throw new AiError(state.lastError, 'model');
+  const busy = lastErr?.code === 'busy' || (!lastErr && [...state.bad.values()].some((t) => t - Date.now() <= 5 * 60_000));
+  state.lastError = busy
+    ? `${P().name} tiene mucha demanda ahora mismo en todos sus modelos gratis. El bot lo vuelve a intentar solo; prueba en unos minutos.${lastErr ? ` Último mensaje: ${lastErr.message}` : ''}`
+    : `Ningún modelo de ${P().name} disponible para esta clave. Último mensaje: ${lastErr?.message || 'sin modelos'}`;
+  throw new AiError(state.lastError, busy ? 'busy' : 'model');
 }
 
 /** Saca el objeto JSON de una respuesta (aunque venga con ```json o con texto alrededor). */
