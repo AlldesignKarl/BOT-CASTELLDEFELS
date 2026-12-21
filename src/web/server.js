@@ -127,6 +127,32 @@ function createApp() {
   if (process.env.TRUST_PROXY !== 'false') app.set('trust proxy', 1);
   app.disable('x-powered-by');
 
+  // Dirección principal (DASHBOARD_URL): quien abre el panel por otra dirección del proyecto (p. ej. la antigua)
+  // pasa a la principal. Discord (/interactions) y las tareas (/api/…) siguen funcionando por cualquier dirección.
+  app.use((req, res, next) => {
+    const main = process.env.DASHBOARD_URL && process.env.VERCEL ? (() => { try { return new URL(process.env.DASHBOARD_URL); } catch { return null; } })() : null;
+    const host = String(req.get('host') || '').toLowerCase();
+    if (!main || !host || host === main.host.toLowerCase() || !['GET', 'HEAD'].includes(req.method)) return next();
+    if (req.path === '/interactions' || req.path.startsWith('/api/')) return next();
+    // Las direcciones de cada despliegue (pruebas de Vercel) no se tocan
+    if ([process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL].filter(Boolean).map((x) => x.toLowerCase()).includes(host)) return next();
+    // Solo si la dirección principal responde de verdad con este bot (si no, nadie se queda sin panel)
+    if (!mainAlive(main.origin)) return next();
+    return res.redirect(307, `${main.origin}${req.originalUrl}`);
+  });
+  const alive = { origin: null, ok: false, at: 0, checking: false };
+  function mainAlive(origin) {
+    if (alive.origin !== origin) Object.assign(alive, { origin, ok: false, at: 0 });
+    if (!alive.checking && Date.now() - alive.at > (alive.ok ? 10 * 60_000 : 60_000)) {
+      alive.checking = true;
+      fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(5000), redirect: 'manual' })
+        .then(async (r) => { alive.ok = r.ok && typeof (await r.json().catch(() => null))?.setup === 'object'; })
+        .catch(() => { alive.ok = false; })
+        .finally(() => { alive.at = Date.now(); alive.checking = false; });
+    }
+    return alive.ok;
+  }
+
   // ───────── Interacciones de Discord (antes del lector JSON: necesita el cuerpo exacto para la firma) ─────────
   app.post('/interactions', express.raw({ type: '*/*', limit: '1mb' }), (req, res) => {
     handleRequest({
