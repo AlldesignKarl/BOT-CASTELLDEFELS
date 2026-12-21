@@ -20,9 +20,10 @@ const PROVIDERS = {
     name: 'Google Gemini', env: 'GEMINI_API_KEY', base: 'https://generativelanguage.googleapis.com/v1beta/openai',
     keyUrl: 'https://aistudio.google.com/apikey', jsonMode: false,
     // Preferencias: modelos «flash» de texto (rápidos y con plan gratuito), del más nuevo al más viejo
-    pick: (ids) => ids.filter((id) => /gemini-[\d.]+-flash(-lite)?$/.test(id))
-      .sort((a, b) => ver(b) - ver(a) || Number(/lite/.test(a)) - Number(/lite/.test(b))),
-    fallback: ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-2.0-flash'],
+    // Todo lo que genere texto. Primero «flash-lite» y «flash» estables (más cupo gratis), luego versiones
+    // preview, después Gemma (gratis) y por último «pro». Dentro de cada grupo, el más nuevo primero.
+    pick: (ids) => ids.filter((id) => /gemini|gemma/i.test(id) && !NOT_TEXT.test(id)).sort((a, b) => tier(a) - tier(b) || ver(b) - ver(a)),
+    fallback: ['gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemma-3-27b-it'],
   },
   groq: {
     name: 'Groq', env: 'GROQ_API_KEY', base: 'https://api.groq.com/openai/v1',
@@ -40,6 +41,15 @@ const PROVIDERS = {
 };
 const ORDER = ['gemini', 'groq', 'mistral'];
 const ver = (id) => Number((id.match(/(\d+(?:\.\d+)?)/) || [])[1] || 0);
+const NOT_TEXT = /embed|image|imagen|tts|audio|live|veo|aqa|robotics|computer|learnlm|lyria|banana|native|vision|-exp-\d|guard/i;
+const tier = (id) => {
+  const pre = /preview|exp/i.test(id);
+  if (/flash-lite/i.test(id)) return pre ? 2 : 0;
+  if (/flash/i.test(id)) return pre ? 3 : 1;
+  if (/gemma/i.test(id)) return 4;
+  if (/pro/i.test(id)) return 5;
+  return 6;
+};
 
 /** Proveedor en uso (el que tenga clave). */
 /**
@@ -141,13 +151,15 @@ function request(path, body, { timeout = 20_000, method = 'POST' } = {}) {
     }
     const said = await providerMessage(res);
     const name = P().name;
-    // Modelo inexistente o fuera del plan gratuito: se prueba otro (no es culpa de la clave)
-    if (path === '/chat/completions' && (res.status === 404 || (res.status === 429 && /limit: ?0\b|free.?tier|not available|no access/i.test(said)) || (res.status === 400 && /model/i.test(said) && /not|invalid|unknown|found|support/i.test(said)))) {
-      throw new AiError(`${name} (${res.status}): ${said}`, 'model');
-    }
-    // Modelo saturado («mucha demanda») o caído un momento: se prueba otro modelo enseguida
-    if (path === '/chat/completions' && [500, 502, 503, 504].includes(res.status)) {
-      throw new AiError(`${name} (${res.status}): ${said || 'modelo saturado'}`, 'busy');
+    if (path === '/chat/completions') {
+      // Problemas de ESE modelo (no de la clave): se prueba otro modelo enseguida
+      const e = (why, code, ms) => Object.assign(new AiError(`${name} (${res.status}): ${said || why}`, code), { why, ms });
+      if (res.status === 404 || (res.status === 400 && /model/i.test(said) && !/api.?key/i.test(said))) throw e('no disponible', 'model', 86_400_000);
+      if (res.status === 429 && /limit: ?0\b/i.test(said)) throw e('no entra en el plan gratis', 'model', 86_400_000);
+      if (res.status === 429 && /per.?day|PerDay|daily/i.test(said)) throw e('cupo del día gastado', 'quota', 6 * 3_600_000);
+      if (res.status === 429) throw e('límite por minuto', 'quota', 65_000);
+      if ([500, 502, 503, 504].includes(res.status)) throw e('mucha demanda', 'busy', 3 * 60_000);
+      if (res.status === 403 && /model|permission/i.test(said) && !/api.?key/i.test(said)) throw e('sin permiso para este modelo', 'model', 86_400_000);
     }
     if (res.status === 429) {
       state.cooldownUntil = Date.now() + 60_000;
@@ -179,44 +191,71 @@ async function candidates() {
   if (prov === 'mistral' && process.env.MISTRAL_MODEL) return [process.env.MISTRAL_MODEL];
   const cacheKey = `ai:model:${prov}`;
   if (!state.model) state.model = (await db.kvGet(cacheKey).catch(() => null))?.id || null;
-  let listed = [];
   if (!state.modelsAt || Date.now() - state.modelsAt > 6 * 3_600_000) {
-    const data = await request('/models', null, { method: 'GET', timeout: 10_000 }).catch(() => null);
-    if (data) {
-      state.modelsAt = Date.now();
-      state.listed = (data.data || data.models || []).map((m) => String(m.id || m.name || '').replace(/^models\//, '')).filter(Boolean);
+    const ids = await listModels().catch(() => null);
+    if (ids?.length) { state.modelsAt = Date.now(); state.listed = ids; }
+  }
+  const all = [...new Set([state.model, ...P().pick(state.listed || []), ...P().fallback].filter(Boolean))];
+  const now = Date.now();
+  for (const [m, b] of state.bad) if (b.until < now) state.bad.delete(m);
+  const free = all.filter((m) => !state.bad.has(m));
+  if (free.length) return free;
+  // Todos apartados: se vuelve a probar los que solo estaban saturados o sin cupo por minuto (antes que fallar sin intentarlo)
+  return all.filter((m) => ['busy', 'quota'].includes(state.bad.get(m)?.code) && state.bad.get(m).until - now < 10 * 60_000)
+    .sort((a, b) => state.bad.get(a).until - state.bad.get(b).until);
+}
+
+/** Modelos que admite la clave. En Gemini se usa la lista oficial, que dice cuáles generan texto. */
+async function listModels() {
+  if (provider() === 'gemini') {
+    const nativeBase = base().replace(/\/openai$/, '');
+    const r = await fetch(`${nativeBase}/models?pageSize=1000`, { headers: { 'x-goog-api-key': keyOf() }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
+    if (r?.ok) {
+      const j = await r.json().catch(() => null);
+      const ids = (j?.models || []).filter((m) => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes('generateContent'))
+        .map((m) => String(m.name || '').replace(/^models\//, '')).filter(Boolean);
+      if (ids.length) return ids;
     }
   }
-  listed = P().pick(state.listed || []);
-  const now = Date.now();
-  for (const [m, until] of state.bad) if (until < now) state.bad.delete(m);
-  return [...new Set([state.model, ...listed, ...P().fallback].filter((m) => m && !state.bad.has(m)))];
+  const data = await request('/models', null, { method: 'GET', timeout: 10_000 }).catch(() => null);
+  return (data?.data || data?.models || []).map((m) => String(m.id || m.name || '').replace(/^models\//, '')).filter(Boolean);
 }
 
 async function completion(body) {
   const list = await candidates();
   let lastErr = null;
-  for (const model of list.slice(0, 6)) {
+  const tried = [];
+  const t0 = Date.now();
+  for (const model of list.slice(0, 10)) {
+    if (Date.now() - t0 > 35_000) break; // Vercel corta a los 60 s
     try {
-      const data = await request('/chat/completions', { ...body, model });
+      // Gemma no admite instrucciones de sistema: se le pasan dentro del mensaje
+      const msgs = /gemma/i.test(model) && body.messages?.[0]?.role === 'system'
+        ? [{ role: 'user', content: `${body.messages[0].content}\n\n---\n\n${body.messages.slice(1).map((m) => m.content).join('\n\n')}` }]
+        : body.messages;
+      const data = await request('/chat/completions', { ...body, messages: msgs, model });
       if (state.model !== model) {
         state.model = model;
         await db.kvSet(`ai:model:${provider()}`, { id: model }, 7 * 86_400_000).catch(() => {});
       }
       return data;
     } catch (err) {
-      if (err.code !== 'model' && err.code !== 'busy') throw err;
+      if (!['model', 'busy', 'quota'].includes(err.code)) throw err;
       lastErr = err;
-      // No existe → se olvida un día; saturado → 5 min; sin cupo (límite del plan gratis) → 30 min
-      state.bad.set(model, Date.now() + (err.code === 'busy' ? 5 * 60_000 : /\(404\)|not found/i.test(err.message) ? 86_400_000 : 30 * 60_000));
+      tried.push(`${model}: ${err.why}`);
+      state.bad.set(model, { until: Date.now() + (err.ms || 60_000), code: err.code });
       if (state.model === model) state.model = null;
     }
   }
-  const busy = lastErr?.code === 'busy' || (!lastErr && [...state.bad.values()].some((t) => t - Date.now() <= 5 * 60_000));
-  state.lastError = busy
-    ? `${P().name} tiene mucha demanda ahora mismo en todos sus modelos gratis. El bot lo vuelve a intentar solo; prueba en unos minutos.${lastErr ? ` Último mensaje: ${lastErr.message}` : ''}`
-    : `Ningún modelo de ${P().name} disponible para esta clave. Último mensaje: ${lastErr?.message || 'sin modelos'}`;
-  throw new AiError(state.lastError, busy ? 'busy' : 'model');
+  const codes = tried.length ? [...state.bad.values()].map((b) => b.code) : [];
+  const onlyTemp = tried.length && codes.every((c) => c !== 'model');
+  state.lastError = !tried.length
+    ? `${P().name}: no hay ningún modelo que probar ahora mismo (todos apartados un momento). Prueba en 1 minuto.`
+    : onlyTemp
+      ? `${P().name} está muy solicitado o se ha llegado al límite gratis por minuto en todos los modelos. Vuelve a funcionar solo en 1-3 minutos. (${tried.join(' · ')})`
+      : `${P().name} no ha dejado usar ningún modelo con esta clave. Probados: ${tried.join(' · ')}. Último mensaje: ${lastErr?.message || '—'}`;
+  if (state.lastError.length > 900) state.lastError = `${state.lastError.slice(0, 897)}…`;
+  throw new AiError(state.lastError, onlyTemp || !tried.length ? 'busy' : 'model');
 }
 
 /** Saca el objeto JSON de una respuesta (aunque venga con ```json o con texto alrededor). */
