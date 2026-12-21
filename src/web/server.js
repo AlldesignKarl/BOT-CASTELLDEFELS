@@ -83,6 +83,38 @@ const BOT_PERMISSIONS = new PermissionsBitField([
 ]).bitfield.toString();
 
 /** URL pública del panel (para el inicio de sesión con Discord). */
+const originOf = (u) => { try { return new URL(u).origin.toLowerCase(); } catch { return null; } };
+/** La dirección principal del panel: DASHBOARD_URL o, en Vercel, la de producción del proyecto. */
+function mainOrigin() {
+  if (process.env.DASHBOARD_URL) return originOf(process.env.DASHBOARD_URL);
+  if (process.env.VERCEL && process.env.VERCEL_PROJECT_PRODUCTION_URL) return originOf(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`);
+  return null;
+}
+/** Direcciones cuyo «/callback» está puesto en Discord (portal → OAuth2 → Redirects). */
+async function registeredOrigins() {
+  const app = await require('../discord/client').appInfo().catch(() => null);
+  return new Set((app?.redirect_uris || []).filter((u) => /\/callback\/?$/.test(u)).map(originOf).filter(Boolean));
+}
+/**
+ * Dirección para iniciar sesión con Discord: la principal si Discord ya la tiene; si no, la que se está usando
+ * si Discord la tiene; si no, la de siempre. Así nunca se rompe el inicio de sesión al cambiar de dirección.
+ */
+async function authBase(req) {
+  const fallback = publicBaseUrl(req);
+  if (!process.env.VERCEL) return fallback;
+  const reg = await registeredOrigins();
+  const host = String(req?.get('host') || '').toLowerCase();
+  // Si no, cualquier otra dirección pública que tenga Discord (p. ej. la antigua mientras se pone la nueva)
+  const publicReg = [...reg].filter((o) => o.startsWith('https://') && !/\/\/(localhost|127\.|\[::1\])/.test(o));
+  return [mainOrigin(), host ? `https://${host}` : null, originOf(fallback), ...publicReg].find((o) => o && reg.has(o)) || fallback;
+}
+/** Si hay que iniciar sesión por otra dirección, lleva allí (la cookie de sesión es de cada dirección). */
+function otherHost(req, base) {
+  try { return !!process.env.VERCEL && new URL(base).host.toLowerCase() !== String(req.get('host') || '').toLowerCase(); } catch { return false; }
+}
+/** redirect_uri al volver de Discord: la misma dirección por la que se entró. */
+const callbackBase = (req) => (process.env.VERCEL && req.get('host') ? `https://${req.get('host')}` : publicBaseUrl(req));
+
 function publicBaseUrl(req) {
   if (process.env.DASHBOARD_URL) return process.env.DASHBOARD_URL.replace(/\/+$/, '');
   if (process.env.VERCEL_PROJECT_PRODUCTION_URL) return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
@@ -127,18 +159,19 @@ function createApp() {
   if (process.env.TRUST_PROXY !== 'false') app.set('trust proxy', 1);
   app.disable('x-powered-by');
 
-  // Dirección principal (DASHBOARD_URL): quien abre el panel por otra dirección del proyecto (p. ej. la antigua)
-  // pasa a la principal. Discord (/interactions) y las tareas (/api/…) siguen funcionando por cualquier dirección.
-  app.use((req, res, next) => {
-    const main = process.env.DASHBOARD_URL && process.env.VERCEL ? (() => { try { return new URL(process.env.DASHBOARD_URL); } catch { return null; } })() : null;
+  // Dirección principal (DASHBOARD_URL o, si no hay, la de producción del proyecto en Vercel): quien abre el
+  // panel por otra dirección del proyecto (p. ej. la antigua) pasa a la principal, pero solo cuando la principal
+  // responde con este bot y Discord ya tiene puesto su «/callback» (si no, no se podría iniciar sesión allí).
+  // Discord (/interactions) y las tareas (/api/…) siguen funcionando por cualquier dirección.
+  app.use(async (req, res, next) => {
+    const main = process.env.VERCEL ? mainOrigin() : null;
     const host = String(req.get('host') || '').toLowerCase();
-    if (!main || !host || host === main.host.toLowerCase() || !['GET', 'HEAD'].includes(req.method)) return next();
+    if (!main || !host || new URL(main).host === host || !['GET', 'HEAD'].includes(req.method)) return next();
     if (req.path === '/interactions' || req.path.startsWith('/api/')) return next();
     // Las direcciones de cada despliegue (pruebas de Vercel) no se tocan
     if ([process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL].filter(Boolean).map((x) => x.toLowerCase()).includes(host)) return next();
-    // Solo si la dirección principal responde de verdad con este bot (si no, nadie se queda sin panel)
-    if (!mainAlive(main.origin)) return next();
-    return res.redirect(307, `${main.origin}${req.originalUrl}`);
+    if (!mainAlive(main) || !(await registeredOrigins()).has(main.toLowerCase())) return next();
+    return res.redirect(307, `${main}${req.originalUrl}`);
   });
   const alive = { origin: null, ok: false, at: 0, checking: false };
   function mainAlive(origin) {
@@ -204,7 +237,7 @@ function createApp() {
    * misma aplicación, clave pública, URLs del portal y permisos especiales. Nunca devuelve secretos.
    */
   async function diagnose(req) {
-    const base = publicBaseUrl(req);
+    const base = await authBase(req);
     const checks = [];
     const add = (id, ok, label, help, extra) => checks.push({ id, ok: !!ok, label, help: ok ? null : help, ...extra });
     add('database', db.kind === 'postgres' || !process.env.VERCEL, 'Base de datos conectada', 'Vercel → Storage → Neon → Connect (y Redeploy).');
@@ -225,7 +258,10 @@ function createApp() {
     add('publicKeyMatches', pk && pk.toLowerCase() === String(app.verify_key || '').toLowerCase(), 'La Public Key es la de esa aplicación',
       `La Public Key de Vercel no coincide con la de «${app.name}». Cópiala de General Information de esa aplicación.`);
     const wantInter = `${base}/interactions`;
-    add('interactionsUrl', (app.interactions_endpoint_url || '').replace(/\/+$/, '') === wantInter, 'Interactions Endpoint URL puesta en Discord',
+    // Vale cualquier dirección de este proyecto (las que tienen su «/callback» en Discord), p. ej. la antigua
+    const ours = new Set([originOf(base), ...(app.redirect_uris || []).map(originOf)].filter(Boolean));
+    const inter = (app.interactions_endpoint_url || '').replace(/\/+$/, '');
+    add('interactionsUrl', inter === wantInter || (/\/interactions$/.test(inter) && ours.has(originOf(inter))), 'Interactions Endpoint URL puesta en Discord',
       `En el portal (General Information) pon: ${wantInter}${app.interactions_endpoint_url ? ` (ahora pone ${app.interactions_endpoint_url})` : ''}`);
     const wantCb = `${base}/callback`;
     const redirects = app.redirect_uris || [];
@@ -328,10 +364,12 @@ function createApp() {
   app.get('/login', authLimit, async (req, res) => {
     if (!process.env.CLIENT_ID) await discord.ensureUser().catch(() => {});
     if (!clientSecret || !clientId()) return res.status(500).send('Faltan CLIENT_ID o CLIENT_SECRET en la configuración. Mira la guía de instalación.');
+    const base = await authBase(req);
+    if (otherHost(req, base)) return res.redirect(302, `${base}${req.originalUrl}`);
     const state = crypto.randomBytes(16).toString('hex');
     req.session.oauthState = state;
     const params = new URLSearchParams({
-      client_id: clientId(), redirect_uri: `${publicBaseUrl(req)}/callback`, response_type: 'code', scope: 'identify guilds', state,
+      client_id: clientId(), redirect_uri: `${base}/callback`, response_type: 'code', scope: 'identify guilds', state,
     });
     // Entrada automática: si ya aceptaste antes, Discord no vuelve a enseñar la pantalla de permisos
     if (req.query.auto === '1') params.set('prompt', 'none');
@@ -351,7 +389,7 @@ function createApp() {
       const tokenRes = await fetch(`${DISCORD_API}/oauth2/token`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ client_id: clientId(), client_secret: clientSecret, grant_type: 'authorization_code', code, redirect_uri: `${publicBaseUrl(req)}/callback` }),
+        body: new URLSearchParams({ client_id: clientId(), client_secret: clientSecret, grant_type: 'authorization_code', code, redirect_uri: `${callbackBase(req)}/callback` }),
       });
       if (!tokenRes.ok) throw new Error(`token ${tokenRes.status}`);
       const token = await tokenRes.json();
@@ -433,11 +471,13 @@ function createApp() {
     if (req.query.full === '1') req.session.fullAccess = params.get('guild_id') || 'any';
     if (!clientSecret || !sameApp) return res.redirect(`https://discord.com/oauth2/authorize?${params}`);
     // Al terminar de invitar, Discord nos devuelve al panel de ese servidor (y de paso inicia sesión)
+    const base = await authBase(req);
+    if (otherHost(req, base)) return res.redirect(302, `${base}${req.originalUrl}`);
     const state = crypto.randomBytes(16).toString('hex');
     req.session.oauthState = state;
     params.set('scope', 'bot applications.commands identify guilds');
     params.set('response_type', 'code');
-    params.set('redirect_uri', `${publicBaseUrl(req)}/callback`);
+    params.set('redirect_uri', `${base}/callback`);
     params.set('state', state);
     return req.session.save(() => res.redirect(`https://discord.com/oauth2/authorize?${params}`));
   });
