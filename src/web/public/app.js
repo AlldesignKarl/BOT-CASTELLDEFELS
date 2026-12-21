@@ -1346,8 +1346,11 @@
     }) }, '🧪 Probar la IA');
     const ask = h('button.btn.small.primary', { onclick: (e) => busy(e.currentTarget, async () => {
       if (q.value.trim().length < 3) { toast('Escribe una pregunta.', 'error'); return; }
-      show('<span class="help">🤖 Pensando…</span>');
-      try { const r = await api('POST', `/guilds/${guildId}/ai/ask`, { q: q.value }); show(`${r.score != null ? `<div class="help">Nota del escáner: <b>${r.score}/100</b></div>` : ''}${md(r.answer)}`); load(); } catch (err) { out.classList.add('hidden'); toast(err.message, 'error'); }
+      const asked = q.value.trim();
+      q.value = ''; // el cuadro se vacía al enviar; la pregunta se ve encima de la respuesta
+      const head = `<div class="help">💬 <b>Tu pregunta:</b> ${esc(asked)}</div>`;
+      show(`${head}<span class="help">🤖 Pensando…</span>`);
+      try { const r = await api('POST', `/guilds/${guildId}/ai/ask`, { q: asked }); show(`${head}${r.score != null ? `<div class="help">Nota del escáner: <b>${r.score}/100</b></div>` : ''}${md(r.answer)}`); load(); } catch (err) { q.value = asked; out.classList.add('hidden'); toast(err.message, 'error'); }
     }) }, '💬 Preguntar');
     load();
     return h('div.grid2.ai-grid',
