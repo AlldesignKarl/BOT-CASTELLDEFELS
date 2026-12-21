@@ -1168,3 +1168,15 @@ select.input option, select.input optgroup { background: #2f2f2f; }
 .callout.ok p { color: #bbf7d0; }
 .callout.ok .btn { flex: none; }
 @media (max-width: 640px) { .callout.ok { flex-wrap: wrap; } .callout.ok .btn { width: 100%; } }
+
+/* Idioma ES | EN */
+html.i18n-wait #app { visibility: hidden; }
+.lang-switch { display: inline-flex; padding: 3px; gap: 2px; border-radius: 99px; border: 1px solid var(--line); background: rgba(255, 255, 255, .04); flex-shrink: 0; }
+.lang-switch button { all: unset; cursor: pointer; font: 800 11.5px/1 inherit; font-family: inherit; letter-spacing: .06em; padding: 7px 10px; border-radius: 99px; color: var(--muted); transition: background .15s, color .15s; }
+.lang-switch button:hover { color: #fff; }
+.lang-switch button.on { background: #fff; color: #000; }
+.lang-switch button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (max-width: 560px) {
+  .lang-switch button { padding: 6px 8px; font-size: 11px; }
+  .topbar { gap: 8px; }
+}

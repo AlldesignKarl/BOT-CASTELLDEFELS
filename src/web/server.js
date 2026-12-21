@@ -1617,10 +1617,12 @@ function createApp() {
   // Versión del diseño: cambia con cada cambio de styles.css / app.js, así el navegador nunca usa uno viejo
   const assetVersion = crypto.createHash('sha256')
     .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js')))
+    .update(fs.readFileSync(path.join(pub, 'i18n.js'))).update(fs.readFileSync(path.join(pub, 'i18n', 'en.json')))
     .digest('hex').slice(0, 10);
   const indexHtml = fs.readFileSync(path.join(pub, 'index.html'), 'utf8')
     .replace('href="/styles.css"', `href="/styles.css?v=${assetVersion}"`)
-    .replace('src="/app.js"', `src="/app.js?v=${assetVersion}"`);
+    .replace('src="/app.js"', `src="/app.js?v=${assetVersion}"`)
+    .replace('src="/i18n.js"', `src="/i18n.js?v=${assetVersion}"`);
   const sendIndex = (req, res) => {
     res.set('Cache-Control', 'no-cache'); // la página siempre se comprueba: así carga la versión nueva al momento
     res.type('html').send(indexHtml);

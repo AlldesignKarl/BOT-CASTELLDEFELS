@@ -39,8 +39,11 @@
   }
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  const fmtDate = (ms) => (ms ? new Date(Number(ms)).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '—');
-  const fmtNum = (n) => Number(n || 0).toLocaleString('es-ES');
+  // Idioma del panel (i18n.js traduce lo que se ve; aquí solo el formato de fechas y números)
+  const LOC = () => (window.astrixI18n?.lang === 'en' ? 'en-GB' : 'es-ES');
+  const langSwitch = (cls) => (window.astrixI18n ? window.astrixI18n.switcher(cls) : null);
+  const fmtDate = (ms) => (ms ? new Date(Number(ms)).toLocaleString(LOC(), { dateStyle: 'short', timeStyle: 'short' }) : '—');
+  const fmtNum = (n) => Number(n || 0).toLocaleString(LOC());
   const slugGroup = (g) => `g-${String(g || 'datos').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()}`;
   // Iconos en 3D (Fluent Emoji de Microsoft, licencia MIT) guardados en /icons. Si falta uno, se ve el emoji normal.
   const ICON_FILES = new Set(['1f310', '1f334', '1f382', '1f389', '1f396-fe0f', '1f399-fe0f', '1f39f-fe0f', '1f3a8', '1f3ab', '1f3ad', '1f3ae', '1f3c6', '1f3d9-fe0f', '1f3dd-fe0f', '1f3e0', '1f3f0', '1f441-fe0f', '1f449', '1f44b', '1f44d', '1f44e', '1f451', '1f453', '1f462', '1f464', '1f465', '1f48e', '1f49b', '1f4a1', '1f4a3', '1f4a4', '1f4ac', '1f4b0', '1f4b3', '1f4c2', '1f4c5', '1f4c8', '1f4c9', '1f4ca', '1f4cb', '1f4cd', '1f4da', '1f4dc', '1f4e2', '1f4e3', '1f4e4', '1f4f1', '1f504', '1f507', '1f50a', '1f50d', '1f510', '1f511', '1f512', '1f513', '1f517', '1f527', '1f52b', '1f534', '1f552', '1f5a5-fe0f', '1f5bc-fe0f', '1f5c2-fe0f', '1f5d1-fe0f', '1f600', '1f648', '1f680', '1f693', '1f697', '1f6a8', '1f6aa', '1f6ab', '1f6d2', '1f6e0-fe0f', '1f6e1-fe0f', '1f7e2', '1f916', '1f92c', '1f9d1-200d-1f91d-200d-1f9d1', '1f9e9', '1fa7a', '1faaa', '2139-fe0f', '2328-fe0f', '23f0', '23f1-fe0f', '23f3', '23f8-fe0f', '25b6-fe0f', '2696-fe0f', '2699-fe0f', '26a0-fe0f', '26a1', '26d4', '2705', '270f-fe0f', '2714-fe0f', '2716-fe0f', '2728', '274c', '2795', '2b06-fe0f', '2b1b', '2b50']);
@@ -315,7 +318,7 @@
     ];
     $app.replaceChildren(h('div.landing',
       h('div.glow.a'), h('div.glow.b'), h('div.grid-bg'),
-      h('nav.l-nav', h('div.brand', emblem(), h('div', h('span.name-full', BRAND), h('small', 'Panel del bot'))), h('div.spacer'), h('a.btn.small', { href: '/login' }, 'Entrar')),
+      h('nav.l-nav', h('div.brand', emblem(), h('div', h('span.name-full', BRAND), h('small', 'Panel del bot'))), h('div.spacer'), langSwitch(), h('a.btn.small', { href: '/login' }, 'Entrar')),
       h('section.hero',
         h('div',
           h('div.pill', h('b', '🛡️ SECURITY'), 'Protección 24/7 contra raids, nukes y estafas'),
@@ -413,6 +416,7 @@
       extra,
       h('div.brand', { onclick: () => go('#/') }, emblem(), h('div', h('span.name-full', BRAND), h('small', 'Panel del bot'))),
       h('div.spacer'),
+      langSwitch(),
       u ? h('div.user-chip', imgOr(userAvatar(u), (u.globalName || u.username)[0]), h('span.uname', u.globalName || u.username), h('a.btn.small.ghost', { href: '/logout', title: 'Cerrar sesión', onclick: () => { localStorage.removeItem('castell:auto'); localStorage.removeItem('castell:lastGuild'); } }, 'Salir')) : null);
   }
 
@@ -720,7 +724,7 @@
         h('div.card-head', tile('🔔', 'Configuración', 'sm'), h('div.grow', h('h3', `Solicitudes de acceso · ${d.requests.length}`), h('p', 'Gente del servidor que ha pedido entrar al panel'))),
         h('div.tm-list', d.requests.map((r) => h('div.tm-row', who(r, d.canEdit ? h('div.tm-actions',
           h('button.btn.small.primary', { onclick: (e) => add(r.id, e.currentTarget) }, '✅ Aceptar'),
-          h('button.btn.small.ghost', { onclick: (e) => deny(r, e.currentTarget) }, 'Rechazar')) : h('small.muted', new Date(r.at).toLocaleDateString('es-ES'))))))) : null,
+          h('button.btn.small.ghost', { onclick: (e) => deny(r, e.currentTarget) }, 'Rechazar')) : h('small.muted', new Date(r.at).toLocaleDateString(LOC()))))))) : null,
       h('div.grid2',
         h('div',
           d.canEdit ? h('div.card',
@@ -746,7 +750,7 @@
   }
 
   // ───────── ASTRIX Premium ─────────
-  const untilText = (st) => (st.lifetime ? 'para siempre' : st.until ? `hasta el ${new Date(st.until).toLocaleDateString('es-ES', { dateStyle: 'long' })}` : '');
+  const untilText = (st) => (st.lifetime ? 'para siempre' : st.until ? `hasta el ${new Date(st.until).toLocaleDateString(LOC(), { dateStyle: 'long' })}` : '');
   async function renderPremium(main) {
     const G = state.guild;
     main.append(crumbs('Configuración', 'ASTRIX Premium'), h('div.loader', h('div.spinner'), 'Cargando…'));
@@ -889,7 +893,7 @@
             fld('📣 Anunciarlo en', gch, 'Canal de ese servidor donde sale «¡Premium desbloqueado!» con la imagen.'),
             h('div.prem-links', h('button.btn.primary', { onclick: grant(false) }, '⭐ Dar Premium'), h('button.btn', { onclick: grant(true) }, 'Quitar'))),
           h('div.card', h('div.card-head', tile('⭐', 'Configuración', 'sm'), h('div.grow', h('h3', `Servidores Premium · ${d.servers.filter((x) => x.active).length}`))),
-            d.servers.length ? d.servers.map((x) => h('div.code-row', h('b.grow', x.name || x.guildId), h(`span.badge${x.active ? '.ok' : ''}`, x.active ? (x.lifetime ? 'Para siempre' : `Hasta ${new Date(x.until).toLocaleDateString('es-ES')}`) : 'Caducado'))) : h('p.muted', 'Ningún servidor todavía.'))))));
+            d.servers.length ? d.servers.map((x) => h('div.code-row', h('b.grow', x.name || x.guildId), h(`span.badge${x.active ? '.ok' : ''}`, x.active ? (x.lifetime ? 'Para siempre' : `Hasta ${new Date(x.until).toLocaleDateString(LOC())}`) : 'Caducado'))) : h('p.muted', 'Ningún servidor todavía.'))))));
     const list = h('div.code-list', d.codes.map(codeRow));
     main.querySelectorAll('.grid2 .card')[1].append(list);
   }
@@ -1100,7 +1104,7 @@
       const recentHigh = d.events.filter((e) => e.level === 'high' && Date.now() - e.t < 86_400_000).length;
       let state = ['ok', 'PROTEGIDO', 'Todas las defensas están activas y vigilando el servidor 24/7.'];
       if (d.lockdown.guild) state = ['bad', 'CIERRE ACTIVO', `Servidor cerrado ${ago(d.lockdown.guild.at)}${d.lockdown.guild.reason ? ` · ${d.lockdown.guild.reason}` : ''}. ${G.config.security?.lockdownStaff === false ? 'Solo el staff puede escribir.' : 'No escribe nadie, tampoco el staff.'} Tú sí puedes (eres dueño o administrador): para verlo como los demás, en Discord ve a Ajustes del servidor → Roles → @everyone → «Ver el servidor como este rol».`];
-      else if (d.lockdown.raidUntil) state = ['bad', 'RAID EN CURSO', `El antirraid está echando a quien entra hasta las ${new Date(d.lockdown.raidUntil).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}.`];
+      else if (d.lockdown.raidUntil) state = ['bad', 'RAID EN CURSO', `El antirraid está echando a quien entra hasta las ${new Date(d.lockdown.raidUntil).toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' })}.`];
       else if (recentHigh) state = ['warn', 'EN ALERTA', `${recentHigh === 1 ? '1 amenaza grave' : `${recentHigh} amenazas graves`} en las últimas 24 h. Todas se han neutralizado: revisa los avisos o vacíalos cuando quieras.`];
       else if (off > 3) state = ['warn', 'PROTECCIÓN PARCIAL', `Hay ${off} defensas apagadas. Actívalas para blindar el servidor.`];
       const leds = h('div.sc-leds', d.protections.map((p) => h('button.sc-chip', { class: p.on ? 'on' : 'off', onclick: () => goMod(p.module), title: p.on ? 'Activado' : 'Apagado' }, h('i.sc-dot'), h('span', p.icon), h('b', p.label))));
@@ -1435,7 +1439,7 @@
         row('ℹ️', key === 'logs' ? 'Los registros están desactivados' : key === 'security' ? 'La seguridad está desactivada' : 'La automoderación está desactivada', 'Actívala arriba a la derecha y pulsa «Guardar cambios».', false);
       } else if (key === 'security' && st.security) {
         const sec = st.security;
-        if (sec.lockdownUntil) row('🚨', `Cierre por raid activo hasta las ${new Date(sec.lockdownUntil).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`, 'A quien entra ahora se le aplica la medida del antirraid.', false);
+        if (sec.lockdownUntil) row('🚨', `Cierre por raid activo hasta las ${new Date(sec.lockdownUntil).toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' })}`, 'A quien entra ahora se le aplica la medida del antirraid.', false);
         row(sec.alertChannel ? '📍' : '⚠️', sec.alertChannel ? `Las alertas se publican en ${chName(sec.alertChannel)}` : 'Falta elegir el canal de alertas', sec.alertChannel ? null : 'Elige un canal abajo (o el de moderación en Registros) y guarda.', !!sec.alertChannel);
         if (sec.missing.length) row('🔑', 'Al bot le faltan permisos', `Dale al rol del bot: ${sec.missing.join(', ')} (o Administrador).`, false);
         else row('✅', 'El bot tiene todos los permisos que necesita');
@@ -2504,9 +2508,9 @@
   }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' }) : null;
   function countUp(el) {
     const raw = el.textContent.trim();
-    const m = /^(\d{1,3}(?:[.\s]\d{3})*|\d+)$/.exec(raw);
+    const m = /^(\d{1,3}(?:[.,\s]\d{3})*|\d+)$/.exec(raw);
     if (!m || calm || el.dataset.counted) return;
-    const target = Number(raw.replace(/[.\s]/g, ''));
+    const target = Number(raw.replace(/[.,\s]/g, ''));
     if (!target || target > 1e7) return;
     el.dataset.counted = '1';
     const t0 = performance.now();
