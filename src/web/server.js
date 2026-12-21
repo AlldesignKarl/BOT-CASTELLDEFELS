@@ -343,7 +343,8 @@ function createApp() {
       const d = await Promise.race([diagnose(req), new Promise((r) => setTimeout(() => r(null), 6000))]).catch(() => null);
       if (d) for (const c of d.checks) setup[c.id] = c.ok;
     }
-    res.json({ ok: true, setup });
+    // Direcciones públicas del panel (no son secretas): la principal y por cuál se inicia sesión ahora
+    res.json({ ok: true, setup, site: { main: mainOrigin(), login: await authBase(req).catch(() => null) } });
   });
 
   app.use(session({
