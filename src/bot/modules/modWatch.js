@@ -316,7 +316,7 @@ async function tickGuild(client, gid, { getGuild, now = Date.now(), trap = true,
   const cfg = await loadConfig(gid, CFG_TTL);
   const logsOn = logs.isOn(cfg);
   const amOn = !!cfg.automod?.enabled;
-  const guardOn = guard.wantsAudit(cfg) && await guard.premiumOk(gid);
+  const guardOn = guard.wantsAudit(cfg); // la seguridad es gratis
   const hpOn = trap && !!(cfg.honeypot?.enabled && cfg.honeypot.channel);
   const shieldOn = !!cfg.shield?.enabled && await guard.premiumOk(gid);
   const aiOn = !!(cfg.ai?.enabled && cfg.ai.moderation) && require('./ai').hasKey() && await guard.premiumOk(gid)

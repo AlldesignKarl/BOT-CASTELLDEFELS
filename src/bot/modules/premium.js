@@ -19,14 +19,13 @@ const LIFETIME = 'siempre';
 /** Funciones que necesitan Premium (clave del módulo del panel → nombre visible). */
 const PREMIUM_MODULES = {
   erlc: 'ER:LC en directo',
-  security: 'Seguridad (antinuke y antirraid)',
   economy: 'Economía',
   pda: 'Conexión con la PDA',
   botProfile: 'Perfil del bot personalizado',
 };
 const PERKS = [
   { icon: '🎮', title: 'ER:LC en directo', text: 'Estado del servidor que se actualiza solo, jugadores, cola, registros del juego y comandos dentro del juego desde Discord.' },
-  { icon: '🛡️', title: 'Seguridad total', text: 'Antinuke, antirraid, bloqueo de bots y de administradores falsos, límite de comandos y alertas en tu canal de seguridad.' },
+  { icon: '🛡️', title: 'Escudo antirraid e IA', text: 'El escudo que frena estafas y spam masivo al momento, y la IA que vigila el chat y ayuda al staff. La seguridad (antinuke, antirraid, permisos, bots, alertas) es gratis para todos.' },
   { icon: '💰', title: 'Economía completa', text: 'Dinero y banco, trabajos, sueldos por rol, tienda, inventario y transferencias entre jugadores.' },
   { icon: '📱', title: 'Conexión con tu PDA', text: 'El DNI que se hace la gente con el bot aparece solo en la PDA (tablet) de tu servidor.' },
   { icon: '🪪', title: 'Bot con tu marca', text: 'Nombre, foto, banner y descripción del bot propios en tu servidor.' },

@@ -1021,7 +1021,7 @@ function createApp() {
     const cfg = getConfig(gid);
     const s = cfg.security || {};
     const premium = await premiumMod.isPremium(gid).catch(() => false);
-    const sec = !!s.enabled && premium;
+    const sec = !!s.enabled; // la seguridad es gratis; el escudo sigue siendo Premium
     const protections = [
       ['security', 'antinuke', '💣', 'Antinuke', sec && s.antinuke],
       ['security', 'antiraid', '🚪', 'Antirraid', sec && s.antiraid],

@@ -73,7 +73,7 @@ function on(cfg) {
   return !!cfg?.security?.enabled;
 }
 
-/** La seguridad es de ⭐ ASTRIX Premium: sin Premium no actúa (aunque esté activada en el panel). */
+/** ⭐ ASTRIX Premium (lo usan el escudo y la IA). La seguridad en sí es gratis para todos. */
 async function premiumOk(gid) {
   return require('./premium').isPremium(gid).catch(() => false);
 }
@@ -179,7 +179,6 @@ async function neutralize(client, guild, cfg, uid, why) {
  */
 async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.now() } = {}) {
   if (!wantsAudit(cfg) || !entries?.length) return [];
-  if (!(await premiumOk(gid))) return [];
   const s = cfg.security;
   const botId = client.user?.id;
   const fresh = entries.filter((e) => e.user_id && e.user_id !== botId && now - snowflakeTime(e.id) < FRESH_MS);
@@ -614,7 +613,6 @@ const plainRes = (t) => String(t).replace(/^[^\p{L}]+/u, '').toUpperCase();
 async function onJoins(client, gid, cfg, members, { now = Date.now(), ownerId = null, allMembers = null } = {}) {
   const removed = new Set();
   if (!wantsJoins(cfg) || !members?.length) return removed;
-  if (!(await premiumOk(gid))) return removed;
   const s = cfg.security;
   const humans = members.filter((m) => m?.user?.id && !m.user.bot);
   if (!humans.length) return removed;

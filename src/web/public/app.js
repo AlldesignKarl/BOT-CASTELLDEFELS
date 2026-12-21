@@ -1095,7 +1095,6 @@
       let state = ['ok', 'PROTEGIDO', 'Todas las defensas están activas y vigilando el servidor 24/7.'];
       if (d.lockdown.guild) state = ['bad', 'CIERRE ACTIVO', `Servidor cerrado ${ago(d.lockdown.guild.at)}${d.lockdown.guild.reason ? ` · ${d.lockdown.guild.reason}` : ''}. ${G.config.security?.lockdownStaff === false ? 'Solo el staff puede escribir.' : 'No escribe nadie, tampoco el staff.'} Tú sí puedes (eres dueño o administrador): para verlo como los demás, en Discord ve a Ajustes del servidor → Roles → @everyone → «Ver el servidor como este rol».`];
       else if (d.lockdown.raidUntil) state = ['bad', 'RAID EN CURSO', `El antirraid está echando a quien entra hasta las ${new Date(d.lockdown.raidUntil).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}.`];
-      else if (!d.premium) state = ['warn', 'PROTECCIÓN LIMITADA', 'Sin ASTRIX Premium el antinuke, el antirraid, el escudo y la antisuplantación no actúan.'];
       else if (recentHigh) state = ['warn', 'EN ALERTA', `${recentHigh === 1 ? '1 amenaza grave' : `${recentHigh} amenazas graves`} en las últimas 24 h. Todas se han neutralizado: revisa los avisos o vacíalos cuando quieras.`];
       else if (off > 3) state = ['warn', 'PROTECCIÓN PARCIAL', `Hay ${off} defensas apagadas. Actívalas para blindar el servidor.`];
       const leds = h('div.sc-leds', d.protections.map((p) => h('button.sc-chip', { class: p.on ? 'on' : 'off', onclick: () => goMod(p.module), title: p.on ? 'Activado' : 'Apagado' }, h('i.sc-dot'), h('span', p.icon), h('b', p.label))));

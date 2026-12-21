@@ -1,5 +1,5 @@
 /**
- * Cerebro de seguridad (⭐ Premium, Seguridad → «🧠 Cerebro de seguridad»).
+ * Cerebro de seguridad (gratis, Seguridad → «🧠 Cerebro de seguridad»).
  *
  * Cada protección (antinuke, antirraid, escudo, canal trampa, IA…) ya castiga a quien ataca en el momento.
  * Además le cuenta aquí lo que ha visto. El cerebro suma lo de los últimos 5 minutos y, solo si es un ataque
@@ -50,7 +50,6 @@ function evaluate(list, sensitivity = 'normal') {
  */
 async function signal(client, gid, cfg, sig, { now = Date.now() } = {}) {
   if (!cfg?.security?.enabled || cfg.security.brain === false || !WEIGHT[sig.kind]) return null;
-  if (!(await require('./premium').isPremium(gid).catch(() => false))) return null;
   const prev = (await db.kvGet(sigKey(gid)).catch(() => null))?.list || [];
   const list = [...prev.filter((x) => now - x.t < WINDOW), { kind: sig.kind, actor: sig.actor || null, banned: !!sig.banned, accounts: (sig.accounts || []).slice(0, 50), detail: String(sig.detail || '').slice(0, 200), t: now }].slice(-150);
   await db.kvSet(sigKey(gid), { list }, 15 * 60_000).catch(() => {});

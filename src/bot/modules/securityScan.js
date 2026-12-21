@@ -109,7 +109,7 @@ async function scan(client, gid, cfg, { premium = null } = {}) {
   // ── ASTRIX ──
   const s = cfg.security || {};
   const isPremium = premium ?? await guard.premiumOk(gid);
-  if (!isPremium) add('critical', '⭐', 'ASTRIX Premium no está activo', 'El antinuke, el antirraid, el escudo y la antisuplantación son de Premium: sin él no actúan.');
+  if (!isPremium) add('tip', '⭐', 'Escudo antirraid e IA: con ASTRIX Premium', 'La seguridad (antinuke, antirraid, permisos, bots, antisuplantación) funciona gratis. Con Premium se suman el escudo contra estafas y spam masivo y la IA.');
   if (!s.enabled) add('critical', '🔐', 'La seguridad de ASTRIX está desactivada', 'Actívala en el panel: Seguridad.');
   else {
     const off = [];
