@@ -71,6 +71,10 @@ function request(path, body, { timeout = 15_000 } = {}) {
       state.lastError = 'Mistral no acepta la clave (MISTRAL_API_KEY incorrecta o caducada).';
       throw new AiError(state.lastError, 'auth');
     }
+    if (res.status === 402) {
+      state.lastError = 'Mistral pide activar un plan: entra en console.mistral.ai → Billing / Plans, activa el plan gratuito «Experiment» (verificando tu teléfono) y vuelve a probar. La clave sí funciona.';
+      throw new AiError(state.lastError, 'plan');
+    }
     if (!res.ok) {
       state.lastError = `Mistral ha respondido con un error (${res.status}).`;
       throw new AiError(state.lastError, 'http');
