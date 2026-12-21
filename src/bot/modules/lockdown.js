@@ -362,14 +362,14 @@ async function doLock(client, gid, { reason = 'Cierre de emergencia del servidor
       && (all || (o.type === 0 && !staff.has(o.id)))));
     const r = await lockByChannels(client, gid, open, cfg, st, why, keep);
     await saveState(gid, st);
-    await require('./secEvents').push(gid, { title: `Servidor cerrado · ${reason}`, kind: 'locked', level: 'high' });
+    await require('./secEvents').push(gid, { title: `Servidor cerrado · ${reason}`, kind: 'locked', level: (by && by === botId) || /escudo|cerebro|antirraid|antinuke/i.test(reason) ? 'high' : 'info' });
     const check = await verify(client, gid, cfg, keep).catch(() => null);
     return { locked: list.length, failed: r.failed, rolesFailed, total: list.length, roles: st.roles.length, channels: r.locked, fast: true, staffToo: all, check };
   }
   st.guild.mode = 'channels';
   const r = await lockByChannels(client, gid, list, cfg, st, why, keep);
   await saveState(gid, st);
-  await require('./secEvents').push(gid, { title: `Servidor cerrado · ${reason}`, kind: 'locked', level: 'high' });
+  await require('./secEvents').push(gid, { title: `Servidor cerrado · ${reason}`, kind: 'locked', level: (by && by === botId) || /escudo|cerebro|antirraid|antinuke/i.test(reason) ? 'high' : 'info' });
   const check = await verify(client, gid, cfg, keep).catch(() => null);
   return { locked: r.locked, failed: r.failed, rolesFailed, total: list.length, roles: 0, channels: r.locked, fast: false, staffToo: all, check };
 }

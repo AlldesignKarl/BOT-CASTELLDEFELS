@@ -25,8 +25,31 @@ async function push(gid, { title, kind = null, detail = null, level = null, t = 
   }
 }
 
-async function list(gid) {
-  return (await db.kvGet(key(gid)).catch(() => null))?.list || [];
+/**
+ * Lo que de verdad es una amenaza. No cuentan como amenaza:
+ * - un cierre hecho a mano (panel o /bloqueo): solo es un aviso de lo que se hizo;
+ * - un administrador que escribe en el canal trampa (no se le sanciona, suele ser una prueba).
+ * Así también se corrigen los avisos guardados antes de este cambio.
+ */
+const AUTO_LOCK = /escudo|cerebro|antirraid|antinuke|autom[aá]tic/i;
+function normalize(e) {
+  if (!e || e.level !== 'high') return e;
+  if (e.kind === 'locked' && !AUTO_LOCK.test(e.title)) return { ...e, level: 'info' };
+  if (e.kind === 'trap' && /administrador|no recibe sanci/i.test(e.title)) return { ...e, level: 'info' };
+  return e;
 }
 
-module.exports = { push, list, clean };
+async function list(gid) {
+  return ((await db.kvGet(key(gid)).catch(() => null))?.list || []).map(normalize);
+}
+
+/** Borra un aviso (por su hora y título) o, sin `one`, todos. Devuelve cuántos quedan. */
+async function remove(gid, one = null) {
+  const cur = (await db.kvGet(key(gid)).catch(() => null))?.list || [];
+  const left = one ? cur.filter((e) => !(e.t === Number(one.t) && (!one.title || e.title === one.title))) : [];
+  if (left.length) await db.kvSet(key(gid), { list: left }, 30 * 86_400_000);
+  else await db.kvDel(key(gid)).catch(() => {});
+  return { removed: cur.length - left.length, left: left.length };
+}
+
+module.exports = { push, list, remove, clean };

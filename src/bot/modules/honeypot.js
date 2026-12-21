@@ -185,7 +185,7 @@ async function punish(client, gid, cfg, uid, serverName) {
 }
 
 async function alert(client, cfg, embed, banner = null, gid = null) {
-  if (gid) await require('./secEvents').push(gid, { title: embed.title, kind: 'trap' });
+  if (gid) await require('./secEvents').push(gid, { title: embed.title, kind: 'trap', level: /administrador|no recibe sanci/i.test(embed.title || '') ? 'info' : null });
   const ch = cfg.honeypot.logChannel || require('./guard').alertChannel(cfg);
   if (!ch) return false;
   const roles = (cfg.security?.alertRoles || []).slice(0, 5);

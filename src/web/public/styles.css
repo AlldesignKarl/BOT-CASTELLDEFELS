@@ -910,6 +910,15 @@ body::after { content: ''; position: fixed; inset: 0; pointer-events: none; z-in
 .sc-feed li.high .sc-dot { background: #f43f5e; box-shadow: 0 0 8px #f43f5e; }
 .sc-feed li.low .sc-dot { background: #eab308; box-shadow: 0 0 6px #eab308; }
 .sc-feed li.ok .sc-dot { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+.sc-feed li.info .sc-dot { background: #60a5fa; box-shadow: 0 0 7px #60a5fa; }
+.sc-feed li { transition: opacity .2s, transform .2s; }
+.sc-feed li.gone { opacity: 0; transform: translateX(8px); }
+.sc-del { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: #6b6b75; font-size: 12px; cursor: pointer; opacity: .55; transition: opacity .15s, background .15s, color .15s; }
+.sc-feed li:hover .sc-del, .sc-del:focus-visible { opacity: 1; }
+.sc-del:hover { background: rgba(244, 63, 94, .15); color: #fb7185; }
+.sc-clear { margin-left: auto; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.04); color: #c9cbd3; font: 600 11.5px 'Cast', system-ui, sans-serif; padding: 4px 10px; border-radius: 999px; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
+.sc-clear:hover { background: rgba(244, 63, 94, .14); border-color: rgba(244, 63, 94, .45); color: #fda4af; }
+@media (hover: none) { .sc-del { opacity: .9; } }
 .sc-ev { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sc-feed time { flex: none; color: #6b6b75; font-size: 11.5px; }
 .sc-empty { display: flex; flex-direction: column; gap: 2px; font-family: 'Cast', system-ui, sans-serif; font-size: 13px; color: var(--muted); }
@@ -1152,3 +1161,6 @@ select.input option, select.input optgroup { background: #2f2f2f; }
 .ai-grid textarea { width: 100%; margin: 6px 0 10px; }
 .ai-answer { margin-top: 12px; padding: 14px; border-radius: 12px; background: var(--card-2, #303030); border: 1px solid var(--line, #3a3a3a); white-space: pre-wrap; line-height: 1.55; font-size: 14px; }
 @media (max-width: 900px) { .ai-grid { grid-template-columns: 1fr; } }
+.sc-log-head { flex-wrap: wrap; row-gap: 6px; }
+.sc-log-head > b, .sc-log-head .live-pill, .sc-clear { white-space: nowrap; }
+.sc-clear { display: inline-flex; align-items: center; gap: 4px; line-height: 1.2; }

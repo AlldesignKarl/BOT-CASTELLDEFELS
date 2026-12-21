@@ -1051,6 +1051,14 @@ function createApp() {
       canEdit: !!(await canTouchSecurity(req)),
     });
   });
+  // Borrar avisos del «Centro de control»: uno (t + title) o todos
+  api.delete('/guilds/:guildId/security-center/events', writeLimit, guildAccess, async (req, res) => {
+    if (!(await canTouchSecurity(req))) return res.status(403).json({ error: 'Solo el dueño del servidor, las personas de confianza y el creador del bot pueden borrar los avisos.' });
+    const t = Number(req.query.t);
+    const r = await require('../bot/modules/secEvents').remove(req.guild.id, Number.isFinite(t) && t > 0 ? { t, title: req.query.title ? String(req.query.title) : null } : null);
+    console.log(`[panel] ${req.session.user.username} borró ${r.removed} aviso(s) de seguridad en ${req.guild.id}`);
+    res.json({ ok: true, ...r, message: r.removed ? (Number.isFinite(t) && t > 0 ? 'Aviso borrado' : `${r.removed} aviso(s) borrados`) : 'No había nada que borrar' });
+  });
   api.post('/guilds/:guildId/security-center/lockdown', writeLimit, guildAccess, async (req, res) => {
     if (!(await canTouchSecurity(req))) return res.status(403).json({ error: 'Solo el dueño del servidor, las personas de confianza y el creador del bot pueden cerrar o abrir el servidor.' });
     const lockdown = require('../bot/modules/lockdown');

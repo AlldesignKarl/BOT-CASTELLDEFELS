@@ -1096,15 +1096,26 @@
       if (d.lockdown.guild) state = ['bad', 'CIERRE ACTIVO', `Servidor cerrado ${ago(d.lockdown.guild.at)}${d.lockdown.guild.reason ? ` · ${d.lockdown.guild.reason}` : ''}. ${G.config.security?.lockdownStaff === false ? 'Solo el staff puede escribir.' : 'No escribe nadie, tampoco el staff.'} Tú sí puedes (eres dueño o administrador): para verlo como los demás, en Discord ve a Ajustes del servidor → Roles → @everyone → «Ver el servidor como este rol».`];
       else if (d.lockdown.raidUntil) state = ['bad', 'RAID EN CURSO', `El antirraid está echando a quien entra hasta las ${new Date(d.lockdown.raidUntil).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}.`];
       else if (!d.premium) state = ['warn', 'PROTECCIÓN LIMITADA', 'Sin ASTRIX Premium el antinuke, el antirraid, el escudo y la antisuplantación no actúan.'];
-      else if (recentHigh) state = ['warn', 'EN ALERTA', `${recentHigh} amenaza(s) grave(s) en las últimas 24 h. Todas se han neutralizado: revisa los avisos.`];
+      else if (recentHigh) state = ['warn', 'EN ALERTA', `${recentHigh === 1 ? '1 amenaza grave' : `${recentHigh} amenazas graves`} en las últimas 24 h. Todas se han neutralizado: revisa los avisos o vacíalos cuando quieras.`];
       else if (off > 3) state = ['warn', 'PROTECCIÓN PARCIAL', `Hay ${off} defensas apagadas. Actívalas para blindar el servidor.`];
       const leds = h('div.sc-leds', d.protections.map((p) => h('button.sc-chip', { class: p.on ? 'on' : 'off', onclick: () => goMod(p.module), title: p.on ? 'Activado' : 'Apagado' }, h('i.sc-dot'), h('span', p.icon), h('b', p.label))));
       const sc = d.score;
       const color = !sc ? 'var(--muted)' : sc.score >= 75 ? 'var(--ok)' : sc.score >= 55 ? '#eab308' : sc.score >= 35 ? 'var(--warn)' : 'var(--bad)';
       const gauge = h('button.sc-gauge', { onclick: () => goMod('security'), style: `--p:${sc?.score || 0};--c:${color}`, title: 'Ver el escáner completo' },
         h('span', sc ? String(sc.score) : '—'), h('small', sc ? `NOTA ${sc.grade}` : 'SIN NOTA'));
+      const delOne = (e) => async (ev) => {
+        const li = ev.currentTarget.closest('li');
+        li.classList.add('gone');
+        try {
+          await api('DELETE', `/guilds/${gid}/security-center/events?t=${e.t}&title=${encodeURIComponent(e.title)}`);
+          load();
+        } catch (err) { li.classList.remove('gone'); toast(err.message, 'error'); }
+      };
+      const clearAll = () => modal('🗑️ Vaciar los avisos', h('p', 'Se borran todos los avisos del «Centro de control» y el contador de amenazas vuelve a cero. No cambia nada en Discord: las sanciones y los registros del canal de logs se quedan como están.'),
+        { okText: 'Vaciar avisos', danger: true, onOk: async () => { const r = await api('DELETE', `/guilds/${gid}/security-center/events`); toast(r.message); load(); } });
       const feed = d.events.length
-        ? h('ul.sc-feed', d.events.slice(0, 7).map((e) => h('li', { class: e.level }, h('i.sc-dot'), h('span.sc-ev', e.title), h('time', ago(e.t)))))
+        ? h('ul.sc-feed', d.events.slice(0, 7).map((e) => h('li', { class: e.level, title: e.level === 'info' ? 'Aviso informativo: no cuenta como amenaza' : '' }, h('i.sc-dot'), h('span.sc-ev', e.title), h('time', ago(e.t)),
+          d.canEdit ? h('button.sc-del', { title: 'Borrar este aviso', 'aria-label': 'Borrar este aviso', onclick: delOne(e) }, '✕') : null)))
         : h('div.sc-empty', h('b', '🟢 Sin amenazas'), h('span', 'Cuando el bot frene algo, aparecerá aquí al momento.'));
       const actions = h('div.sc-actions',
         d.canEdit ? (d.lockdown.guild
@@ -1123,7 +1134,7 @@
             leds),
           gauge),
         h('div.sc-bottom',
-          h('div.sc-log', h('div.sc-log-head', h('b', '📡 Últimos avisos'), h('span.live-pill', h('i'), 'En directo')), feed),
+          h('div.sc-log', h('div.sc-log-head', h('b', '📡 Últimos avisos'), h('span.live-pill', h('i'), 'En directo'), d.canEdit && d.events.length ? h('button.sc-clear', { onclick: clearAll, title: 'Borrar todos los avisos' }, '🗑️ Vaciar') : null), feed),
           actions));
     };
     const load = (rescan) => api('GET', `/guilds/${gid}/security-center${rescan ? '?rescan=1' : ''}`).then(draw).catch(() => box.remove());
