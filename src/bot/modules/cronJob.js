@@ -164,6 +164,25 @@ async function status({ fresh = false } = {}) {
   }
 }
 
+/**
+ * La dirección del bot ha cambiado: la tarea guardada pasa a la nueva (misma ruta y misma clave ?key=).
+ * Devuelve null si no hay nada que hacer o la tarea no la creó el bot (entonces hay que cambiarla a mano).
+ */
+async function moveTo(cronUrl) {
+  const saved = await db.kvGet(KV).catch(() => null);
+  if (!saved?.apiKey || !saved.jobId) return { manual: true };
+  if (sameTarget(saved.cronUrl, cronUrl)) return null;
+  const { jobDetails: j } = await call(saved.apiKey, 'GET', `/jobs/${saved.jobId}`);
+  const old = new URL(j?.url || saved.cronUrl);
+  const next = new URL(cronUrl);
+  if (old.origin === next.origin) { await db.kvSet(KV, { ...saved, cronUrl }); return null; }
+  const url = `${next.origin}${old.pathname}${old.search}`;
+  await call(saved.apiKey, 'PATCH', `/jobs/${saved.jobId}`, { job: { url } });
+  await db.kvSet(KV, { ...saved, cronUrl, at: Date.now() });
+  statusMemo = { at: 0, value: null };
+  return { moved: true, from: old.origin, to: next.origin };
+}
+
 /** Olvida la clave (la tarea sigue en cron-job.org; se puede borrar allí). */
 async function forget() {
   await db.kvDel(KV).catch(() => {});
@@ -172,4 +191,4 @@ async function forget() {
 
 function _reset() { statusMemo = { at: 0, value: null }; }
 
-module.exports = { setup, status, forget, wantedJob, sameTarget, TITLE, _reset };
+module.exports = { setup, status, forget, moveTo, wantedJob, sameTarget, TITLE, _reset };

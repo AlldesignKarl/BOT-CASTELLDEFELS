@@ -13,7 +13,7 @@ const { PRIORITIES } = require('../config/schema');
 const { hasAnyRole } = require('../bot/utils/permissions');
 const storedImages = require('../bot/utils/storedImages');
 
-const DISCORD_API = 'https://discord.com/api/v10';
+const DISCORD_API = `${(process.env.DISCORD_API_URL || 'https://discord.com/api').replace(/\/+$/, '')}/v10`;
 
 // Logo de la marca (ASTRIX) para la web: assets/brand-logo.png si existe; si no, el SVG
 const BRAND_LOGO = (() => {
@@ -108,12 +108,26 @@ async function authBase(req) {
   const publicReg = [...reg].filter((o) => o.startsWith('https://') && !/\/\/(localhost|127\.|\[::1\])/.test(o));
   return [mainOrigin(), host ? `https://${host}` : null, originOf(fallback), ...publicReg].find((o) => o && reg.has(o)) || fallback;
 }
-/** Si hay que iniciar sesión por otra dirección, lleva allí (la cookie de sesión es de cada dirección). */
-function otherHost(req, base) {
-  try { return !!process.env.VERCEL && new URL(base).host.toLowerCase() !== String(req.get('host') || '').toLowerCase(); } catch { return false; }
+/**
+ * Inicio de sesión con Discord que funciona aunque la dirección por la que se entra no sea la que Discord
+ * tiene puesta: el «state» lleva la dirección de origen y, al volver de Discord por otra dirección, se pasa
+ * a la de origen (donde está la sesión) para terminar. El redirect_uri usado se guarda en la sesión.
+ */
+const reqHost = (req) => String(req.get('host') || '').toLowerCase();
+function newOAuth(req, base) {
+  const state = `${crypto.randomBytes(16).toString('hex')}~${reqHost(req)}`;
+  req.session.oauthState = state;
+  req.session.oauthRedirect = `${base}/callback`;
+  return state;
 }
-/** redirect_uri al volver de Discord: la misma dirección por la que se entró. */
-const callbackBase = (req) => (process.env.VERCEL && req.get('host') ? `https://${req.get('host')}` : publicBaseUrl(req));
+async function ourHost(host) {
+  if (!host || !/^[a-z0-9.-]+(:\d+)?$/.test(host)) return false;
+  const o = `https://${host}`;
+  if (o === mainOrigin() || [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL].filter(Boolean).map((x) => x.toLowerCase()).includes(host)) return true;
+  return (await registeredOrigins()).has(o);
+}
+/** redirect_uri al volver de Discord: el que se usó al empezar (guardado en la sesión). */
+const callbackUri = (req) => req.session.oauthRedirect || `${process.env.VERCEL && req.get('host') ? `https://${req.get('host')}` : publicBaseUrl(req)}/callback`;
 
 function publicBaseUrl(req) {
   if (process.env.DASHBOARD_URL) return process.env.DASHBOARD_URL.replace(/\/+$/, '');
@@ -335,6 +349,33 @@ function createApp() {
     }
   });
 
+  /**
+   * Cambio de dirección: el bot pone en Discord su Interactions Endpoint URL en la dirección principal
+   * (Discord no sigue redirecciones) y mueve allí su tarea de cron-job.org. Como mucho cada 5 minutos.
+   */
+  async function selfHeal() {
+    const main = mainOrigin();
+    if (!main || !(await db.lock('site:heal', 5 * 60_000).catch(() => false))) return null;
+    const out = {};
+    const app = await discord.appInfo({ force: true }).catch(() => null);
+    const cur = String(app?.interactions_endpoint_url || '').replace(/\/+$/, '');
+    const want = `${main}/interactions`;
+    // Solo si ya apuntaba a una dirección de este mismo bot (no se toca si está vacía o es de otro sitio)
+    if (app && cur && cur !== want && /\/interactions$/.test(cur) && (await registeredOrigins()).has(originOf(cur))) {
+      try {
+        await discord.getRestClient().rest.patch(Routes.currentApplication(), { body: { interactions_endpoint_url: want } });
+        out.interactions = 'ok';
+        console.log(`[web] Interactions Endpoint URL movida de ${cur} a ${want}`);
+      } catch (err) {
+        out.interactions = `error: ${String(err?.message || err).slice(0, 160)}`;
+      }
+      discord.appInfo({ force: true }).catch(() => {});
+    }
+    const cron = await require('../bot/modules/cronJob').moveTo(`${main}/api/cron`).catch((err) => ({ error: err.message }));
+    if (cron) out.cron = cron;
+    return out;
+  }
+
   app.get('/api/health', rateLimit({ windowMs: 60_000, limit: 60 }), async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const setup = setupStatus();
@@ -343,8 +384,10 @@ function createApp() {
       const d = await Promise.race([diagnose(req), new Promise((r) => setTimeout(() => r(null), 6000))]).catch(() => null);
       if (d) for (const c of d.checks) setup[c.id] = c.ok;
     }
+    // Si se responde por la dirección principal, Discord y la tarea de cada minuto pasan aquí solos
+    const fixed = process.env.VERCEL && mainOrigin() && new URL(mainOrigin()).host === reqHost(req) ? await selfHeal().catch((e) => ({ error: e.message })) : null;
     // Direcciones públicas del panel (no son secretas): la principal y por cuál se inicia sesión ahora
-    res.json({ ok: true, setup, site: { main: mainOrigin(), login: await authBase(req).catch(() => null) } });
+    res.json({ ok: true, setup, site: { main: mainOrigin(), login: await authBase(req).catch(() => null), ...(fixed ? { fixed } : {}) } });
   });
 
   app.use(session({
@@ -366,9 +409,7 @@ function createApp() {
     if (!process.env.CLIENT_ID) await discord.ensureUser().catch(() => {});
     if (!clientSecret || !clientId()) return res.status(500).send('Faltan CLIENT_ID o CLIENT_SECRET en la configuración. Mira la guía de instalación.');
     const base = await authBase(req);
-    if (otherHost(req, base)) return res.redirect(302, `${base}${req.originalUrl}`);
-    const state = crypto.randomBytes(16).toString('hex');
-    req.session.oauthState = state;
+    const state = newOAuth(req, base);
     const params = new URLSearchParams({
       client_id: clientId(), redirect_uri: `${base}/callback`, response_type: 'code', scope: 'identify guilds', state,
     });
@@ -384,13 +425,23 @@ function createApp() {
     const addedGuild = typeof req.query.guild_id === 'string' && /^\d{16,21}$/.test(req.query.guild_id) ? req.query.guild_id : null;
     const expected = req.session.oauthState;
     if (typeof code !== 'string' || typeof state !== 'string' || !expected || state.length !== expected.length
-      || !crypto.timingSafeEqual(Buffer.from(state), Buffer.from(expected))) return res.redirect('/?error=state');
+      || !crypto.timingSafeEqual(Buffer.from(state), Buffer.from(expected))) {
+      // Se empezó por otra dirección del bot (la sesión está allí): se termina allí
+      const from = typeof state === 'string' && state.includes('~') ? state.split('~').pop().toLowerCase() : '';
+      if (process.env.VERCEL && !req.query.hop && from && from !== reqHost(req) && await ourHost(from)) {
+        const q = new URLSearchParams(req.query); q.set('hop', '1');
+        return res.redirect(302, `https://${from}/callback?${q}`);
+      }
+      return res.redirect('/?error=state');
+    }
+    const redirectUri = callbackUri(req);
     delete req.session.oauthState;
+    delete req.session.oauthRedirect;
     try {
       const tokenRes = await fetch(`${DISCORD_API}/oauth2/token`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ client_id: clientId(), client_secret: clientSecret, grant_type: 'authorization_code', code, redirect_uri: `${callbackBase(req)}/callback` }),
+        body: new URLSearchParams({ client_id: clientId(), client_secret: clientSecret, grant_type: 'authorization_code', code, redirect_uri: redirectUri }),
       });
       if (!tokenRes.ok) throw new Error(`token ${tokenRes.status}`);
       const token = await tokenRes.json();
@@ -473,9 +524,7 @@ function createApp() {
     if (!clientSecret || !sameApp) return res.redirect(`https://discord.com/oauth2/authorize?${params}`);
     // Al terminar de invitar, Discord nos devuelve al panel de ese servidor (y de paso inicia sesión)
     const base = await authBase(req);
-    if (otherHost(req, base)) return res.redirect(302, `${base}${req.originalUrl}`);
-    const state = crypto.randomBytes(16).toString('hex');
-    req.session.oauthState = state;
+    const state = newOAuth(req, base);
     params.set('scope', 'bot applications.commands identify guilds');
     params.set('response_type', 'code');
     params.set('redirect_uri', `${base}/callback`);
