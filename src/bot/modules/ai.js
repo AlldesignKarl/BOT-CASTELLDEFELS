@@ -73,7 +73,7 @@ function base() {
 }
 const MIN_GAP = () => Number(process.env.AI_MIN_INTERVAL_MS ?? process.env.MISTRAL_MIN_INTERVAL_MS ?? 1100);
 
-const state = { last: 0, cooldownUntil: 0, lastError: null, lastOk: 0, calls: 0, model: null, bad: new Set(), modelsAt: 0 };
+const state = { last: 0, cooldownUntil: 0, lastError: null, lastOk: 0, calls: 0, model: null, bad: new Map(), modelsAt: 0 };
 let chain = Promise.resolve();
 
 const hasKey = () => !!keyOf();
@@ -85,9 +85,11 @@ async function usable(gid, cfg) {
 }
 
 /** Límite diario por servidor (para que un servidor no gaste el cupo gratuito de todos). */
-async function spend(gid, cfg) {
+async function spend(gid, cfg, { background = false } = {}) {
   if (!gid) return true;
-  const max = Number(cfg?.ai?.dailyLimit) || 400;
+  const full = Number(cfg?.ai?.dailyLimit) || 400;
+  // La revisión automática del chat solo gasta 3/4 del cupo: siempre queda para comandos, reportes y el panel
+  const max = background ? Math.floor(full * 0.75) : full;
   const key = `ai:use:${gid}:${new Date().toISOString().slice(0, 10)}`;
   const n = Number((await db.kvGet(key).catch(() => null))?.n || 0);
   if (n >= max) return false;
@@ -182,6 +184,8 @@ async function candidates() {
     }
   }
   listed = P().pick(state.listed || []);
+  const now = Date.now();
+  for (const [m, until] of state.bad) if (until < now) state.bad.delete(m);
   return [...new Set([state.model, ...listed, ...P().fallback].filter((m) => m && !state.bad.has(m)))];
 }
 
@@ -199,7 +203,8 @@ async function completion(body) {
     } catch (err) {
       if (err.code !== 'model') throw err;
       lastErr = err;
-      state.bad.add(model);
+      // No existe → se olvida un día; sin cupo (límite del plan gratis) → se vuelve a probar en 30 min
+      state.bad.set(model, Date.now() + (/\(404\)|not found/i.test(err.message) ? 86_400_000 : 30 * 60_000));
       if (state.model === model) state.model = null;
     }
   }
@@ -245,7 +250,7 @@ const MOD_KEYS = { odio: 'hate_and_discrimination', amenazas: 'violence_and_thre
  */
 async function moderate(texts, { gid = null, cfg = null } = {}) {
   if (!texts.length) return [];
-  if (gid && !(await spend(gid, cfg))) throw new AiError('Límite diario de la IA alcanzado.', 'daily');
+  if (gid && !(await spend(gid, cfg, { background: true }))) throw new AiError('Límite diario de la IA alcanzado.', 'daily');
   if (provider() === 'mistral') {
     const data = await request('/moderations', { model: PROVIDERS.mistral.moderationModel, input: texts.map((t) => String(t).slice(0, 2000)) });
     return (data?.results || []).map((r) => ({ categories: r.categories || {}, scores: r.category_scores || {} }));
