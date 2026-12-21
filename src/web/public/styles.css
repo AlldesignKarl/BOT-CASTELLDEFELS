@@ -1164,3 +1164,7 @@ select.input option, select.input optgroup { background: #2f2f2f; }
 .sc-log-head { flex-wrap: wrap; row-gap: 6px; }
 .sc-log-head > b, .sc-log-head .live-pill, .sc-clear { white-space: nowrap; }
 .sc-clear { display: inline-flex; align-items: center; gap: 4px; line-height: 1.2; }
+.callout.ok { align-items: center; }
+.callout.ok p { color: #bbf7d0; }
+.callout.ok .btn { flex: none; }
+@media (max-width: 640px) { .callout.ok { flex-wrap: wrap; } .callout.ok .btn { width: 100%; } }

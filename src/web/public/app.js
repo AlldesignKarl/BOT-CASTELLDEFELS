@@ -212,14 +212,13 @@
         return renderError(e.message);
       }
     }
-    // Al abrir la web sin elegir nada: directo al último servidor que usaste (o al único que tienes)
+    // Al abrir la web sin elegir nada se ve el inicio («Tus servidores»). Solo si se abrió un enlace a un
+    // servidor concreto antes de iniciar sesión, se vuelve a ese servidor.
     if (!parts.length && !state.openedOnce) {
       state.openedOnce = true;
-      const withBot = state.me.guilds.filter((g) => g.botIn && !g.noAccess);
       const after = localStorage.getItem('castell:after');
       localStorage.removeItem('castell:after');
-      const last = localStorage.getItem('castell:lastGuild');
-      const target = withBot.find((g) => g.id === after) || withBot.find((g) => g.id === last) || (withBot.length === 1 ? withBot[0] : null);
+      const target = after && state.me.guilds.find((g) => g.id === after && g.botIn && !g.noAccess);
       if (target) { location.hash = `#/g/${target.id}`; return null; }
     }
     state.openedOnce = true;
@@ -488,6 +487,9 @@
         toast('Lista de servidores actualizada', 'ok');
       } catch (e) { toast(e.message, 'error'); } finally { if (btn) btn.disabled = false; }
     };
+    const addedId = new URLSearchParams(location.search).get('added');
+    if (addedId) history.replaceState(null, '', `/${location.hash}`);
+    const added = addedId ? withBot.find((g) => g.id === addedId) : null;
     const gone = state.botGone || new URLSearchParams(location.search).get('botgone');
     if (new URLSearchParams(location.search).has('botgone')) history.replaceState(null, '', `/${location.hash}`);
     state.botGone = null;
@@ -503,6 +505,10 @@
         imgOr(bot.avatar, (bot.name || 'B')[0]),
         h('div.grow', h('b', bot.name), h('small', h('span.live-dot'), withBot.length ? `En línea · en ${withBot.length} de tus servidores` : locked.length ? `En línea · ya está en ${locked.length === 1 ? locked[0].name : `${locked.length} de tus servidores`}` : 'En línea · todavía no está en ninguno de tus servidores')),
         h('a.btn.small', { href: '/invite' }, '➕ Añadir a otro servidor')) : null,
+      added ? h('div.callout.ok',
+        h('div.callout-icon', '✅'),
+        h('div.grow', h('b', `ASTRIX ya está en ${added.name}`), h('p', 'La seguridad ya viene activada. Abre el panel para configurar el resto cuando quieras.')),
+        h('button.btn.primary', { onclick: () => go(`#/g/${added.id}`) }, 'Abrir panel →')) : null,
       gone ? h('div.callout.danger',
         h('div.callout-icon', '⚠️'),
         h('div',

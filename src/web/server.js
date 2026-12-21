@@ -454,6 +454,8 @@ function createApp() {
       // Tras invitar: comprobar de verdad que el bot sigue dentro (algún bot de seguridad puede expulsarlo al momento)
       const wantFull = req.session.fullAccess;
       delete req.session.fullAccess;
+      const inviteTo = req.session.inviteTo;
+      delete req.session.inviteTo;
       let botStayed = true;
       if (addedGuild) {
         discord.invalidateGuild(addedGuild);
@@ -492,7 +494,9 @@ function createApp() {
             req.session.save(() => res.redirect(`/?access=${admin ? 'ok' : 'no'}&granted=${granted}#/g/${fullGuild}`));
           })();
         }
-        return req.session.save(() => res.redirect(addedGuild ? `/#/g/${addedGuild}` : '/'));
+        // Invitado desde la tarjeta de un servidor del panel → a su panel; desde fuera (top.gg, enlace) → al inicio
+        const toPanel = addedGuild && inviteTo === addedGuild;
+        return req.session.save(() => res.redirect(toPanel ? `/#/g/${addedGuild}` : addedGuild ? `/?added=${addedGuild}#/` : '/#/'));
       });
     } catch (err) {
       console.error('[panel] OAuth', err.message);
@@ -525,6 +529,7 @@ function createApp() {
     // Al terminar de invitar, Discord nos devuelve al panel de ese servidor (y de paso inicia sesión)
     const base = await authBase(req);
     const state = newOAuth(req, base);
+    req.session.inviteTo = params.get('guild_id') || null;
     params.set('scope', 'bot applications.commands identify guilds');
     params.set('response_type', 'code');
     params.set('redirect_uri', `${base}/callback`);
