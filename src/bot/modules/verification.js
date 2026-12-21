@@ -369,6 +369,9 @@ async function submitApplication(interaction, cfg, guild, member, draft) {
   app.messageId = msg.id;
   await db.kvSet(appKey(guild.id, user.id), app, APP_TTL);
   await db.kvDel(draftKey(guild.id, user.id));
+  // La IA da su opinión debajo de la solicitud (en segundo plano: el jugador no espera)
+  const aiStaff = require('./aiStaff');
+  aiStaff.later(aiStaff.interviewAdvice(guild.client, guild.id, cfg, app));
   const err = await setRole(guild, member, c.pendingRole, true, 'Solicitud de verificación enviada');
   if (err) console.error('[verificacion]', err);
   await logVerification(guild, `📨 <@${user.id}> (\`${user.tag}\`) ha enviado su solicitud de verificación → ${msg.url}`, '#3B82F6');

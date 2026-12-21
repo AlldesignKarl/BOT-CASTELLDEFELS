@@ -280,4 +280,4 @@ function _reset() {
   guildList = { at: 0, list: [] };
 }
 
-module.exports = { watchGuild, watchAll, watchStatus, needsWatch, persistStatus, HEARTBEAT_KEY, _reset };
+module.exports = { watchGuild, watchAll, watchStatus, needsWatch, persistStatus, companionAlive, HEARTBEAT_KEY, _reset };

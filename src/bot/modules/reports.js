@@ -94,7 +94,11 @@ async function create(guild, userId, { target, reason, evidence, place }) {
     allowedMentions: { roles: pings },
   });
   await db.run('UPDATE reports SET channel_id = ?, message_id = ? WHERE id = ?', channel.id, msg.id, r.id);
-  return { ...r, channel_id: channel.id, message_id: msg.id };
+  const done = { ...r, channel_id: channel.id, message_id: msg.id };
+  // La IA lo resume y sugiere una sanción (debajo, en segundo plano)
+  const aiStaff = require('./aiStaff');
+  aiStaff.later(aiStaff.reportAdvice(guild.client, guild.id, cfg, done));
+  return done;
 }
 
 async function resolve(guild, id, staffId, status, note) {

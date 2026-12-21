@@ -27,9 +27,10 @@ const COMMAND_FILES = [
   require('./commands/tickets'),
   require('./commands/astrix'),
   require('./commands/seguridad'),
+  require('./commands/ia'),
 ];
 /** Categorías de comandos que son de ASTRIX Premium (categoría → nombre que se enseña). */
-const PREMIUM_CATEGORIES = { 'Economía': 'La economía' };
+const PREMIUM_CATEGORIES = { 'Economía': 'La economía', IA: 'La IA de ASTRIX' };
 
 const COMPONENT_MODULES = [
   community,

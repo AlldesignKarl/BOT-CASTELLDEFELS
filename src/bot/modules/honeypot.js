@@ -304,6 +304,7 @@ async function poll(client, gid, cfg, { getGuild, now = Date.now() } = {}) {
     results.push({ uid, ...res });
     await notice(client, gid, h.channel, st, user, res, now);
     if (res.ok) {
+      await require('./brain').signal(client, gid, cfg, { kind: 'trap', actor: uid, banned: !h.action || h.action === 'ban', detail: 'escribió en el canal trampa' }, { now }).catch(() => null);
       await require('./moderation').recordAuto(client, gid, cfg, {
         userId: uid, userName: user.global_name || user.username, avatar: avatarUrl(user), guild,
         kind: h.action === 'timeout' ? 'timeout' : h.action, durationMs: h.action === 'timeout' ? TIMEOUT_MS : 0,

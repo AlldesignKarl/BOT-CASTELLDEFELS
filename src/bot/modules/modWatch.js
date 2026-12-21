@@ -153,7 +153,7 @@ async function pool(list, n, fn) {
   return out;
 }
 
-async function pollFlood(client, gid, cfg, st, { getGuild, now, floodOn = true, shieldOn = false }) {
+async function pollFlood(client, gid, cfg, st, { getGuild, now, floodOn = true, shieldOn = false, aiOn = false }) {
   const F = st.flood;
   const a = cfg.automod;
   let channels;
@@ -166,7 +166,7 @@ async function pollFlood(client, gid, cfg, st, { getGuild, now, floodOn = true, 
   // Canales exentos y los propios canales de registros/avisos (ahí solo escriben el bot y Discord)
   const logChans = [a.alertChannel, cfg.logs?.channel, cfg.logs?.modChannel, cfg.logs?.memberChannel, cfg.general?.logChannel, cfg.shield?.alertChannel, cfg.security?.alertChannel].filter(Boolean);
   // Con el escudo antirraid se leen todos los canales; los exentos de la automoderación solo se saltan para el flood
-  const exempt = new Set(shieldOn ? logChans : [...(a.exemptChannels || []), ...logChans]);
+  const exempt = new Set(shieldOn || aiOn ? logChans : [...(a.exemptChannels || []), ...logChans]);
   const floodExempt = new Set(a.exemptChannels || []);
   const parentOf = new Map(channels.map((c) => [c.id, c.parent_id]));
   const watch = channels.filter((c) => CHANNEL_TYPES.has(c.type) && !exempt.has(c.id) && !exempt.has(c.parent_id));
@@ -207,8 +207,8 @@ async function pollFlood(client, gid, cfg, st, { getGuild, now, floodOn = true, 
 
   // Escudo antirraid: revisa todo lo nuevo (estafas, hackeos, archivos, menciones…)
   const out = { channels: changed.length };
-  if (shieldOn) {
-    const all = fetched.filter(Array.isArray).flat();
+  if (shieldOn || aiOn) {
+    const all = fetched.filter(Array.isArray).flat().map((m) => ({ ...m, parent_id: m.parent_id || parentOf.get(m.channel_id) || null }));
     if (all.some((m) => m.content)) F.contentSeen = true;
     let guildMemo;
     const loadGuild = async () => { if (guildMemo === undefined) guildMemo = getGuild ? await getGuild(gid).catch(() => null) : null; return guildMemo; };
@@ -217,17 +217,18 @@ async function pollFlood(client, gid, cfg, st, { getGuild, now, floodOn = true, 
     let ownerId = null;
     const all2 = all.filter((m) => m.author && !m.author.bot);
     if (all2.length) ownerId = (await loadGuild())?.ownerId || null;
-    out.shield = await require('./shield').scan(client, gid, cfg, all, {
-      now,
-      memberRoles: (uid) => memberRoles(client, gid, st, uid),
-      isExemptUser: (uid, roles) => {
-        if (uid === ownerId || (cfg.security?.trustedUsers || []).includes(uid)) return true;
-        if (!roles) return false;
-        if (roles.some((r) => staffRoles.has(r))) return true;
-        const gr = guildMemo?.roles?.cache;
-        return !!gr && roles.some((r) => { const role = gr.get(r); return role && (BigInt(role.permissions?.bitfield ?? 0) & modBits); });
-      },
-    }).catch((e) => { console.error('[escudo]', gid, e?.message || e); return { skipped: 'error' }; });
+    const isExemptUser = (uid, roles) => {
+      if (uid === ownerId || (cfg.security?.trustedUsers || []).includes(uid)) return true;
+      if (!roles) return false;
+      if (roles.some((r) => staffRoles.has(r))) return true;
+      const gr = guildMemo?.roles?.cache;
+      return !!gr && roles.some((r) => { const role = gr.get(r); return role && (BigInt(role.permissions?.bitfield ?? 0) & modBits); });
+    };
+    if (aiOn && all2.length) await loadGuild();
+    const opts = { now, memberRoles: (uid) => memberRoles(client, gid, st, uid), isExemptUser };
+    if (shieldOn) out.shield = await require('./shield').scan(client, gid, cfg, all, opts).catch((e) => { console.error('[escudo]', gid, e?.message || e); return { skipped: 'error' }; });
+    // Moderación inteligente con IA
+    if (aiOn) out.ai = await require('./aiMod').scan(client, gid, cfg, all, opts).catch((e) => { console.error('[ia moderación]', gid, e?.message || e); return { skipped: 'error' }; });
   }
   if (!floodOn) return out;
 
@@ -311,22 +312,26 @@ async function deleteMessages(client, msgs, now) {
 }
 
 // ───────────────────────── Revisión ─────────────────────────
-async function tickGuild(client, gid, { getGuild, now = Date.now(), trap = true } = {}) {
+async function tickGuild(client, gid, { getGuild, now = Date.now(), trap = true, instant = false } = {}) {
   const cfg = await loadConfig(gid, CFG_TTL);
   const logsOn = logs.isOn(cfg);
   const amOn = !!cfg.automod?.enabled;
   const guardOn = guard.wantsAudit(cfg) && await guard.premiumOk(gid);
   const hpOn = trap && !!(cfg.honeypot?.enabled && cfg.honeypot.channel);
   const shieldOn = !!cfg.shield?.enabled && await guard.premiumOk(gid);
-  if (!logsOn && !amOn && !guardOn && !hpOn && !shieldOn) return { skipped: 'desactivado' };
+  const aiOn = !!(cfg.ai?.enabled && cfg.ai.moderation) && require('./ai').hasKey() && await guard.premiumOk(gid)
+    && !(typeof instant === 'function' ? await instant() : instant);
+  if (!logsOn && !amOn && !guardOn && !hpOn && !shieldOn && !aiOn) return { skipped: 'desactivado' };
   const st = stateOf(gid);
   const out = {};
   // El canal trampa va primero: es lo más urgente
   if (hpOn) out.honeypot = await require('./honeypot').poll(client, gid, cfg, { getGuild, now }).catch((e) => { console.error('[vigía moderación] canal trampa', gid, e?.message || e); return { skipped: 'error' }; });
-  if (!logsOn && !amOn && !guardOn && !shieldOn) return out;
+  if (!logsOn && !amOn && !guardOn && !shieldOn && !aiOn) return out;
   out.audit = await pollAudit(client, gid, cfg, st, { getGuild, now }).catch((e) => { console.error('[vigía moderación] auditoría', gid, e?.message || e); return { skipped: 'error' }; });
+  // Cerebro de seguridad: reabrir el servidor solo si se configuró y ya no hay ataques
+  if (guardOn && Number(cfg.security?.brainReopen) > 0) out.reopen = await require('./brain').maybeReopen(client, gid, cfg, { now }).catch(() => null);
   const floodOn = !!(amOn && cfg.automod.flood);
-  if (floodOn || shieldOn) out.flood = await pollFlood(client, gid, cfg, st, { getGuild, now, floodOn, shieldOn }).catch((e) => { console.error('[vigía moderación] flood', gid, e?.message || e); return { skipped: 'error' }; });
+  if (floodOn || shieldOn || aiOn) out.flood = await pollFlood(client, gid, cfg, st, { getGuild, now, floodOn, shieldOn, aiOn }).catch((e) => { console.error('[vigía moderación] flood', gid, e?.message || e); return { skipped: 'error' }; });
   return out;
 }
 
@@ -350,9 +355,13 @@ async function tickAll(client, { listBotGuilds, getGuild, maxGuilds = 25, trap =
   const now = Date.now();
   lastRun = now;
   const list = await listBotGuilds();
+  // Con la pieza 24/7 encendida, la IA ya revisa cada mensaje al instante: aquí no se repite
+  // (solo se mira si algún servidor usa la moderación con IA, para no gastar consultas)
+  let alive;
+  const instant = async () => { if (alive === undefined) alive = await require('./memberWatch').companionAlive().catch(() => false); return alive; };
   const out = {};
   for (const g of list.slice(0, maxGuilds)) {
-    out[g.id] = await tickGuild(client, g.id, { getGuild, now, trap }).catch((e) => {
+    out[g.id] = await tickGuild(client, g.id, { getGuild, now, trap, instant }).catch((e) => {
       console.error('[vigía moderación]', g.id, e?.message || e);
       return { skipped: 'error' };
     });

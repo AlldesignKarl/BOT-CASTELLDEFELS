@@ -1241,6 +1241,7 @@
       ['welcome', 'goodbye'].includes(mod.key) ? memberWatchBox(G.guild.id, G.config[mod.key], mod.key) : null,
       ['logs', 'automod', 'security'].includes(mod.key) ? modWatchBox(G.guild.id, mod.key) : null,
       mod.key === 'security' ? securityScanBox(G.guild.id) : null,
+      mod.key === 'ai' ? aiBox(G.guild.id) : null,
     ]);
     if (mod.preview) {
       preview = h('div.dc');
@@ -1322,6 +1323,38 @@
   }
 
   // ───────── Escáner de seguridad: nota de 0 a 100 ─────────
+  // ───────── IA de ASTRIX: estado, prueba y «Pregúntale a ASTRIX» ─────────
+  function aiBox(guildId) {
+    const status = h('div.ai-status', h('div.help', 'Comprobando la IA…'));
+    const out = h('div.ai-answer.hidden');
+    const q = h('textarea.input', { rows: 3, maxlength: 600, placeholder: 'Ej: ¿Cómo protejo el servidor de un raid? ¿Qué me falta por configurar? ¿Por qué tengo un 60 en el escáner?' });
+    const row = (ok, title, text) => h('div.ai-row', h('span.ai-dot', { class: ok === true ? 'ok' : ok === false ? 'bad' : 'warn' }), h('div', h('b', title), text ? h('div.help', text) : null));
+    const load = async () => {
+      try {
+        const st = await api('GET', `/guilds/${guildId}/ai`);
+        status.replaceChildren(
+          row(st.configured, st.configured ? 'Mistral conectado' : 'Falta conectar Mistral',
+            st.configured ? `Modelo: ${st.model}${st.lastError ? ` · ⚠️ ${st.lastError}` : ''}` : 'El creador del bot tiene que crear una clave gratis en console.mistral.ai y ponerla en Vercel → Settings → Environment Variables como MISTRAL_API_KEY (y volver a desplegar).'),
+          row(st.premium, st.premium ? 'ASTRIX Premium activo' : 'Hace falta ASTRIX Premium', st.premium ? null : 'La IA es una función Premium.'),
+          row(st.usedToday < st.dailyLimit ? true : false, `Usos de hoy: ${st.usedToday} / ${st.dailyLimit}`, 'Cada revisión de mensajes, comando o pregunta cuenta como un uso.'),
+          row(null, 'Velocidad', 'Los comandos (/pregunta, /informe…) y esta página responden al momento. La revisión de los mensajes del chat va cada minuto en Vercel, y al instante si tenéis encendida la pieza 24/7.'));
+      } catch (err) { status.replaceChildren(row(false, 'No se ha podido comprobar la IA', err.message)); }
+    };
+    const show = (html) => { out.classList.remove('hidden'); out.innerHTML = html; };
+    const test = h('button.btn.small', { onclick: (e) => busy(e.currentTarget, async () => {
+      try { const r = await api('POST', `/guilds/${guildId}/ai/test`, {}); show(`<b>✅ La IA responde (${(r.ms / 1000).toFixed(1)} s)</b><br>${md(r.text)}`); load(); } catch (err) { toast(err.message, 'error'); }
+    }) }, '🧪 Probar la IA');
+    const ask = h('button.btn.small.primary', { onclick: (e) => busy(e.currentTarget, async () => {
+      if (q.value.trim().length < 3) { toast('Escribe una pregunta.', 'error'); return; }
+      show('<span class="help">🤖 Pensando…</span>');
+      try { const r = await api('POST', `/guilds/${guildId}/ai/ask`, { q: q.value }); show(`${r.score != null ? `<div class="help">Nota del escáner: <b>${r.score}/100</b></div>` : ''}${md(r.answer)}`); load(); } catch (err) { out.classList.add('hidden'); toast(err.message, 'error'); }
+    }) }, '💬 Preguntar');
+    load();
+    return h('div.grid2.ai-grid',
+      h('div.card', h('div.card-head', tile('🤖', 'Moderación', 'sm'), h('div.grow', h('h3', 'Estado de la IA'), h('p', 'Conexión con Mistral y uso de hoy'))), status, h('div.actions-bar', test)),
+      h('div.card', h('div.card-head', tile('💬', 'Moderación', 'sm'), h('div.grow', h('h3', 'Pregúntale a ASTRIX'), h('p', 'Dudas sobre la seguridad y la configuración de este servidor'))), q, h('div.actions-bar', ask), out));
+  }
+
   function securityScanBox(guildId) {
     const box = h('div.scan');
     const LV = { critical: ['🔴', 'Crítico'], risk: ['🟠', 'Riesgo'], tip: ['🟡', 'Mejorable'], ok: ['🟢', 'Bien'] };

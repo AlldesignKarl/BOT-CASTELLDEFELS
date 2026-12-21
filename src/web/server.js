@@ -1044,6 +1044,62 @@ function createApp() {
     }
   });
 
+  // ───────── IA de ASTRIX ─────────
+  api.get('/guilds/:guildId/ai', guildAccess, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const ai = require('../bot/modules/ai');
+    const cfg = getConfig(req.guild.id);
+    const used = await db.kvGet(`ai:use:${req.guild.id}:${new Date().toISOString().slice(0, 10)}`).catch(() => null);
+    res.json({ ...ai.status(), premium: await premiumMod.isPremium(req.guild.id).catch(() => false), enabled: !!cfg.ai?.enabled, usedToday: Number(used?.n || 0), dailyLimit: Number(cfg.ai?.dailyLimit) || 400 });
+  });
+  const aiLimit = rateLimit({ windowMs: 60_000, limit: 8, keyGenerator: (req) => req.session.user?.id || ipKeyGenerator(req.ip) });
+  const aiReady = async (req, res) => {
+    const ai = require('../bot/modules/ai');
+    const cfg = getConfig(req.guild.id);
+    if (!ai.hasKey()) { res.status(400).json({ error: 'Falta la clave de Mistral: el creador del bot tiene que poner MISTRAL_API_KEY en Vercel (Settings → Environment Variables) y volver a desplegar.' }); return null; }
+    if (!(await premiumMod.isPremium(req.guild.id).catch(() => false))) { res.status(400).json({ error: 'La IA de ASTRIX es de ⭐ ASTRIX Premium.' }); return null; }
+    if (!cfg.ai?.enabled) { res.status(400).json({ error: 'Activa la IA de ASTRIX arriba y guarda.' }); return null; }
+    return cfg;
+  };
+  api.post('/guilds/:guildId/ai/test', aiLimit, guildAccess, async (req, res) => {
+    const cfg = await aiReady(req, res);
+    if (!cfg) return undefined;
+    const t = Date.now();
+    try {
+      const text = await require('../bot/modules/ai').chat({ gid: req.guild.id, cfg, maxTokens: 60, system: 'Eres ASTRIX, un bot de seguridad de Discord.', user: 'Saluda al staff en una frase corta y di que estás listo para proteger el servidor.' });
+      return res.json({ ok: true, ms: Date.now() - t, text });
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+  });
+  // «Pregúntale a ASTRIX»: dudas sobre la seguridad y la configuración del servidor
+  api.post('/guilds/:guildId/ai/ask', aiLimit, guildAccess, async (req, res) => {
+    const cfg = await aiReady(req, res);
+    if (!cfg) return undefined;
+    if (cfg.ai.panelAssistant === false) return res.status(400).json({ error: '«Pregúntale a ASTRIX» está desactivado en este servidor.' });
+    const q = String(req.body?.q || '').trim().slice(0, 600);
+    if (q.length < 3) return res.status(400).json({ error: 'Escribe una pregunta.' });
+    const client = discord.getRestClient();
+    const scan = await require('../bot/modules/securityScan').scan(client, req.guild.id, cfg).catch(() => null);
+    const on = (m) => (cfg[m]?.enabled ? 'activado' : 'desactivado');
+    const summary = [
+      scan ? `Nota del escáner de seguridad: ${scan.score}/100 (${scan.grade}). Problemas: ${scan.items.filter((x) => x.level !== 'ok').map((x) => `[${x.level}] ${x.title}${x.text ? `: ${x.text}` : ''}`).join(' | ').slice(0, 3000)}` : 'Escáner no disponible.',
+      `Módulos: seguridad ${on('security')}, escudo antirraid ${on('shield')}, canal trampa ${on('honeypot')}, automoderación ${on('automod')}, registros ${on('logs')}, verificación ${on('verification')}, IA ${on('ai')}.`,
+      `Cerebro de seguridad: ${cfg.security?.brain === false ? 'desactivado' : `activado (sensibilidad ${cfg.security?.brainSensitivity || 'normal'})`}. Cierre también para el staff: ${cfg.security?.lockdownStaff === false ? 'no' : 'sí'}.`,
+      `Antirraid: ${cfg.security?.antiraid ? `sí (${cfg.security.raidJoins} entradas en ${cfg.security.raidSeconds} s)` : 'no'}. Edad mínima de cuenta: ${cfg.security?.minAccountAge || 0} días.`,
+    ].join('\n');
+    try {
+      const answer = await require('../bot/modules/ai').chat({
+        gid: req.guild.id, cfg, maxTokens: 700,
+        system: `Eres ASTRIX, el asistente de seguridad del panel web del bot ${'ASTRIX'}. Ayudas al staff de un servidor de Discord a protegerlo y a configurar el bot. Usa el estado real del servidor que te dan. Da pasos concretos (dónde pulsar en el panel o en Discord). Si te preguntan algo que no tiene que ver con el servidor, el bot o la seguridad, dilo amablemente. Máximo 1500 caracteres, con listas cortas.`,
+        user: `ESTADO DEL SERVIDOR:\n${summary}\n\nPREGUNTA DEL STAFF:\n${q}`,
+      });
+      return res.json({ ok: true, answer, score: scan?.score ?? null });
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+  });
+
   // Escáner de seguridad: nota de 0 a 100 con lo que hay que arreglar
   api.get('/guilds/:guildId/security-scan', guildAccess, async (req, res) => {
     res.set('Cache-Control', 'no-store');

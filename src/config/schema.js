@@ -457,6 +457,15 @@ const modules = [
       { key: 'lockdownOpenTitle', type: 'string', label: 'Título del aviso de APERTURA', default: '🔓 SERVIDOR ABIERTO ・ vuelta a la normalidad', max: 200, section: '📢 Aviso de cierre' },
       { key: 'lockdownOpenText', type: 'text', label: 'Mensaje del aviso de APERTURA', default: '✅ **Ya podéis volver a escribir con normalidad.**\n💙 Gracias por vuestra paciencia.', max: 2000, section: '📢 Aviso de cierre', help: 'Puedes usar {servidor} y {por}.' },
       { key: 'lockdownBanner', type: 'boolean', label: 'Poner la imagen grande en el aviso («Cierre inminente del servidor» al cerrar, banner verde al abrir)', default: true, section: '📢 Aviso de cierre' },
+      { key: 'brain', type: 'boolean', label: 'Cerebro de seguridad: si hay un ataque grave, cerrar el servidor y arreglarlo', default: true, section: '🧠 Cerebro de seguridad', help: 'Junta todo lo que detectan el antinuke, el antirraid, el escudo, el canal trampa y la IA. A cada atacante ya se le banea al momento; el servidor solo se cierra si es un ataque de verdad (varios atacantes a la vez, un nuke…). Un enlace suelto nunca cierra el servidor.' },
+      {
+        key: 'brainSensitivity', type: 'select', label: 'Sensibilidad para cerrar', default: 'normal', section: '🧠 Cerebro de seguridad',
+        options: [{ value: 'baja', label: '🟢 Baja: solo ataques enormes' }, { value: 'normal', label: '🟡 Normal (recomendada)' }, { value: 'alta', label: '🔴 Alta: cierra antes (un nuke ya basta)' }],
+      },
+      { key: 'brainBan', type: 'boolean', label: 'Al cerrar: banear a todos los atacantes y borrar sus mensajes de la última hora', default: true, section: '🧠 Cerebro de seguridad' },
+      { key: 'brainPauseInvites', type: 'boolean', label: 'Al cerrar: pausar las invitaciones y los mensajes privados del servidor 2 horas', default: true, section: '🧠 Cerebro de seguridad', help: 'Así no pueden entrar más cuentas del raid ni mandar privados a los miembros.' },
+      { key: 'brainWebhooks', type: 'boolean', label: 'Al cerrar: borrar los webhooks que hayan creado los atacantes', default: true, section: '🧠 Cerebro de seguridad' },
+      { key: 'brainReopen', type: 'number', label: 'Reabrir solo tras estos minutos sin ataques (0 = lo abre el staff)', default: 0, min: 0, max: 240, section: '🧠 Cerebro de seguridad' },
       { key: 'trustedUsers', type: 'users', label: 'Personas de confianza', default: [], max: 25, section: '⚙️ General', help: 'El dueño del servidor siempre es de confianza. Estas personas no activan las protecciones y pueden cambiar esta sección. Pon su ID de Discord (clic derecho en el usuario → Copiar ID).' },
 
       { key: 'antinuke', type: 'boolean', label: 'Antinuke: frenar a quien destroza el servidor', default: true, section: '💣 Antinuke', help: 'Si alguien que no es de confianza hace muchas de estas cosas en poco tiempo, el bot le quita los permisos al momento y avisa.' },
@@ -569,6 +578,53 @@ const modules = [
   },
 
   // ───────────────────────── CANAL TRAMPA (HONEYPOT) ─────────────────────────
+  {
+    key: 'ai',
+    name: 'IA de ASTRIX',
+    icon: '🤖',
+    group: 'Moderación',
+    premium: true,
+    description: 'Inteligencia artificial (Mistral) para proteger el servidor y ayudar al staff y al rol: moderación que entiende el contexto, estafas, informes, entrevistas, normativa y más.',
+    fields: [
+      { key: 'enabled', type: 'boolean', label: 'Activada', default: true },
+      { key: 'context', type: 'text', label: 'Información del servidor para la IA', default: 'Somos un servidor de rol en español de Roblox (Emergency Response: Liberty County). Hay policía, sanitarios, bomberos y civiles.', max: 2000, section: '⚙️ General', help: 'Qué es el servidor, cómo funciona el rol, normas importantes… La IA lo tiene en cuenta en todo lo que hace.' },
+      { key: 'dailyLimit', type: 'number', label: 'Máximo de usos de la IA al día en este servidor', default: 400, min: 20, max: 3000, section: '⚙️ General', help: 'El plan gratuito de Mistral tiene un límite. Así nunca se gasta todo en un día.' },
+
+      { key: 'moderation', type: 'boolean', label: 'Moderación inteligente: revisar los mensajes con IA', default: true, section: '🛡️ Moderación inteligente', help: 'Entiende el contexto (no solo palabras sueltas). En Vercel revisa cada minuto; con la pieza 24/7 encendida, al instante. Al staff no se le revisa.' },
+      {
+        key: 'modSensitivity', type: 'select', label: 'Sensibilidad', default: 'normal', section: '🛡️ Moderación inteligente',
+        options: [{ value: 'baja', label: '🟢 Baja: solo lo muy claro' }, { value: 'normal', label: '🟡 Normal (recomendada)' }, { value: 'alta', label: '🔴 Alta: más estricta' }],
+      },
+      { key: 'modHate', type: 'boolean', label: 'Odio, racismo y discriminación', default: true, section: '🛡️ Moderación inteligente' },
+      { key: 'modThreats', type: 'boolean', label: 'Amenazas y violencia de verdad (fuera del rol)', default: true, section: '🛡️ Moderación inteligente' },
+      { key: 'modSexual', type: 'boolean', label: 'Contenido sexual', default: true, section: '🛡️ Moderación inteligente' },
+      { key: 'modPii', type: 'boolean', label: 'Datos personales (teléfonos, direcciones, DNI…): borrar el mensaje', default: true, section: '🛡️ Moderación inteligente', help: 'Se borra para proteger a quien los ha escrito y se le avisa por privado. No se le sanciona.' },
+      { key: 'modDangerous', type: 'boolean', label: 'Contenido peligroso o delitos reales: avisar al staff', default: true, section: '🛡️ Moderación inteligente' },
+      { key: 'modSelfharm', type: 'boolean', label: 'Si alguien habla de hacerse daño: avisar al staff en privado (sin sancionar)', default: true, section: '🛡️ Moderación inteligente' },
+      {
+        key: 'modAction', type: 'select', label: 'Qué hacer con quien escribe algo grave', default: 'timeout10m', section: '🛡️ Moderación inteligente',
+        options: [
+          { value: 'delete', label: '🗑️ Solo borrar el mensaje y avisarle' },
+          { value: 'timeout10m', label: '🔇 Borrar y aislar 10 minutos' },
+          { value: 'timeout1h', label: '🔇 Borrar y aislar 1 hora' },
+          { value: 'timeout1d', label: '🔇 Borrar y aislar 1 día' },
+          { value: 'ban', label: '⛔ Borrar y banear' },
+        ],
+      },
+      { key: 'modExemptChannels', type: 'channels', label: 'Canales que la IA no revisa', default: [], section: '🛡️ Moderación inteligente', help: 'Por ejemplo, canales de rol donde se narran tiroteos o crímenes ficticios.' },
+      { key: 'scamCheck', type: 'boolean', label: 'La IA confirma los mensajes dudosos del escudo (estafas y phishing)', default: true, section: '🛡️ Moderación inteligente', help: 'Si el escudo no está seguro, la IA lo lee y decide si es una estafa (y entonces se trata como amenaza alta).' },
+
+      { key: 'incidentReports', type: 'boolean', label: 'Informe de la IA para el staff después de un ataque grave', default: true, section: '🧾 Ayuda para el staff' },
+      { key: 'reportHelp', type: 'boolean', label: 'Resumen y sanción sugerida en cada reporte (/reportar)', default: true, section: '🧾 Ayuda para el staff', help: 'La IA lo resume y propone una sanción según vuestra normativa. Siempre decide el staff.' },
+      { key: 'interviewHelp', type: 'boolean', label: 'Opinión de la IA en las entrevistas de verificación', default: true, section: '🧾 Ayuda para el staff', help: 'Propone aceptar o rechazar con el motivo. Siempre decide el staff.' },
+      { key: 'panelAssistant', type: 'boolean', label: '«Pregúntale a ASTRIX» en el panel', default: true, section: '🧾 Ayuda para el staff' },
+
+      { key: 'askRules', type: 'boolean', label: '/pregunta: dudas sobre la normativa (responde con vuestra normativa)', default: true, section: '🎭 Rol' },
+      { key: 'policeReports', type: 'boolean', label: '/informe: convierte notas en un informe o atestado formal', default: true, section: '🎭 Rol' },
+      { key: 'rpEvents', type: 'boolean', label: '/evento-rol y /noticia: ideas de eventos y noticias del servidor', default: true, section: '🎭 Rol' },
+      { key: 'newsChannel', type: 'channel', label: 'Canal donde /noticia publica (vacío = donde se use)', default: null, section: '🎭 Rol' },
+    ],
+  },
   {
     key: 'honeypot',
     name: 'Canal trampa',

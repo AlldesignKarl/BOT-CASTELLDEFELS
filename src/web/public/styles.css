@@ -1139,3 +1139,16 @@ select.input option, select.input optgroup { background: #2f2f2f; }
 .dc-ansi .w { color: #dbdee1; }
 .dc-embed.black .f { font-size: 12px; color: #949ba4; margin-top: 8px; }
 @media (max-width: 1100px) { .ld-grid { grid-template-columns: 1fr; } .ld-side { position: static; } }
+
+/* ── IA de ASTRIX ── */
+.ai-grid { margin-bottom: 18px; align-items: start; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+.ai-grid .card { margin: 0; }
+.ai-status { display: grid; gap: 12px; margin: 6px 0 12px; }
+.ai-row { display: flex; gap: 10px; align-items: flex-start; }
+.ai-row b { display: block; }
+.ai-dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 6px; flex: none; background: #eab308; box-shadow: 0 0 0 4px rgba(234,179,8,.15); }
+.ai-dot.ok { background: #22c55e; box-shadow: 0 0 0 4px rgba(34,197,94,.15); }
+.ai-dot.bad { background: #ef4444; box-shadow: 0 0 0 4px rgba(239,68,68,.15); }
+.ai-grid textarea { width: 100%; margin: 6px 0 10px; }
+.ai-answer { margin-top: 12px; padding: 14px; border-radius: 12px; background: var(--card-2, #303030); border: 1px solid var(--line, #3a3a3a); white-space: pre-wrap; line-height: 1.55; font-size: 14px; }
+@media (max-width: 900px) { .ai-grid { grid-template-columns: 1fr; } }

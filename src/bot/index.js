@@ -60,77 +60,89 @@ async function startBot() {
     process.exit(1);
   }
 
-  const client = new Client({
-    intents: [
-      GatewayIntentBits.Guilds,
-      GatewayIntentBits.GuildMembers,
-      GatewayIntentBits.GuildModeration,
-      GatewayIntentBits.GuildMessages, // solo para el canal trampa al instante (no lee el contenido)
-    ],
-    partials: [Partials.GuildMember, Partials.User, Partials.Channel, Partials.Message],
-    allowedMentions: { parse: ['users', 'roles'], repliedUser: false },
-  });
-  require('./modules/channelLook').install(client);
+  const build = (withContent) => {
+    const client = new Client({
+      intents: [
+        GatewayIntentBits.Guilds,
+        GatewayIntentBits.GuildMembers,
+        GatewayIntentBits.GuildModeration,
+        GatewayIntentBits.GuildMessages, // canal trampa, escudo e IA al instante
+        ...(withContent ? [GatewayIntentBits.MessageContent] : []),
+      ],
+      partials: [Partials.GuildMember, Partials.User, Partials.Channel, Partials.Message],
+      allowedMentions: { parse: ['users', 'roles'], repliedUser: false },
+    });
+    require('./modules/channelLook').install(client);
 
-  const withConfig = (guildId, label, fn) => loadConfig(guildId, 5000).then(fn).catch((e) => console.error(`[${label}]`, e?.message || e));
+    const withConfig = (guildId, label, fn) => loadConfig(guildId, 5000).then(fn).catch((e) => console.error(`[${label}]`, e?.message || e));
 
-  client.once(Events.ClientReady, async (c) => {
-    console.log(`✅ Conectado como ${c.user.tag} en ${c.guilds.cache.size} servidor(es)`);
-    const { BOT_PERMISSIONS } = require('../web/server');
-    const invite = `https://discord.com/oauth2/authorize?client_id=${c.application?.id || c.user.id}&scope=bot+applications.commands&permissions=${BOT_PERMISSIONS}`;
-    console.log(`🔗 Enlace para meter el bot en vuestro servidor:\n   ${invite}`);
-    if (!c.guilds.cache.size) console.log('ℹ️  El bot todavía no está en ningún servidor: abre el enlace de arriba y elige vuestro servidor.');
-    c.user.setPresence({ activities: [{ name: process.env.BOT_STATUS || `${require('../brand').name} · servidores de rol`, type: ActivityType.Watching }], status: 'online' });
-    for (const guild of c.guilds.cache.values()) {
-      await core.registerCommands(c, guild.id).catch((e) => console.error(`[comandos] ${guild.name}:`, e.message));
-      await guild.members.fetch().catch((e) => console.warn(`[miembros] ${guild.name}: ${e.message} (¿activaste el intent SERVER MEMBERS?)`));
-    }
-    startScheduler(c);
-  });
+    client.once(Events.ClientReady, async (c) => {
+      console.log(`✅ Conectado como ${c.user.tag} en ${c.guilds.cache.size} servidor(es)`);
+      const { BOT_PERMISSIONS } = require('../web/server');
+      const invite = `https://discord.com/oauth2/authorize?client_id=${c.application?.id || c.user.id}&scope=bot+applications.commands&permissions=${BOT_PERMISSIONS}`;
+      console.log(`🔗 Enlace para meter el bot en vuestro servidor:\n   ${invite}`);
+      if (!c.guilds.cache.size) console.log('ℹ️  El bot todavía no está en ningún servidor: abre el enlace de arriba y elige vuestro servidor.');
+      c.user.setPresence({ activities: [{ name: process.env.BOT_STATUS || `${require('../brand').name} · servidores de rol`, type: ActivityType.Watching }], status: 'online' });
+      for (const guild of c.guilds.cache.values()) {
+        await core.registerCommands(c, guild.id).catch((e) => console.error(`[comandos] ${guild.name}:`, e.message));
+        await guild.members.fetch().catch((e) => console.warn(`[miembros] ${guild.name}: ${e.message} (¿activaste el intent SERVER MEMBERS?)`));
+      }
+      startScheduler(c);
+    });
 
-  client.on(Events.GuildCreate, async (guild) => {
-    console.log(`➕ Añadido a ${guild.name}`);
-    await core.registerCommands(client, guild.id, { force: true }).catch((e) => console.error('[comandos]', e.message));
-    await guild.members.fetch().catch(() => {});
-  });
+    client.on(Events.GuildCreate, async (guild) => {
+      console.log(`➕ Añadido a ${guild.name}`);
+      await core.registerCommands(client, guild.id, { force: true }).catch((e) => console.error('[comandos]', e.message));
+      await guild.members.fetch().catch(() => {});
+    });
 
-  // Si en el portal de Discord NO hay "Interactions Endpoint URL", los comandos llegan por aquí
-  client.on(Events.InteractionCreate, (interaction) => core.dispatch(interaction));
+    // Si en el portal de Discord NO hay "Interactions Endpoint URL", los comandos llegan por aquí
+    client.on(Events.InteractionCreate, (interaction) => core.dispatch(interaction));
 
-  client.on(Events.GuildMemberAdd, (m) => withConfig(m.guild.id, 'entrada', async () => {
-    // Seguridad (antirraid, edad de la cuenta): si se le expulsa, no hay bienvenida
-    const guard = require('./modules/guard');
-    const cfg = getConfig(m.guild.id);
-    if (guard.wantsJoins(cfg)) {
-      const raw = { user: { id: m.user.id, bot: m.user.bot, username: m.user.username, global_name: m.user.globalName, avatar: m.user.avatar }, nick: m.nickname, roles: [...m.roles.cache.keys()], joined_at: m.joinedAt?.toISOString() };
-      const allMembers = new Map([...m.guild.members.cache.values()].map((x) => [x.id, { user: { id: x.id, bot: x.user.bot, username: x.user.username, global_name: x.user.globalName }, nick: x.nickname, roles: [...x.roles.cache.keys()] }]));
-      const kicked = await guard.onJoins(client, m.guild.id, cfg, [raw], { ownerId: m.guild.ownerId, allMembers }).catch(() => new Set());
-      if (kicked.has(m.user.id)) return;
-    }
-    await welcome.onMemberJoin(m);
-    await logs.onJoin(client, m.guild.id, { user: m.user.toJSON ? { ...m.user.toJSON(), global_name: m.user.globalName } : m.user, joined_at: m.joinedAt?.toISOString() });
-  }));
-  client.on(Events.GuildMemberRemove, (m) => withConfig(m.guild.id, 'salida', async () => {
-    await welcome.onMemberLeave(m);
-    await logs.onLeave(client, m.guild.id, { id: m.user.id, username: m.user.username, global_name: m.user.globalName, avatar: m.user.avatar }, m.joinedAt?.toISOString() || null);
-  }));
-  client.on(Events.GuildMemberUpdate, (o, n) => withConfig(n.guild.id, 'roles', () => staff.onMemberRolesChanged(o, n)));
-  client.on(Events.ChannelDelete, (ch) => {
-    if (ch.guild) withConfig(ch.guild.id, 'canales', () => tickets.onChannelDelete(ch));
-  });
-  // Canal trampa al instante: en cuanto alguien escribe ahí, se revisa ese canal (borrar + sancionar)
-  client.on(Events.MessageCreate, (m) => {
-    if (!m.guildId || m.author?.id === client.user?.id) return;
-    loadConfig(m.guildId, 5000).then((cfg) => {
-      if (!(cfg.honeypot?.enabled && cfg.honeypot.channel === m.channelId)) return null;
-      return require('./modules/honeypot').poll(client, m.guildId, cfg, { getGuild: (id) => client.guilds.fetch(id) });
-    }).catch((e) => console.error('[canal trampa]', e?.message || e));
-  });
-  client.on(Events.Error, (e) => console.error('[discord]', e));
-  client.on(Events.Warn, (w) => console.warn('[discord]', w));
+    client.on(Events.GuildMemberAdd, (m) => withConfig(m.guild.id, 'entrada', async () => {
+      // Seguridad (antirraid, edad de la cuenta): si se le expulsa, no hay bienvenida
+      const guard = require('./modules/guard');
+      const cfg = getConfig(m.guild.id);
+      if (guard.wantsJoins(cfg)) {
+        const raw = { user: { id: m.user.id, bot: m.user.bot, username: m.user.username, global_name: m.user.globalName, avatar: m.user.avatar }, nick: m.nickname, roles: [...m.roles.cache.keys()], joined_at: m.joinedAt?.toISOString() };
+        const allMembers = new Map([...m.guild.members.cache.values()].map((x) => [x.id, { user: { id: x.id, bot: x.user.bot, username: x.user.username, global_name: x.user.globalName }, nick: x.nickname, roles: [...x.roles.cache.keys()] }]));
+        const kicked = await guard.onJoins(client, m.guild.id, cfg, [raw], { ownerId: m.guild.ownerId, allMembers }).catch(() => new Set());
+        if (kicked.has(m.user.id)) return;
+      }
+      await welcome.onMemberJoin(m);
+      await logs.onJoin(client, m.guild.id, { user: m.user.toJSON ? { ...m.user.toJSON(), global_name: m.user.globalName } : m.user, joined_at: m.joinedAt?.toISOString() });
+    }));
+    client.on(Events.GuildMemberRemove, (m) => withConfig(m.guild.id, 'salida', async () => {
+      await welcome.onMemberLeave(m);
+      await logs.onLeave(client, m.guild.id, { id: m.user.id, username: m.user.username, global_name: m.user.globalName, avatar: m.user.avatar }, m.joinedAt?.toISOString() || null);
+    }));
+    client.on(Events.GuildMemberUpdate, (o, n) => withConfig(n.guild.id, 'roles', () => staff.onMemberRolesChanged(o, n)));
+    client.on(Events.ChannelDelete, (ch) => {
+      if (ch.guild) withConfig(ch.guild.id, 'canales', () => tickets.onChannelDelete(ch));
+    });
+    // Al instante: canal trampa, escudo antirraid y moderación con IA (en Vercel esto va cada minuto)
+    client.on(Events.MessageCreate, (m) => {
+      if (!m.guildId || m.author?.id === client.user?.id) return;
+      loadConfig(m.guildId, 5000).then((cfg) => require('./modules/instant').onMessage(client, m, cfg))
+        .catch((e) => console.error('[al instante]', e?.message || e));
+    });
+    client.on(Events.Error, (e) => console.error('[discord]', e));
+    client.on(Events.Warn, (w) => console.warn('[discord]', w));
+    return client;
+  };
+  let client = build(true);
 
   try {
-    await client.login(token);
+    try {
+      await client.login(token);
+    } catch (err) {
+      // Sin el permiso «Message Content» en el portal: se entra igual, sin leer el texto de los mensajes
+      if (!/disallowed intents/i.test(err.message)) throw err;
+      console.warn('⚠️ Sin «Message Content Intent»: el escudo y la IA no podrán leer los mensajes al instante. Actívalo en el portal (Bot → Privileged Gateway Intents).');
+      client.destroy();
+      client = build(false);
+      await client.login(token);
+    }
   } catch (err) {
     console.error('\n❌ No se pudo iniciar sesión en Discord:', err.message);
     if (/disallowed intents/i.test(err.message)) {

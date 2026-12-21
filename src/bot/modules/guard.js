@@ -383,6 +383,13 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
     });
     out.push({ type: 'nuke', uid, counts, res });
   }
+  // Se lo cuenta al cerebro de seguridad (decide si es un ataque grave y hay que cerrar el servidor)
+  const KIND = { nuke: 'nuke', bot: 'bot', 'admin-grant': 'admin', 'perm-grant': 'admin', 'admin-role': 'admin', 'perm-role': 'admin' };
+  for (const o of out) {
+    if (!KIND[o.type]) continue;
+    await require('./brain').signal(client, gid, cfg, { kind: KIND[o.type], actor: o.uid, banned: o.type === 'nuke' && o.res?.ok && cfg.security.nukeAction === 'ban', detail: o.type === 'nuke' ? Object.entries(o.counts || {}).map(([k, v]) => `${v} ${KIND_LABEL[k]}`).join(', ') : o.type }, { now })
+      .catch((e) => console.error('[cerebro]', e?.message || e));
+  }
   return out;
 }
 
@@ -714,6 +721,8 @@ async function raidCheck(client, gid, cfg, humans, removed, now) {
     }
   }
   if (started) {
+    await require('./brain').signal(client, gid, cfg, { kind: 'raid', accounts: raidGroup.map((x) => x.id), detail: `${raidGroup.length} cuentas en ${s.raidSeconds} s` }, { now })
+      .catch((e) => console.error('[cerebro]', e?.message || e));
     const verb = s.raidAction === 'kick' ? 'expulsado' : s.raidAction === 'timeout' ? 'aislado 1 h' : null;
     await alert(client, cfg, {
       gid,
