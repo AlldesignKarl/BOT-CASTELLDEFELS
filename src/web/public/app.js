@@ -54,7 +54,7 @@
     const b = cpOf(e.replace(/\uFE0F/g, ''));
     const k = [a, b, `${b}-fe0f`].find((x) => ICON_FILES.has(x));
     if (!k) return e;
-    return h('img.emo', { src: `/icons/${k}.webp?v=1`, alt: '', draggable: 'false', onerror: (ev) => ev.currentTarget.replaceWith(e) });
+    return h('img.emo', { src: `/icons/${k}.webp?v=2`, alt: '', draggable: 'false', onerror: (ev) => ev.currentTarget.replaceWith(e) });
   };
   const tile = (icon, group, size = '') => h(`div.tile${size ? `.${size}` : ''}`, { class: slugGroup(group) }, emo(icon));
 
@@ -159,6 +159,30 @@
     img.addEventListener('error', () => { img.replaceWith(h('div.avatar', { style: 'display:grid;place-items:center;font-size:12px;font-weight:800' }, fallbackText)); });
     return img;
   }
+
+  /** Objeto 3D (los mismos que salen en las imágenes del bot). Si no existe, no deja hueco. */
+  const art = (name, cls = '') => {
+    const img = h('img', { src: `/art/${name}.webp`, alt: '', class: `art ${cls}`.trim(), loading: 'lazy', decoding: 'async', draggable: 'false' });
+    img.addEventListener('error', () => img.remove());
+    return img;
+  };
+  const MOD_ART = {
+    general: ['gear', '148,163,184'], botProfile: ['mask', '168,85,247'], channelLook: ['mask', '168,85,247'], commands: ['perm', '56,189,248'],
+    welcome: ['rocket', '255,122,26'], goodbye: ['closed', '244,63,94'], birthdays: ['cake', '236,72,153'], verification: ['verify', '34,197,94'], rules: ['rules', '255,176,32'],
+    sanctions: ['scales', '255,176,32'], bans: ['ban', '244,63,94'], blacklist: ['ban', '244,63,94'], automod: ['robot', '56,189,248'], logs: ['scan', '34,197,94'], security: ['verify', '34,197,94'],
+    ai: ['robot', '168,85,247'], reports: ['siren', '244,63,94'], roleRequests: ['mask', '168,85,247'], tickets: ['tickets', '56,189,248'], donations: ['donations', '56,189,248'], requests: ['gear', '148,163,184'],
+    server: ['open', '34,197,94'], schedule: ['schedule', '56,189,248'], shield: ['threat', '244,63,94'], honeypot: ['trap', '255,176,32'], polls: ['poll', '168,85,247'], announcements: ['announce', '255,122,26'], suggestions: ['suggestions', '255,176,32'], giveaways: ['giveaway', '236,72,153'],
+    staffTeams: ['staff', '168,85,247'], staffRatings: ['star', '255,176,32'], promotions: ['staff', '168,85,247'], inactivity: ['hourglass', '148,163,184'], shifts: ['shifts', '56,189,248'],
+    documents: ['idcard', '56,189,248'], economy: ['coins', '255,176,32'], pda: ['idcard', '56,189,248'], erlc: ['siren', '56,189,248'],
+    'd-sanctions': ['scales', '255,176,32'], 'd-blacklist': ['ban', '244,63,94'], 'd-tickets': ['tickets', '56,189,248'], 'd-documents': ['idcard', '56,189,248'], 'd-economy': ['coins', '255,176,32'], 'd-ratings': ['star', '255,176,32'],
+    'd-promotions': ['staff', '168,85,247'], 'd-inactivity': ['hourglass', '148,163,184'], 'd-giveaways': ['giveaway', '236,72,153'], 'd-donors': ['donations', '56,189,248'], 'd-requests': ['gear', '148,163,184'], 'd-roleRequests': ['mask', '168,85,247'],
+    cmdlist: ['help', '255,122,26'], team: ['staff', '168,85,247'], creator: ['trophy', '255,176,32'],
+  };
+  /** Cabecera de una página del panel, con su objeto 3D a la derecha. */
+  const heroBox = (key, ...children) => {
+    const [name, color] = MOD_ART[key] || ['gear', '148,163,184'];
+    return h('div.mod-hero.has-art', { style: `--hc:${color}` }, ...children, h('div.hero-art', { 'aria-hidden': 'true' }, art(name)));
+  };
 
   const BRAND = 'ASTRIX';
   /** Emblema de la marca (/brand-logo: el logo de ASTRIX). */
@@ -271,18 +295,18 @@
 
   // ───────────────────────── Landing ─────────────────────────
   const FEATURES = [
-    ['👋', 'Comunidad', 'Bienvenidas', 'Mensajes e imágenes de entrada y salida.'],
-    ['🛡️', 'Comunidad', 'Verificación', 'Captcha con imagen y filtro de cuentas nuevas.'],
-    ['⚖️', 'Moderación', 'Sanciones', 'Normales, administrativas, bans y blacklist.'],
-    ['🎫', 'Soporte', 'Tickets', 'Categorías, prioridad y reclamos. Fundación privada.'],
-    ['🪪', 'Roleplay', 'DNI y carnets', 'Con vuestro logo; y conectados a vuestra PDA con ⭐ Premium.'],
-    ['💰', 'Roleplay', 'Economía', 'Trabajos, sueldos, banco, tienda e inventario. ⭐ Premium'],
-    ['🖥️', 'Eventos', 'Servidor', 'Votación de apertura, abierto, cerrado y reinicio.'],
-    ['🎖️', 'Staff', 'Staff', 'Equipos, ascensos, valoraciones e inactividad.'],
-    ['⏱️', 'Roleplay', 'Turnos de servicio', 'Fichar con botones, horas, ranking y rol en servicio.'],
-    ['💡', 'Comunidad', 'Sugerencias', 'Votos 👍 👎, hilo para comentar y respuesta del staff.'],
-    ['🎮', 'Roleplay', 'ER:LC en directo', 'Jugadores, cola, registros y comandos del juego. ⭐ Premium'],
-    ['🪪', 'Configuración', 'Bot con tu marca', 'Nombre, foto y banner propios en tu servidor. ⭐ Premium'],
+    ['rocket', '255,122,26', 'Bienvenidas', 'Una tarjeta con la foto de quien entra, y otra cuando se va.'],
+    ['verify', '34,197,94', 'Verificación', 'Captcha con imagen y filtro de cuentas nuevas.'],
+    ['scales', '255,176,32', 'Sanciones', 'Normales, administrativas, bans y blacklist.'],
+    ['tickets', '56,189,248', 'Tickets', 'Categorías, prioridad y reclamos. Fundación privada.'],
+    ['idcard', '56,189,248', 'DNI y carnets', 'Con vuestro logo; y conectados a vuestra PDA con ⭐ Premium.'],
+    ['coins', '255,176,32', 'Economía', 'Trabajos, sueldos, banco, tienda e inventario. ⭐ Premium'],
+    ['open', '34,197,94', 'Servidor', 'Votación de apertura, abierto, cerrado y reinicio.'],
+    ['staff', '168,85,247', 'Staff', 'Equipos, ascensos, valoraciones e inactividad.'],
+    ['shifts', '56,189,248', 'Turnos de servicio', 'Fichar con botones, horas, ranking y rol en servicio.'],
+    ['suggestions', '255,176,32', 'Sugerencias', 'Votos 👍 👎, hilo para comentar y respuesta del staff.'],
+    ['siren', '244,63,94', 'ER:LC en directo', 'Jugadores, cola, registros y comandos del juego. ⭐ Premium'],
+    ['mask', '168,85,247', 'Bot con tu marca', 'Nombre, foto y banner propios en tu servidor. ⭐ Premium'],
   ];
 
   function renderLanding() {
@@ -322,15 +346,18 @@
       h('section.hero',
         h('div',
           h('div.pill', h('b', '🛡️ SECURITY'), 'Protección 24/7 contra raids, nukes y estafas'),
-          h('h1', h('span.grad-text', BRAND), h('br'), 'seguridad máxima para tu servidor de rol'),
-          h('p.sub', 'Antinuke, antirraid, escudo contra estafas, canal trampa y antisuplantación que actúan solos en segundos. Y además: bienvenidas, verificación, sanciones, tickets, DNI, economía y mucho más. Todo desde la web, sin tocar código.'),
+          h('h1', h('span.grad-text', 'El bot de rol'), h('br'), 'que protege tu servidor'),
+          h('p.sub', 'ASTRIX frena raids, nukes y estafas sin que nadie tenga que estar despierto. Y lleva el resto del servidor: tickets, sanciones, DNI, economía, turnos y sorteos. Todo se configura desde esta web.'),
           err ? h('div.alert', '⚠️ ', errors[err] || 'Ha ocurrido un error al iniciar sesión.') : null,
           h('div.cta',
             h('a.btn.discord.big', { href: '/login' }, 'Iniciar sesión con Discord'),
             h('a.btn.big', { href: '/invite' }, '➕ Añadir a Discord')),
           h('div.trust', h('span', 'Actúa en segundos'), h('span', 'Inicio de sesión seguro con Discord'), h('span', 'Funciona 24/7')),
           h('div#setup')),
-        h('div.mock', h('div.mock-inner', h('div.mock-bar', h('i'), h('i'), h('i'), h('span.mock-title', '# 🛡️・antirraid')), demoEmbed))),
+        h('div.stage3d', { 'aria-hidden': 'true' },
+          h('div.s-ring'), h('div.s-ring.two'), h('div.s-floor'),
+          art('verify', 's-main'),
+          art('tickets', 's-sat s1'), art('coins', 's-sat s2'), art('giveaway', 's-sat s3'), art('siren', 's-sat s4'), art('trophy', 's-sat s5'))),
       h('div.l-stats',
         h('div.l-stat', h('b.grad-text', { 'data-count': '1' }, '12'), h('span', 'protecciones activas a la vez')),
         h('div.l-stat', h('b.grad-text', '< 1 s'), h('span', 'en reaccionar a un ataque')),
@@ -341,15 +368,24 @@
         const row = () => tags.map((t) => h('span.tag', h('i'), t));
         return h('div.l-marquee', { 'aria-hidden': 'true' }, h('div.track', row(), row()));
       })(),
+      h('section.section.split',
+        h('div',
+          h('h2', 'Así cae un intruso'),
+          h('p', 'Una cuenta escribe en el canal trampa. ASTRIX la banea, borra sus mensajes y avisa al staff con todos los datos. Tú solo lo lees al día siguiente.'),
+          h('div.trust.col', h('span', 'Baneo y limpieza automáticos'), h('span', 'Aviso con usuario, motivo y medida tomada'), h('span', 'Queda guardado en el panel'))),
+        h('div.mock', h('div.mock-inner', h('div.mock-bar', h('i'), h('i'), h('i'), h('span.mock-title', '# 🛡️・antirraid')), demoEmbed))),
       h('section.section',
         h('div.sec-kicker', 'ASTRIX SECURITY'),
         h('h2', 'Seguridad de verdad, no de adorno'),
         h('p', 'Cada protección actúa sola, avisa al staff con todo el detalle y queda registrada. Así se ve en vuestro Discord:'),
         h('div.sec-grid', SEC.map(([img, t, d]) => h('div.sec-card', h('div.sec-img', h('img', { src: `/sec-banner/${img}.jpg`, alt: '', loading: 'lazy' })), h('b', t), h('span', d))))),
+      h('section.section.wide',
+        h('div.sec-head', h('h2', 'Mensajes que la gente se para a mirar'), h('p', 'Cada anuncio, sorteo o votación sale con su imagen en 3D, con el nombre y el logo de vuestro servidor.')),
+        h('div.shots', ['sorteo', 'servidor', 'turnos', 'encuesta', 'tickets', 'evento', 'sugerencias', 'ganador'].map((k) => h('div.shot', h('img', { src: `/banner/${k}.jpg`, alt: '', loading: 'lazy', width: 1400, height: 560 }))))),
       h('section.section',
         h('h2', 'Todo lo que necesita vuestro servidor'),
         h('p', 'Cada módulo se activa, se configura y se publica desde el panel.'),
-        h('div.features', FEATURES.map(([e, g, t, d]) => h('div.feature', tile(e, g, 'lg'), h('b', t), h('span', d))))),
+        h('div.features', FEATURES.map(([a, c, t, d]) => h('div.feature.art-card', { style: `--hc:${c}` }, h('div.fa', { 'aria-hidden': 'true' }, art(a)), h('b', t), h('span', d))))),
       h('section.section',
         h('h2', 'Cómo empezar'),
         h('p', 'Tres pasos y el bot queda funcionando en vuestro servidor.'),
@@ -357,6 +393,10 @@
           h('div.step', h('b', 'Añade el bot'), h('span', 'Pulsa «Añadir a Discord», elige vuestro servidor y autoriza. Los permisos ya vienen marcados.')),
           h('div.step', h('b', 'Inicia sesión'), h('span', 'Entra con tu cuenta de Discord. Solo verás los servidores que puedes administrar.')),
           h('div.step', h('b', 'Configura y publica'), h('span', 'Elige canales y roles, mira la vista previa y publica los paneles con un botón.')))),
+      h('section.section', h('div.l-final',
+        h('div.fa', { 'aria-hidden': 'true' }, art('rocket')),
+        h('div', h('h2', 'Ponlo en marcha en un minuto'), h('p', 'Es gratis y la seguridad ya viene encendida al añadirlo.')),
+        h('div.cta', h('a.btn.primary.big', { href: '/invite' }, '➕ Añadir a Discord'), h('a.btn.big', { href: '/login' }, 'Entrar al panel')))),
       h('footer.l-foot', `${BRAND} · Creado por Lafu`)));
     showSetup();
   }
@@ -508,6 +548,7 @@
       bot ? h('div.bot-strip',
         imgOr(bot.avatar, (bot.name || 'B')[0]),
         h('div.grow', h('b', bot.name), h('small', h('span.live-dot'), withBot.length ? `En línea · en ${withBot.length} de tus servidores` : locked.length ? `En línea · ya está en ${locked.length === 1 ? locked[0].name : `${locked.length} de tus servidores`}` : 'En línea · todavía no está en ninguno de tus servidores')),
+        art('rocket', 'strip-art'),
         h('a.btn.small', { href: '/invite' }, '➕ Añadir a otro servidor')) : null,
       added ? h('div.callout.ok',
         h('div.callout-icon', '✅'),
@@ -718,7 +759,7 @@
 
     const link = `${location.origin}/#/g/${gid}`;
     main.lastChild.replaceWith(h('div',
-      h('div.mod-hero', tile('👥', 'Configuración', 'lg'), h('div.grow', h('h2', 'Equipo del panel'), h('p', 'Elige quién puede entrar a este panel. Cada persona entra con su propia cuenta de Discord, aunque no tenga permisos en el servidor, y ve el servidor directamente: no hace falta volver a meter el bot.'))),
+      heroBox('team', tile('👥', 'Configuración', 'lg'), h('div.grow', h('h2', 'Equipo del panel'), h('p', 'Elige quién puede entrar a este panel. Cada persona entra con su propia cuenta de Discord, aunque no tenga permisos en el servidor, y ve el servidor directamente: no hace falta volver a meter el bot.'))),
       d.ownerOnly ? h('div.callout.warn', h('div.callout-icon', '🔒'), h('div', h('b', 'Ahora mismo el panel está cerrado: solo entran el dueño y las personas de confianza'), h('p', 'Está activado «Panel web solo para el dueño y las personas de confianza» en Seguridad. Mientras siga así, la gente que añadas aquí no podrá entrar.'))) : null,
       d.requests.length ? h('div.card.tm-requests',
         h('div.card-head', tile('🔔', 'Configuración', 'sm'), h('div.grow', h('h3', `Solicitudes de acceso · ${d.requests.length}`), h('p', 'Gente del servidor que ha pedido entrar al panel'))),
@@ -865,7 +906,7 @@
       } catch (err) { toast(err.message, 'error'); }
     });
     main.lastChild.replaceWith(h('div',
-      h('div.mod-hero', tile('👑', 'Configuración', 'lg'), h('div.grow', h('h2', 'Creador · ASTRIX Premium'), h('p', 'Solo tú ves esta página. Cobra como quieras (PayPal, Ko-fi, Bizum…) y entrega un código: el servidor lo canjea y Premium se activa solo.'))),
+      heroBox('creator', tile('👑', 'Configuración', 'lg'), h('div.grow', h('h2', 'Creador · ASTRIX Premium'), h('p', 'Solo tú ves esta página. Cobra como quieras (PayPal, Ko-fi, Bizum…) y entrega un código: el servidor lo canjea y Premium se activa solo.'))),
       cronCard(),
       h('div.grid2',
         h('div',
@@ -999,6 +1040,7 @@
             h('span.hchip', `👥 ${fmtNum(G.guild.members)} miembros`),
             h('span.hchip', `🧩 ${modsOn}/${modsAll} módulos activos`),
             h('span.hchip', `🤖 Rol: ${G.bot.highestRole}`))),
+        h('div.wb-art', { 'aria-hidden': 'true' }, art('rocket')),
         h('a.btn.small', { href: `/invite?guild=${G.guild.id}` }, '🔄 Reautorizar bot')),
       securityCenter(G),
       warnings.map((w) => h('div.alert.warn', '⚠️ ', w)),
@@ -1106,6 +1148,7 @@
       if (d.lockdown.guild) state = ['bad', 'CIERRE ACTIVO', `Servidor cerrado ${ago(d.lockdown.guild.at)}${d.lockdown.guild.reason ? ` · ${d.lockdown.guild.reason}` : ''}. ${G.config.security?.lockdownStaff === false ? 'Solo el staff puede escribir.' : 'No escribe nadie, tampoco el staff.'} Tú sí puedes (eres dueño o administrador): para verlo como los demás, en Discord ve a Ajustes del servidor → Roles → @everyone → «Ver el servidor como este rol».`];
       else if (d.lockdown.raidUntil) state = ['bad', 'RAID EN CURSO', `El antirraid está echando a quien entra hasta las ${new Date(d.lockdown.raidUntil).toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' })}.`];
       else if (recentHigh) state = ['warn', 'EN ALERTA', `${recentHigh === 1 ? '1 amenaza grave' : `${recentHigh} amenazas graves`} en las últimas 24 h. Todas se han neutralizado: revisa los avisos o vacíalos cuando quieras.`];
+      else if (d.score && d.score.score < 55) state = ['warn', 'HAY RIESGOS', `Las defensas vigilan, pero el escáner le da un ${d.score.score}/100 a los ajustes del servidor. Abre «Escáner completo» y arréglalo.`];
       else if (off > 3) state = ['warn', 'PROTECCIÓN PARCIAL', `Hay ${off} defensas apagadas. Actívalas para blindar el servidor.`];
       const leds = h('div.sc-leds', d.protections.map((p) => h('button.sc-chip', { class: p.on ? 'on' : 'off', onclick: () => goMod(p.module), title: p.on ? 'Activado' : 'Apagado' }, h('i.sc-dot'), h('span', p.icon), h('b', p.label))));
       const sc = d.score;
@@ -1166,7 +1209,7 @@
     draw();
     append(main, [
       crumbs('Comandos'),
-      h('div.mod-hero', tile('⌨️', 'Configuración', 'lg'), h('div.grow', h('h2', 'Comandos del bot'), h('p', `${list.length} comandos con barra (/) disponibles en Discord.`))),
+      heroBox('cmdlist', tile('⌨️', 'Configuración', 'lg'), h('div.grow', h('h2', 'Comandos del bot'), h('p', `${list.length} comandos con barra (/) disponibles en Discord.`))),
       h('div.toolbar', h('div.search', search)),
       grid,
     ]);
@@ -1252,7 +1295,7 @@
 
     append(main, [
       crumbs(mod.group, mod.name),
-      h('div.mod-hero', tile(mod.icon, mod.group, 'lg'), h('div.grow', h('h2', mod.name), h('p', mod.description || '')), enable),
+      heroBox(mod.key, tile(mod.icon, mod.group, 'lg'), h('div.grow', h('h2', mod.name), h('p', mod.description || '')), enable),
       mod.premium && !G.premium?.active ? h('div.callout.premium-callout',
         h('div.callout-icon', '⭐'),
         h('div.grow', h('b', 'Función de ASTRIX Premium'), h('p', 'Puedes dejarlo todo configurado, pero solo funciona en Discord cuando el servidor tiene Premium.')),
@@ -2491,7 +2534,7 @@
     search.addEventListener('input', draw);
     append(main, [
       crumbs('Registros', def.title),
-      h('div.mod-hero', tile(def.icon, 'Datos', 'lg'), h('div.grow', h('h2', def.title), h('p', 'Registros que guarda el bot en este servidor.'))),
+      heroBox(def.key || `d-${key}`, tile(def.icon, 'Datos', 'lg'), h('div.grow', h('h2', def.title), h('p', 'Registros que guarda el bot en este servidor.'))),
       h('div.toolbar', h('div.search', search), count, h('div', { style: 'flex:1' }), def.toolbar ? def.toolbar(load) : null, h('button.btn', { onclick: (e) => busy(e.currentTarget, load) }, '↻ Recargar')),
       body,
     ]);
@@ -2533,7 +2576,7 @@
       card.prepend(h('span.fx-light'));
     }
     for (const n of pick('.stat .n, .l-stat b[data-count]')) countUp(n);
-    if (reveal) for (const el of pick('.landing .section > h2, .landing .section > p, .landing .section > .sec-kicker, .sec-card, .feature, .step, .l-stat')) {
+    if (reveal) for (const el of pick('.landing .section > h2, .landing .section > p, .landing .section > .sec-kicker, .sec-head, .sec-card, .feature, .step, .l-stat, .split > div, .shot, .l-final')) {
       if (el.classList.contains('reveal')) continue;
       el.classList.add('reveal');
       reveal.observe(el);

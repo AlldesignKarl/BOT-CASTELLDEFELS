@@ -34,6 +34,7 @@ const modules = [
     fields: [
       { key: 'serverName', type: 'string', label: 'Nombre del servidor / roleplay', default: '', max: 64, help: 'Vacío = el nombre del servidor en Discord.' },
       { key: 'logoUrl', type: 'url', label: 'Logo del servidor (para las imágenes del bot)', default: '', help: 'Sale en las imágenes de verificación, votación, etc. Vacío = el icono del servidor en Discord.' },
+      { key: 'autoBanners', type: 'boolean', label: 'Imagen 3D en sorteos, encuestas, eventos, anuncios, turnos y sugerencias', default: true, help: 'Si pones tu propia imagen, sale la tuya.' },
       { key: 'embedColor', type: 'color', label: 'Color principal de los mensajes', default: '#5865F2' },
       { key: 'footerText', type: 'string', label: 'Texto del pie de los mensajes', default: '', max: 128, help: 'Vacío = el nombre del servidor.' },
       { key: 'footerIcon', type: 'url', label: 'Icono del pie (URL de imagen)', default: '' },
@@ -1165,6 +1166,7 @@ const modules = [
       { key: 'color', type: 'color', label: 'Color de los anuncios', default: '#0EA5E9' },
       { key: 'eventsChannel', type: 'channel', label: 'Canal de eventos por defecto', default: null },
       { key: 'eventColor', type: 'color', label: 'Color de los eventos', default: '#F97316' },
+      { key: 'eventReminder', type: 'number', label: 'Avisar a los apuntados antes de empezar (minutos)', default: 15, min: 0, max: 120, help: 'Menciona en el canal a quien pulsó «Asistiré». 0 = sin aviso.' },
     ],
   },
 

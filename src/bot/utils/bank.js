@@ -202,9 +202,10 @@ async function balanceCard(opts) {
   const tier = tierOf(total);
   const canvas = canvasLib.createCanvas(W, H);
   const ctx = canvas.getContext('2d');
-  premiumBackground(ctx, W, H, tier.name === 'CLASSIC' ? '#10B981' : tier.accent, '#10B981');
-
-  drawBankCard(ctx, { x: 60, y: 120, w: 540, h: 340, tier, holder: opts.name, userId: opts.userId, serverName: opts.serverName });
+  const S = require('./scene');
+  await S.stageLeft(ctx, W, H, 330, S.readable(tier.name === 'CLASSIC' ? '#10B981' : tier.accent), '#10B981');
+  drawBankCard(ctx, { x: 60, y: 84, w: 540, h: 340, tier, holder: opts.name, userId: opts.userId, serverName: opts.serverName });
+  await S.drawHero(ctx, 'coins', 330, 458, 196);
 
   // Panel derecho
   const px = 670;
@@ -305,7 +306,7 @@ async function balanceCard(opts) {
   ctx.fillStyle = 'rgba(255,255,255,0.4)';
   ctx.fillText(`Actualizado ${new Date().toLocaleDateString('es-ES')}`, ix, H - 78);
   brandLine(ctx, ix, H - 66, 160, 4);
-  return canvas.toBuffer('image/png');
+  return canvas.toBuffer('image/jpeg', 90);
 }
 
 // ───────────────────────── Recibos ─────────────────────────
@@ -313,12 +314,12 @@ const RECEIPTS = {
   deposit: { label: 'INGRESO EN EL BANCO', sign: '', accent: '#22C55E', glyph: 'in' },
   withdraw: { label: 'RETIRADA DEL BANCO', sign: '', accent: '#F59E0B', glyph: 'out' },
   pay: { label: 'PAGO EN EFECTIVO', sign: '−', accent: '#F43F5E', glyph: 'send' },
-  transfer: { label: 'TRANSFERENCIA BANCARIA', sign: '−', accent: '#38BDF8', glyph: 'send' },
-  work: { label: 'SALARIO POR TRABAJO', sign: '+', accent: '#22C55E', glyph: 'work' },
-  daily: { label: 'RECOMPENSA DIARIA', sign: '+', accent: '#A855F7', glyph: 'gift' },
-  salary: { label: 'NÓMINA COBRADA', sign: '+', accent: '#22C55E', glyph: 'work' },
-  buy: { label: 'COMPRA EN LA TIENDA', sign: '−', accent: '#0EA5E9', glyph: 'bag' },
-  admin: { label: 'AJUSTE DE ADMINISTRACIÓN', sign: '', accent: '#EAB308', glyph: 'in' },
+  transfer: { label: 'TRANSFERENCIA BANCARIA', sign: '−', accent: '#38BDF8', glyph: 'send', hero: 'rocket' },
+  work: { label: 'SALARIO POR TRABAJO', sign: '+', accent: '#22C55E', glyph: 'work', hero: 'idcard' },
+  daily: { label: 'RECOMPENSA DIARIA', sign: '+', accent: '#A855F7', glyph: 'gift', hero: 'giveaway' },
+  salary: { label: 'NÓMINA COBRADA', sign: '+', accent: '#22C55E', glyph: 'work', hero: 'idcard' },
+  buy: { label: 'COMPRA EN LA TIENDA', sign: '−', accent: '#0EA5E9', glyph: 'bag', hero: 'giveaway' },
+  admin: { label: 'AJUSTE DE ADMINISTRACIÓN', sign: '', accent: '#EAB308', glyph: 'in', hero: 'gear' },
 };
 
 function receiptGlyph(ctx, kind, cx, cy, s, color) {
@@ -364,34 +365,16 @@ async function receiptCard(opts) {
   const H = 420;
   const canvas = canvasLib.createCanvas(W, H);
   const ctx = canvas.getContext('2d');
-  premiumBackground(ctx, W, H, r.accent, BRAND.sea);
+  const S = require('./scene');
+  await S.stageLeft(ctx, W, H, 178, r.accent, BRAND.sea);
 
-  roundRect(ctx, 30, 30, W - 60, H - 60, 28);
-  ctx.fillStyle = 'rgba(12,12,16,0.72)';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  // Icono
-  const cx = 150;
-  const cy = H / 2;
-  ctx.save();
-  ctx.shadowColor = rgba(r.accent, 0.8);
-  ctx.shadowBlur = 40;
-  const ig = ctx.createLinearGradient(cx - 70, cy - 70, cx + 70, cy + 70);
-  ig.addColorStop(0, rgba(r.accent, 0.4));
-  ig.addColorStop(1, rgba(r.accent, 0.12));
-  ctx.fillStyle = ig;
-  ctx.beginPath(); ctx.arc(cx, cy, 72, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
-  ctx.strokeStyle = rgba(r.accent, 0.8);
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(cx, cy, 72, 0, Math.PI * 2); ctx.stroke();
-  receiptGlyph(ctx, r.glyph, cx, cy, 82, '#FFFFFF');
+  // Objeto 3D del movimiento (o el icono, si falta)
+  const cx = 178;
+  const cy = H / 2 - 8;
+  if (!await S.drawHero(ctx, r.hero || 'coins', cx, cy, 262, { glow: r.accent })) receiptGlyph(ctx, r.glyph, cx, cy, 82, '#FFFFFF');
 
   // Texto central
-  const tx = 270;
+  const tx = 372;
   const rx = W - 30 - 360; // panel del recibo
   const maxW = rx - tx - 30;
   ctx.textAlign = 'left';
@@ -481,7 +464,7 @@ async function receiptCard(opts) {
   ctx.textAlign = 'right';
   ctx.fillText('✓ OPERACIÓN OK', lx + lw, yy + 16);
   ctx.textAlign = 'left';
-  return canvas.toBuffer('image/png');
+  return canvas.toBuffer('image/jpeg', 90);
 }
 
 // ───────────────────────── Ranking ─────────────────────────
@@ -498,7 +481,9 @@ async function leaderboardCard(opts) {
   const H = 210 + Math.max(1, rows.length) * rowH + 40;
   const canvas = canvasLib.createCanvas(W, H);
   const ctx = canvas.getContext('2d');
+  const S = require('./scene');
   premiumBackground(ctx, W, H, GOLD, BRAND.orange);
+  const trophy = await S.drawHero(ctx, 'trophy', W - 128, 100, 214);
 
   // Cabecera
   await serverBadge(ctx, 60, 54, 64, { iconUrl: opts.serverIcon, name: opts.serverName, accent: GOLD });
@@ -516,14 +501,15 @@ async function leaderboardCard(opts) {
     const t = `TU POSICIÓN  #${opts.mine}`;
     ctx.font = '17px CastBlack';
     const w = ctx.measureText(t).width + 44 + 2 * t.length;
-    roundRect(ctx, W - 60 - w, 70, w, 46, 23);
+    const right = trophy ? W - 250 : W - 60;
+    roundRect(ctx, right - w, 70, w, 46, 23);
     ctx.fillStyle = rgba(GOLD, 0.16);
     ctx.fill();
     ctx.strokeStyle = rgba(GOLD, 0.55);
     ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.fillStyle = '#FDE7A9';
-    spacedText(ctx, t, W - 60 - w / 2, 99, 2, 'center');
+    spacedText(ctx, t, right - w / 2, 99, 2, 'center');
   }
   brandLine(ctx, 60, 160, 180, 4);
 
@@ -531,7 +517,7 @@ async function leaderboardCard(opts) {
     ctx.font = '26px CastSemi';
     ctx.fillStyle = 'rgba(255,255,255,0.6)';
     ctx.fillText('Nadie tiene dinero todavía.', 60, 240);
-    return canvas.toBuffer('image/png');
+    return canvas.toBuffer('image/jpeg', 90);
   }
   const avatars = await Promise.all(rows.map((r) => fetchImage(r.avatarUrl)));
   const max = Math.max(1, ...rows.map((r) => Number(r.total) || 0));
@@ -586,7 +572,7 @@ async function leaderboardCard(opts) {
     ctx.fillText(fmt(row.total, opts.currency), W - 84, cy + 9);
     ctx.textAlign = 'left';
   });
-  return canvas.toBuffer('image/png');
+  return canvas.toBuffer('image/jpeg', 90);
 }
 
 module.exports = { balanceCard, receiptCard, leaderboardCard, tierOf, fmt };

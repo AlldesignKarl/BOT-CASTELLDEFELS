@@ -4,6 +4,7 @@ const { reply, makeEmbed } = require('../utils/embeds');
 const { canUse, outranks, memberCanAssignRole } = require('../utils/permissions');
 const { parseDate, todayIn, daysBetweenIso, isoToEs } = require('../utils/time');
 const staff = require('../modules/staff');
+const { withBanner } = require('../utils/premium');
 
 const TEXT_CHANNELS = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
 
@@ -77,13 +78,13 @@ module.exports = [
       if (interaction.options.getSubcommand() === 'ranking') {
         const list = await staff.ratingRanking(interaction.guildId, 10);
         const medals = ['🥇', '🥈', '🥉'];
-        return interaction.reply({
+        return interaction.reply(await withBanner(interaction.guild, {
           embeds: [makeEmbed(cfg, {
             title: '🏆 Ranking de staff mejor valorado',
             color: cfg.staffRatings.color,
             description: list.length ? list.map((r, i) => `${medals[i] || `**${i + 1}.**`} <@${r.staff_id}> — **${r.avg.toFixed(2)}** ⭐ (${r.count})`).join('\n') : 'Todavía no hay valoraciones.',
           })],
-        });
+        }, { kind: 'stars', title: 'Staff mejor valorado', subtitle: 'Según las valoraciones de la comunidad', auto: true }));
       }
       const member = interaction.options.getMember('staff');
       if (!member) return reply.error(interaction, 'Ese usuario no está en el servidor.');

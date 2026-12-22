@@ -42,19 +42,21 @@ function sanctionEmbed(cfg, s, { title, forUser = false } = {}) {
   const type = getType(cfg, s.type);
   const emoji = s.type === 'ban' ? '⛔' : type?.emoji || '⚠️';
   const fields = [
-    { name: '👤 Usuario', value: `<@${s.user_id}>\n\`${s.user_id}\``, inline: true },
+    { name: '👤 Usuario', value: `<@${s.user_id}>`, inline: true },
     { name: '🛡️ Staff', value: `<@${s.moderator_id}>`, inline: true },
     { name: '🏷️ Tipo', value: `${emoji} ${s.type_name}${s.category === 'administrativa' ? ' · *Administrativa*' : ''}`, inline: true },
-    { name: '📝 Motivo', value: s.reason },
+    { name: '📝 Motivo', value: `> ${String(s.reason || 'Sin motivo').slice(0, 990).replace(/\n/g, '\n> ')}` },
     { name: '⏱️ Duración', value: s.duration_ms ? `${formatDuration(s.duration_ms)}\nTermina ${ts(s.expires_at, 'R')}` : 'Permanente', inline: true },
     { name: '📌 Estado', value: s.active ? '🟢 Activa' : `⚪ Retirada${s.removed_reason ? `\n*${s.removed_reason}*` : ''}`, inline: true },
-    { name: '📅 Fecha', value: ts(s.created_at, 'f'), inline: true },
+    { name: '📅 Fecha', value: ts(s.created_at, 'R'), inline: true },
   ];
   if (forUser) fields.splice(1, 1);
   const embed = makeEmbed(cfg, {
     title: title || `${emoji} Sanción #${s.id}`,
     color: s.type === 'ban' ? cfg.bans.color : type?.color || '#F59E0B',
     fields,
+    footer: forUser ? undefined : `ID de la persona: ${s.user_id}`,
+    timestamp: Number(s.created_at) || undefined,
   });
   if (s.evidence) {
     if (/\.(png|jpe?g|gif|webp)(\?|$)/i.test(s.evidence)) embed.setImage(s.evidence);

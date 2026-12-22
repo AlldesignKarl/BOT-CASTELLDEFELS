@@ -289,8 +289,8 @@ async function publishDonations(guild, channelId) {
         payload.embeds[0].setImage(stored.url);
         await channel.send(payload);
       } else {
-        payload.embeds[0].setImage('attachment://donaciones.png');
-        await channel.send({ ...payload, files: [new AttachmentBuilder(buf, { name: 'donaciones.png' })] });
+        payload.embeds[0].setImage('attachment://donaciones.jpg');
+        await channel.send({ ...payload, files: [new AttachmentBuilder(buf, { name: 'donaciones.jpg' })] });
       }
       return channel;
     }

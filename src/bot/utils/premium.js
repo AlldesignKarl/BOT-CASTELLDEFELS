@@ -571,283 +571,120 @@ const mix = (hex, to, t) => {
 };
 
 /**
- * Foto de fondo a pantalla completa, el avatar en el centro con un aro de luz y el texto grande debajo
- * (1280×640). Sin fondo propio usa la foto de ASTRIX (assets/card-bg-default.jpg).
+ * Bienvenida / despedida (1280×640): la foto de fondo con el escenario 3D de neón a la derecha, la foto de la
+ * persona en grande dentro del aro y el texto grande a la izquierda. Sin fondo propio usa la foto de ASTRIX.
+ * `decorate(ctx, CARD)` permite añadir objetos (cumpleaños).
  */
 async function photoMemberCard(opts) {
   const canvasLib = lib();
   if (!canvasLib) return null;
+  const S = require('./scene');
   const goodbye = opts.kind === 'goodbye';
-  const accent = /^#[0-9a-f]{6}$/i.test(opts.accent || '') ? opts.accent : (goodbye ? '#F43F5E' : '#3B9CFF');
-  const W = 1280;
-  const H = 640;
-  const canvas = canvasLib.createCanvas(W, H);
-  const ctx = canvas.getContext('2d');
+  const accent = S.readable(/^#[0-9a-f]{6}$/i.test(opts.accent || '') ? opts.accent : (goodbye ? '#F43F5E' : '#3B9CFF'));
   const [custom, avatar] = await Promise.all([opts.background ? fetchImage(opts.background) : null, fetchImage(opts.avatarUrl)]);
-  const bg = custom || await loadDefaultPhoto(canvasLib);
+  const photo = custom || await loadDefaultPhoto(canvasLib);
+  const { canvas, ctx } = await S.photoStage(canvasLib, { photo, accent, second: opts.second || (goodbye ? '#7C3AED' : BRAND.sea), gray: goodbye ? 0.6 : 0 });
+  const { cx, cy } = S.CARD;
+  if (opts.decorateBack) await opts.decorateBack(ctx, S.CARD);
+  S.portrait(ctx, avatar, cx, cy - 6, 178, accent, { letter: cleanText(opts.name).charAt(0).toUpperCase() || '?', gray: goodbye ? 0.8 : 0 });
 
-  // ── Fondo: la foto entera, un poco más oscura en los bordes y abajo para que se lea el texto ──
-  ctx.fillStyle = '#05060A';
-  ctx.fillRect(0, 0, W, H);
-  if (bg) {
-    if (goodbye) ctx.filter = 'grayscale(0.55) brightness(0.85)';
-    drawCover(ctx, bg, 0, 0, W, H);
-    ctx.filter = 'none';
-  } else premiumBackground(ctx, W, H, accent, BRAND.sea);
-  ctx.fillStyle = goodbye ? 'rgba(8,6,10,0.30)' : 'rgba(4,6,14,0.18)';
-  ctx.fillRect(0, 0, W, H);
-  const vig = ctx.createRadialGradient(W / 2, H * 0.42, H * 0.25, W / 2, H * 0.5, W * 0.7);
-  vig.addColorStop(0, 'rgba(0,0,0,0)');
-  vig.addColorStop(1, 'rgba(0,0,0,0.62)');
-  ctx.fillStyle = vig;
-  ctx.fillRect(0, 0, W, H);
-  const low = ctx.createLinearGradient(0, H * 0.5, 0, H);
-  low.addColorStop(0, 'rgba(0,0,0,0)');
-  low.addColorStop(1, 'rgba(0,0,0,0.78)');
-  ctx.fillStyle = low;
-  ctx.fillRect(0, H * 0.5, W, H * 0.5);
-  // Luz del color del módulo detrás del avatar
-  const ax = W / 2;
-  const ay = 238;
-  const r = 128;
-  const halo = ctx.createRadialGradient(ax, ay, r * 0.6, ax, ay, r * 2.6);
-  halo.addColorStop(0, rgba(accent, 0.12));
-  halo.addColorStop(1, rgba(accent, 0));
-  ctx.fillStyle = halo;
-  ctx.fillRect(0, 0, W, H);
+  const x = 60;
+  const maxW = 540;
+  await S.brandRow(ctx, x, 54, {
+    name: opts.serverName, icon: opts.serverIcon, accent,
+    eyebrow: cleanText(opts.badge || '') || (goodbye ? 'Ha salido del servidor' : 'Nuevo miembro'),
+  });
 
-  // ── Servidor (arriba a la izquierda) ──
+  // Título, nombre grande y subtítulo
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  ctx.textAlign = 'left';
-  await serverBadge(ctx, 34, 30, 44, { iconUrl: opts.serverIcon, name: opts.serverName, accent });
-  const sName = cleanText(opts.serverName || 'Servidor de rol').toUpperCase();
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.8)';
-  ctx.shadowBlur = 10;
-  fitText(ctx, sName, 'CastBlack', 22, 420, 13);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillText(sName, 92, 58);
-  ctx.font = '13px CastBold';
-  ctx.fillStyle = mix(accent, '#FFFFFF', 0.45);
-  spacedText(ctx, cleanText(opts.badge || '').toUpperCase() || (goodbye ? 'HA SALIDO DEL SERVIDOR' : 'NUEVO MIEMBRO'), 92, 79, 3);
-  ctx.restore();
-  // Número de miembro (arriba a la derecha)
-  const count = Number(opts.memberCount) || 0;
-  if (count) {
-    const txt = goodbye ? `AHORA SOMOS ${count.toLocaleString('es-ES')}` : `MIEMBRO #${count.toLocaleString('es-ES')}`;
-    ctx.font = '17px CastBold';
-    const tw = ctx.measureText(txt).width + 2 * (txt.length - 1) + 40;
-    roundRect(ctx, W - 34 - tw, 34, tw, 42, 21);
-    ctx.fillStyle = 'rgba(8,10,18,0.55)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.fillStyle = '#FFFFFF';
-    spacedText(ctx, txt, W - 34 - tw / 2, 61, 2, 'center');
-  }
-
-  // ── Avatar con aro de luz ──
-  ctx.save();
-  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.arc(ax, ay, r + 26, 0, Math.PI * 2); ctx.stroke();
-  ctx.restore();
-  ctx.save();
-  ctx.shadowColor = rgba(accent, 0.35);
-  ctx.shadowBlur = 22;
-  const ring = ctx.createLinearGradient(ax - r, ay - r, ax + r, ay + r);
-  ring.addColorStop(0, mix(accent, '#FFFFFF', 0.7));
-  ring.addColorStop(0.5, mix(accent, '#FFFFFF', 0.35));
-  ring.addColorStop(1, mix(accent, '#000000', 0.2));
-  ctx.fillStyle = ring;
-  ctx.beginPath(); ctx.arc(ax, ay, r + 8, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
-  ctx.fillStyle = '#07080D';
-  ctx.beginPath(); ctx.arc(ax, ay, r + 3, 0, Math.PI * 2); ctx.fill();
-  ctx.save();
-  ctx.beginPath(); ctx.arc(ax, ay, r, 0, Math.PI * 2); ctx.clip();
-  if (avatar) {
-    if (goodbye) ctx.filter = 'grayscale(0.8)';
-    ctx.drawImage(avatar, ax - r, ay - r, r * 2, r * 2);
-    ctx.filter = 'none';
-  } else {
-    const ag = ctx.createLinearGradient(ax - r, ay - r, ax + r, ay + r);
-    ag.addColorStop(0, mix(accent, '#000000', 0.35));
-    ag.addColorStop(1, '#0B0B10');
-    ctx.fillStyle = ag;
-    ctx.fillRect(ax - r, ay - r, r * 2, r * 2);
-    ctx.font = '110px CastBlack';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillText(cleanText(opts.name).charAt(0).toUpperCase() || '?', ax, ay + 6);
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-  }
-  const gl = ctx.createLinearGradient(ax - r, ay - r, ax + r * 0.2, ay + r * 0.3);
-  gl.addColorStop(0, 'rgba(255,255,255,0.16)');
-  gl.addColorStop(0.5, 'rgba(255,255,255,0)');
-  ctx.fillStyle = gl;
-  ctx.fillRect(ax - r, ay - r, r * 2, r * 2);
-  ctx.restore();
-
-  // ── Textos: título en mayúsculas espaciadas, nombre elegante y subtítulo fino ──
-  ctx.textAlign = 'left';
   const title = cleanText(opts.title).toUpperCase() || (goodbye ? 'HASTA PRONTO' : 'BIENVENIDO/A');
-  const spacing = 9;
-  let tSize = 34;
-  ctx.font = `${tSize}px CastBold`;
-  const spacedW = () => ctx.measureText(title).width + spacing * Math.max(0, title.length - 1);
-  while (spacedW() > W - 360 && tSize > 16) { tSize -= 1; ctx.font = `${tSize}px CastBold`; }
-  const tW = spacedW();
-  const ty = 456;
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.8)';
-  ctx.shadowBlur = 12;
-  ctx.fillStyle = mix(accent, '#FFFFFF', 0.65);
-  spacedText(ctx, title, ax, ty, spacing, 'center');
-  ctx.restore();
-  // Líneas finas a los lados del título
-  for (const dir of [-1, 1]) {
-    const x1 = ax + dir * (tW / 2 + 22);
-    const x2 = ax + dir * (tW / 2 + 22 + 90);
-    const lg = ctx.createLinearGradient(x1, 0, x2, 0);
-    lg.addColorStop(0, rgba(mix(accent, '#FFFFFF', 0.4), 0.6));
-    lg.addColorStop(1, rgba(accent, 0));
-    ctx.fillStyle = lg;
-    ctx.fillRect(Math.min(x1, x2), ty - tSize * 0.36, Math.abs(x2 - x1), 2);
-  }
-
-  ctx.textAlign = 'center';
+  let ts = 34;
+  const tw = () => { ctx.font = `${ts}px CastBold`; return ctx.measureText(title).width + 7 * (title.length - 1); };
+  while (tw() > maxW - 50 && ts > 16) ts -= 1;
   const name = cleanText(opts.name) || 'Usuario';
-  const ns = fitText(ctx, name, 'CastSemi', 58, W - 300, 22);
-  const ny = ty + 22 + ns * 0.95;
+  const n = S.layoutTitle(ctx, name, maxW, { one: 100, two: 68, min: 36 });
+  const top = 218 + (n.lines.length > 1 ? 0 : 26);
   ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.85)';
-  ctx.shadowBlur = 18;
-  ctx.shadowOffsetY = 3;
-  const nameG = ctx.createLinearGradient(0, ny - ns, 0, ny);
-  nameG.addColorStop(0, '#FFFFFF');
-  nameG.addColorStop(1, mix(accent, '#FFFFFF', 0.9));
-  ctx.fillStyle = nameG;
-  ctx.fillText(name, ax, ny);
+  ctx.shadowColor = accent;
+  ctx.shadowBlur = 16;
+  ctx.fillStyle = accent;
+  roundRect(ctx, x, top - ts * 0.36 - 2, 34, 5, 2.5);
+  ctx.fill();
+  tw();
+  ctx.shadowColor = 'rgba(0,0,0,0.9)';
+  ctx.fillStyle = mix(accent, '#FFFFFF', 0.45);
+  spacedText(ctx, title, x + 50, top, 7);
   ctx.restore();
-
+  const yEnd = S.bigTitle(ctx, n.lines, x - 3, top + 26 + n.size * 0.8, n.size, accent);
   const sub = cleanText(opts.subtitle);
   if (sub) {
-    ctx.textAlign = 'left';
-    ctx.font = '19px CastRegular';
-    let sSize = 19;
-    while (ctx.measureText(sub).width + 2 * (sub.length - 1) > W - 360 && sSize > 12) { sSize -= 1; ctx.font = `${sSize}px CastRegular`; }
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.9)';
-    ctx.shadowBlur = 10;
-    ctx.fillStyle = 'rgba(255,255,255,0.78)';
-    spacedText(ctx, sub, ax, Math.min(H - 30, ny + 40), 2, 'center');
+    fitText(ctx, sub, 'CastSemi', 30, maxW, 16);
+    const ss = parseInt(ctx.font, 10) || 24;
+    ctx.shadowColor = 'rgba(0,0,0,0.95)';
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = 'rgba(255,255,255,0.86)';
+    ctx.fillText(sub, x, yEnd + 28 + ss);
     ctx.restore();
   }
-  // Línea de luz abajo
-  const line = ctx.createLinearGradient(W * 0.3, 0, W * 0.7, 0);
-  line.addColorStop(0, rgba(accent, 0));
-  line.addColorStop(0.5, rgba(accent, 0.35));
-  line.addColorStop(1, rgba(accent, 0));
-  ctx.fillStyle = line;
-  ctx.fillRect(W * 0.3, H - 6, W * 0.4, 3);
-  return canvas.toBuffer('image/png');
+  const count = Number(opts.memberCount) || 0;
+  const pills = opts.pills || [
+    ...(count ? [[goodbye ? `AHORA SOMOS ${count.toLocaleString('es-ES')}` : `MIEMBRO #${count.toLocaleString('es-ES')}`, accent]] : []),
+    [cleanText(opts.date) || new Date().toLocaleDateString('es-ES')],
+  ];
+  S.chips(ctx, x, 540, pills, maxW);
+  if (opts.decorate) await opts.decorate(ctx, S.CARD);
+  return canvas.toBuffer('image/jpeg', 90);
 }
 
 // ───────────────────────── Cabeceras de paneles ─────────────────────────
+/** Tipo de cabecera → escena 3D y texto pequeño de arriba. */
 const KINDS = {
-  verify: { eyebrow: 'Verificación', accent: '#22C55E' },
-  rules: { eyebrow: 'Normativa oficial', accent: BRAND.amber },
-  tickets: { eyebrow: 'Centro de soporte', accent: BRAND.sea },
-  open: { eyebrow: 'Estado del servidor', accent: '#22C55E' },
-  closed: { eyebrow: 'Estado del servidor', accent: '#F43F5E' },
-  restart: { eyebrow: 'Estado del servidor', accent: BRAND.amber },
-  maintenance: { eyebrow: 'Estado del servidor', accent: '#64748B' },
-  vote: { eyebrow: 'Votación de apertura', accent: '#A855F7' },
-  sanctions: { eyebrow: 'Sistema de sanciones', accent: '#F43F5E' },
-  staff: { eyebrow: 'Equipo de staff', accent: '#A855F7' },
-  donations: { eyebrow: 'Donaciones', accent: '#EC4899' },
-  schedule: { eyebrow: 'Horarios', accent: BRAND.sea },
-  default: { eyebrow: 'Servidor de rol', accent: BRAND.orange },
+  verify: { eyebrow: 'Verificación' },
+  rules: { eyebrow: 'Normativa oficial' },
+  tickets: { eyebrow: 'Centro de soporte' },
+  open: { eyebrow: 'Estado del servidor', pills: [['ABIERTO', '#22C55E'], ['ER:LC']] },
+  closed: { eyebrow: 'Estado del servidor', pills: [['CERRADO', '#F43F5E']] },
+  restart: { eyebrow: 'Estado del servidor', pills: [['REINICIANDO', BRAND.amber]] },
+  maintenance: { eyebrow: 'Estado del servidor', pills: [['EN MANTENIMIENTO', '#60A5FA']] },
+  vote: { eyebrow: 'Votación de apertura' },
+  sanctions: { eyebrow: 'Sistema de sanciones' },
+  staff: { eyebrow: 'Equipo de staff' },
+  donations: { eyebrow: 'Donaciones' },
+  schedule: { eyebrow: 'Horarios' },
+  giveaway: { eyebrow: 'Sorteo' },
+  poll: { eyebrow: 'Encuesta' },
+  suggestions: { eyebrow: 'Sugerencias' },
+  shifts: { eyebrow: 'Control de servicio' },
+  announce: { eyebrow: 'Anuncio' },
+  event: { eyebrow: 'Evento' },
+  help: { eyebrow: 'Ayuda' },
+  trophy: { eyebrow: 'Ranking' },
+  coins: { eyebrow: 'Economía' },
+  shop: { eyebrow: 'Tienda', scene: 'coins' },
+  promo: { eyebrow: 'Ascenso', scene: 'staff' },
+  demote: { eyebrow: 'Descenso', scene: 'schedule' },
+  stars: { eyebrow: 'Valoraciones', scene: 'trophy' },
+  default: { eyebrow: 'Servidor de rol', scene: 'help' },
 };
 
 /**
- * Cabecera ancha (1200×380) para un panel.
- * opts: { kind, title, subtitle, serverName, serverIcon, accent }
+ * Cabecera ancha (1400×560) para un panel, con la escena 3D de su tipo.
+ * opts: { kind, title, subtitle, serverName, serverIcon, accent, pills }
  */
 async function bannerImage(opts) {
-  const canvasLib = lib();
-  if (!canvasLib) return null;
   const k = KINDS[opts.kind] || KINDS.default;
-  const accent = /^#[0-9a-f]{6}$/i.test(opts.accent || '') ? opts.accent : k.accent;
-  const W = 1200;
-  const H = 380;
-  const canvas = canvasLib.createCanvas(W, H);
-  const ctx = canvas.getContext('2d');
-  premiumBackground(ctx, W, H, accent);
-
-  // Icono grande a la derecha (con halo)
-  const gx = W - 210;
-  const gy = H / 2;
-  const halo = ctx.createRadialGradient(gx, gy, 0, gx, gy, 220);
-  halo.addColorStop(0, rgba(accent, 0.28));
-  halo.addColorStop(1, rgba(accent, 0));
-  ctx.fillStyle = halo;
-  ctx.fillRect(gx - 240, 0, 480, H);
-  ctx.save();
-  ctx.shadowColor = rgba(accent, 0.9);
-  ctx.shadowBlur = 30;
-  drawGlyph(ctx, opts.kind, gx, gy, 230, rgba(accent, 0.95));
-  ctx.restore();
-  drawGlyph(ctx, opts.kind, gx, gy, 230, 'rgba(255,255,255,0.9)');
-
-  // Marca del servidor
-  const x = 72;
-  await serverBadge(ctx, x, 62, 58, { iconUrl: opts.serverIcon, name: opts.serverName, accent });
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  const sName = cleanText(opts.serverName || 'Servidor de rol').toUpperCase();
-  fitText(ctx, sName, 'CastBold', 24, 560, 14);
-  ctx.fillStyle = 'rgba(255,255,255,0.88)';
-  ctx.fillText(sName, x + 76, 92);
-  ctx.font = '19px CastSemi';
-  ctx.fillStyle = rgba(accent, 1);
-  ctx.fillText(cleanText(opts.eyebrow || k.eyebrow).toUpperCase(), x + 76, 118);
-
-  // Título y subtítulo (si no cabe en una línea, se parte en dos sin pisar el icono)
-  const maxW = W - x - 400;
-  const title = cleanText(opts.title).toUpperCase() || cleanText(k.eyebrow).toUpperCase();
-  let lines = [title];
-  let size = fitText(ctx, title, 'CastBlack', 72, maxW, 46);
-  if (ctx.measureText(title).width > maxW) {
-    const words = title.split(' ');
-    let best = null;
-    for (let i = 1; i < words.length; i++) {
-      const l = [words.slice(0, i).join(' '), words.slice(i).join(' ')];
-      const longest = l.reduce((m, t) => (t.length > m.length ? t : m), '');
-      if (!best || longest.length < best.longest.length) best = { l, longest };
-    }
-    lines = best ? best.l : [title];
-    size = fitText(ctx, best ? best.longest : title, 'CastBlack', 56, maxW, 26);
-  }
-  const lineH = Math.round(size * 1.08);
-  const top = lines.length > 1 ? 148 : 160;
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.6)';
-  ctx.shadowBlur = 20;
-  lines.forEach((t, i) => gradientText(ctx, t, x, top + size + i * lineH, Math.min(maxW, ctx.measureText(t).width)));
-  ctx.restore();
-  const sub = cleanText(opts.subtitle);
-  if (sub) {
-    fitText(ctx, sub, 'CastSemi', 27, maxW, 15);
-    ctx.fillStyle = 'rgba(255,255,255,0.7)';
-    ctx.fillText(sub, x, top + size + (lines.length - 1) * lineH + 46);
-  }
-  brandLine(ctx, x, H - 40, 220, 5);
-  return canvas.toBuffer('image/png');
+  return require('./scene').sceneBanner({
+    scene: k.scene || opts.kind,
+    title: opts.title || k.eyebrow,
+    subtitle: opts.subtitle,
+    eyebrow: opts.eyebrow || k.eyebrow,
+    accent: opts.accent,
+    serverName: cleanText(opts.serverName) || 'Servidor de rol',
+    serverIcon: opts.serverIcon,
+    pills: opts.pills || k.pills,
+  });
 }
 
 /**
@@ -860,17 +697,19 @@ async function withBanner(guild, payload, opts = {}) {
     if (!embed) return payload;
     const data = typeof embed.toJSON === 'function' ? embed.toJSON() : embed;
     if (data.image?.url) return payload;
+    if (opts.auto && guild && require('../../config').getConfig(guild.id).general?.autoBanners === false) return payload;
     const buf = await bannerImage({
       kind: opts.kind,
       title: opts.title ?? data.title,
       subtitle: opts.subtitle,
       eyebrow: opts.eyebrow,
       accent: opts.accent,
+      pills: opts.pills,
       serverName: opts.serverName || guild?.name,
       serverIcon: guild?.iconURL?.({ extension: 'png', size: 256 }),
     });
     if (!buf) return payload;
-    const name = `cabecera-${opts.kind || 'panel'}.png`;
+    const name = `cabecera-${opts.kind || 'panel'}.jpg`;
     if (typeof embed.setImage === 'function') embed.setImage(`attachment://${name}`);
     else embed.image = { url: `attachment://${name}` };
     return { ...payload, files: [...(payload.files || []), new AttachmentBuilder(buf, { name })] };

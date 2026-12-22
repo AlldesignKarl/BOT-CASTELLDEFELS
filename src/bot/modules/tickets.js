@@ -264,7 +264,7 @@ async function ticketCardFile(guild, cfg, cat, ticket, user, member) {
       new Promise((r) => { setTimeout(() => r(null), 9000); }),
     ]);
     if (!buf) return null;
-    const name = `ticket-${String(ticket.number).padStart(4, '0')}.png`;
+    const name = `ticket-${String(ticket.number).padStart(4, '0')}.jpg`;
     return { name, file: new AttachmentBuilder(buf, { name }) };
   } catch (err) {
     console.error('[tickets] tarjeta', err?.message || err);
@@ -486,9 +486,12 @@ async function closeTicket(channel, ticket, closer, reason) {
     if (cfg.tickets.dmTranscript) {
       const user = await channel.guild.client.users.fetch(ticket.user_id).catch(() => null);
       if (user) {
+        const x = extras();
+        const canRate = ticket.claimed_by && ticket.claimed_by !== ticket.user_id && cfg.staffRatings.enabled;
         await dm(user, {
-          embeds: [summary.setDescription(`Tu ticket en **${channel.guild.name}** se ha cerrado. ¡Gracias por contactar con nosotros! 💙\nSi te atendieron bien puedes valorar al staff con \`/valorar-staff\`.`)],
-          ...extras(),
+          embeds: [summary.setDescription(`Tu ticket en **${channel.guild.name}** se ha cerrado. ¡Gracias por contactar con nosotros! 💙${canRate ? `\n\n**¿Qué tal te ha atendido <@${ticket.claimed_by}>?** Pulsa una estrella.` : ''}`)],
+          ...x,
+          components: [...(canRate ? [require('./staff').ticketStars(channel.guild.id, ticket.id)] : []), ...(x.components || [])],
         });
       }
     }

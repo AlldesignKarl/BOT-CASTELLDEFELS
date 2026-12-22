@@ -149,13 +149,16 @@ async function donationCard(opts = {}) {
   const ctx = canvas.getContext('2d');
   const custom = opts.background ? await fetchImage(opts.background) : null;
   const xmas = opts.christmas !== false;
+  // Objetos 3D propios; si falta alguno, el dibujo de antes
+  const pick = async (name, file) => (await require('./scene').hero(name)) || asset(canvasLib, file);
   const [bg, gift, diamond, rocket, star, tree, flake] = await Promise.all([
-    custom || loadDefaultPhoto(canvasLib), asset(canvasLib, 'gift-3d.png'),
-    asset(canvasLib, 'diamond-3d.png'), asset(canvasLib, 'rocket-3d.png'), asset(canvasLib, 'star-3d.png'),
-    xmas ? asset(canvasLib, 'xmas-tree-3d.png') : null, xmas ? asset(canvasLib, 'snowflake-3d.png') : null,
+    custom || loadDefaultPhoto(canvasLib), pick('giveaway', 'gift-3d.png'),
+    pick('donations', 'diamond-3d.png'), pick('rocket', 'rocket-3d.png'), pick('star', 'star-3d.png'),
+    xmas ? pick('tree', 'xmas-tree-3d.png') : null, xmas ? asset(canvasLib, 'snowflake-3d.png') : null,
   ]);
   const cx = W / 2;
-  const gemFilter = `hue-rotate(${Math.round(hueOf(accent) - 205)}deg) saturate(1.1)`;
+  // Tono del diamante: el 3D es rosa (330) y el dibujo antiguo celeste (205)
+  const gemFilter = `hue-rotate(${Math.round(hueOf(accent) - (diamond?.width === 512 ? 330 : 205))}deg) saturate(1.15) brightness(1.15)`;
 
   // ── Fondo: la foto con un tono del color, centro más oscuro para que se lea ──
   ctx.fillStyle = '#04060C';
@@ -281,7 +284,7 @@ async function donationCard(opts = {}) {
       ctx.shadowColor = rgba(accent, 0.7);
       ctx.shadowBlur = 18;
       if (ic === diamond) ctx.filter = gemFilter;
-      ctx.drawImage(ic, x - 32, py - 34, 64, 64);
+      ctx.drawImage(ic, x - 48, py - 58, 96, 96);
       ctx.filter = 'none';
       ctx.restore();
     }
@@ -362,7 +365,7 @@ async function donationCard(opts = {}) {
     ctx.restore();
   }
   if (diamond) {
-    for (const [x, y, s, r, a] of [[W - 150, 120, 92, 0.25, 1], [W - 270, 205, 52, -0.3, 0.85], [W - 70, 250, 44, 0.5, 0.7]]) {
+    for (const [x, y, s, r, a] of [[W - 160, 138, 170, 0.2, 1]]) {
       ctx.save();
       ctx.globalAlpha = a;
       ctx.translate(x, y);
@@ -397,7 +400,7 @@ async function donationCard(opts = {}) {
     }
     garland(ctx, W);
   }
-  return canvas.toBuffer('image/png');
+  return canvas.toBuffer('image/jpeg', 90);
 }
 
 module.exports = { donationCard, DEFAULT_PERKS };

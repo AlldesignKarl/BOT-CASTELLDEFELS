@@ -206,7 +206,7 @@ async function announce(guild, channelId, { st, by = null } = {}) {
       premiumCard({ serverName, logoUrl: cfg.general?.logoUrl || guild.iconURL?.({ extension: 'png', size: 256 }) || null, lifetime: s.lifetime, until: s.until, perks: PERKS.map((p) => p.title) }),
       new Promise((r) => { setTimeout(() => r(null), 8000); }),
     ]);
-    if (buf) { files.push(new AttachmentBuilder(buf, { name: 'premium.png' })); embed.setImage('attachment://premium.png'); }
+    if (buf) { files.push(new AttachmentBuilder(buf, { name: 'premium.jpg' })); embed.setImage('attachment://premium.jpg'); }
   } catch { /* sin imagen si falla */ }
   const url = panelUrl();
   const msg = await ch.send({ embeds: [embed], files, components: url ? [row(linkButton(`${url}/#/g/${guild.id}/premium`, 'Ver ASTRIX Premium', '⭐'))] : [], allowedMentions: { parse: [] } });

@@ -41,6 +41,7 @@ function getRestClient() {
   client.hydrateGuild = (id, opts) => hydrateGuild(id, opts);
   client.fetchAllMembers = (guild) => fetchAllMembers(guild);
   require('../bot/modules/channelLook').install(client);
+  require('../bot/utils/emojis').install(client);
   return client;
 }
 

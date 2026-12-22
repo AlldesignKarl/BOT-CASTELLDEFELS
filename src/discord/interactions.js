@@ -87,7 +87,7 @@ function patchRest(client) {
   rest.request = (options) => {
     const m = /^\/interactions\/(\d+)\/[^/]+\/callback$/.exec(options.fullRoute || '');
     const ctl = m && pending.get(m[1]);
-    if (ctl) return ctl.callback(options);
+    if (ctl) return require('../bot/utils/emojis').decorateRequest(client, options).then((o) => ctl.callback(o));
     return original(options);
   };
 }
@@ -244,11 +244,11 @@ async function resolveReopen(raw) {
   return { raw: { ...orig, id: raw.id, token: raw.token, member: raw.member, app_permissions: raw.app_permissions } };
 }
 
-/** En un mensaje privado: servidor al que pertenecen los botones/formularios de las preguntas de verificación. */
+/** En un mensaje privado: servidor al que pertenecen los botones (preguntas de verificación y estrellas del ticket). */
 function dmGuildId(r) {
   if (r.guild_id) return r.guild_id;
   if (![InteractionType.MessageComponent, InteractionType.ModalSubmit].includes(r.type)) return null;
-  return /^vq:(?:begin|next|page):(\d{16,21})(?::|$)/.exec(r.data?.custom_id || '')?.[1] || null;
+  return /^(?:vq:(?:begin|next|page)|rate:ticket):(\d{16,21})(?::|$)/.exec(r.data?.custom_id || '')?.[1] || null;
 }
 
 /** Crea el objeto de interacción de discord.js a partir de los datos crudos. */

@@ -32,7 +32,7 @@ async function buildMemberMessage(member, kind) {
       userId: user.id,
     }).catch((e) => { console.error('[tarjeta]', e?.message || e); return null; });
     if (buf) {
-      const name = kind === 'welcome' ? 'bienvenida.png' : 'despedida.png';
+      const name = kind === 'welcome' ? 'bienvenida.jpg' : 'despedida.jpg';
       files.push(new AttachmentBuilder(buf, { name }));
       image = `attachment://${name}`;
     }

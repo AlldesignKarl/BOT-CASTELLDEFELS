@@ -5,12 +5,13 @@ const db = require('../../database');
 const { getConfig } = require('../../config');
 const { makeEmbed, fill, userVars, reply, truncate } = require('../utils/embeds');
 const { fetchGuild, fetchAllMembers } = require('../utils/guilds');
-const { getTextChannel, button, linkButton, row, debounce, disableComponents, buildModal, getModalValue } = require('../utils/helpers');
+const { getTextChannel, button, linkButton, row, debounce, disableComponents, buildModal, getModalValue, dm } = require('../utils/helpers');
 const { canUse } = require('../utils/permissions');
 const { ts } = require('../utils/time');
 const { withBanner, keepBanner } = require('../utils/premium');
 const { voteCard } = require('../utils/voteCard');
 const { storeImage } = require('../utils/storedImages');
+const { bar } = require('../utils/emojis');
 
 async function fetchMessage(guild, channelId, messageId) {
   const ch = await getTextChannel(guild, channelId);
@@ -32,14 +33,16 @@ async function giveawayPayload(cfg, g) {
   const entries = (await db.get('SELECT COUNT(*) AS n FROM giveaway_entries WHERE giveaway_id = ?', g.id)).n;
   const winners = JSON.parse(g.winners || '[]');
   const ended = !!g.ended;
+  const n = Number(entries);
+  const chance = !ended && n > 0 ? Math.min(100, (g.winners_count / n) * 100) : 0;
   const lines = [
     g.description ? `${g.description}\n` : '',
-    ended ? `🏁 **Finalizado** ${ts(g.ends_at, 'R')}` : `⏰ **Termina:** ${ts(g.ends_at, 'R')} (${ts(g.ends_at, 'f')})`,
-    `🏆 **Ganadores:** ${g.winners_count}`,
-    `🎟️ **Participantes:** ${entries}`,
-    `👤 **Organiza:** <@${g.host_id}>`,
-    g.required_role ? `🔐 **Requisito:** tener el rol <@&${g.required_role}>` : '',
-    ended ? `\n🎉 **Ganador(es):** ${g.cancelled ? '*Sorteo cancelado*' : winners.length ? winners.map((w) => `<@${w}>`).join(', ') : '*Nadie participó*'}` : '',
+    ended && !g.cancelled ? `🏆 **${winners.length === 1 ? 'Ganador/a' : 'Ganadores'}:** ${winners.length ? winners.map((w) => `<@${w}>`).join(', ') : '*nadie participó*'}\n` : '',
+    g.cancelled ? '🚫 **Sorteo cancelado**\n' : '',
+    ended ? `🏁 Terminó ${ts(g.ends_at, 'R')}` : `⏰ Termina ${ts(g.ends_at, 'R')} · ${ts(g.ends_at, 'f')}`,
+    `🎟️ **${n}** ${n === 1 ? 'participante' : 'participantes'} · 🎁 **${g.winners_count}** ${g.winners_count === 1 ? 'premio' : 'premios'}${chance ? ` · 🍀 ${chance >= 10 ? Math.round(chance) : chance.toFixed(1).replace('.', ',')} % de ganar` : ''}`,
+    `👤 Organiza <@${g.host_id}>`,
+    g.required_role ? `🔐 Solo con el rol <@&${g.required_role}>` : '',
   ].filter(Boolean);
   const embed = makeEmbed(cfg, {
     title: `🎉 ${g.prize}`,
@@ -57,7 +60,15 @@ async function refreshGiveaway(guild, id) {
   const g = await getGiveaway(id);
   if (!g) return;
   const msg = await fetchMessage(guild, g.channel_id, g.message_id);
-  if (msg) await msg.edit(await giveawayPayload(getConfig(guild.id), g)).catch(() => {});
+  if (!msg) return;
+  const payload = await giveawayPayload(getConfig(guild.id), g);
+  // Al acabar con ganador, la imagen cambia a la del trofeo; si no, se queda la que tenía
+  if (g.ended && !g.cancelled && JSON.parse(g.winners || '[]').length) {
+    const won = await withBanner(guild, payload, { kind: 'trophy', eyebrow: 'Sorteo terminado', title: '¡Tenemos ganador!', subtitle: truncate(g.prize, 60), auto: true });
+    await msg.edit(won.files ? { ...won, attachments: [] } : keepBanner(msg, won)).catch(() => {});
+    return;
+  }
+  await msg.edit(keepBanner(msg, payload)).catch(() => {});
 }
 
 async function createGiveaway({ guild, channel, host, prize, description, durationMs, winners, requiredRole }) {
@@ -66,7 +77,7 @@ async function createGiveaway({ guild, channel, host, prize, description, durati
   const info = (await db.run('INSERT INTO giveaways (guild_id, channel_id, prize, description, winners_count, host_id, required_role, ends_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id', guild.id, channel.id, prize, description || null, winners, host.id, requiredRole || null, now + durationMs, now));
   const g = await getGiveaway(info.lastId);
   const ping = cfg.giveaways.pingRole;
-  const msg = await channel.send({ content: ping ? `<@&${ping}>` : undefined, ...await giveawayPayload(cfg, g), allowedMentions: { roles: ping ? [ping] : [] } });
+  const msg = await channel.send({ content: ping ? `<@&${ping}>` : undefined, ...await withBanner(guild, await giveawayPayload(cfg, g), { kind: 'giveaway', title: g.prize, subtitle: 'Pulsa el botón y participa', pills: [[`${winners} ${winners === 1 ? 'PREMIO' : 'PREMIOS'}`, '#EC4899'], ['GRATIS']], auto: true }), allowedMentions: { roles: ping ? [ping] : [] } });
   (await db.run('UPDATE giveaways SET message_id = ? WHERE id = ?', msg.id, g.id));
   return await getGiveaway(g.id);
 }
@@ -91,6 +102,13 @@ async function endGiveaway(guild, id, { reroll = false, count } = {}) {
       : `😢 Nadie participó en el sorteo de **${g.prize}**.`;
     await ch.send({ content: text, reply: g.message_id ? { messageReference: g.message_id, failIfNotExists: false } : undefined }).catch(() => {});
   }
+  // Aviso por privado a quien gana (si tiene los privados cerrados, no pasa nada)
+  const cfg = getConfig(guild.id);
+  const link = g.message_id ? `https://discord.com/channels/${guild.id}/${g.channel_id}/${g.message_id}` : null;
+  await Promise.all(winners.slice(0, 10).map(async (id2) => {
+    const user = await guild.client.users.fetch(id2).catch(() => null);
+    if (user) await dm(user, { embeds: [makeEmbed(cfg, { title: '🏆 ¡Has ganado un sorteo!', description: `Te ha tocado **${g.prize}** en **${cfg.general.serverName || guild.name}**.\nHabla con <@${g.host_id}> para recogerlo.`, color: '#FFB020' })], components: link ? [row(linkButton(link, 'Ver el sorteo', '🎉'))] : [] });
+  }));
   return winners;
 }
 
@@ -135,14 +153,13 @@ async function pollPayload(cfg, p) {
   const lines = options.map((o, i) => {
     if (!showResults) return `${NUM[i]} ${o}`;
     const pct = total ? counts[i] / total : 0;
-    const bar = '▰'.repeat(Math.round(pct * 14)).padEnd(14, '▱');
-    const win = p.ended && counts[i] === max && max > 0 ? ' 🏆' : '';
-    return `${NUM[i]} **${o}**${win}\n\`${bar}\` ${Math.round(pct * 100)}% · ${counts[i]} voto(s)`;
+    const top = counts[i] === max && max > 0;
+    return `${NUM[i]} **${o}**${p.ended && top ? ' 🏆' : ''}\n${bar(pct, options.length > 6 ? 6 : 10, top ? 'verde' : 'morado')}  **${Math.round(pct * 100)} %** · ${counts[i]} ${counts[i] === 1 ? 'voto' : 'votos'}`;
   });
   const status = p.ended ? '🔒 **Encuesta cerrada**' : p.ends_at ? `⏰ Cierra ${ts(p.ends_at, 'R')}` : '🟢 Abierta';
   const embed = makeEmbed(cfg, {
     title: `📊 ${p.question}`,
-    description: `${lines.join('\n\n')}\n\n${status} · 👥 ${voters} participante(s)${p.multiple ? ' · ✅ Voto múltiple' : ''}${p.hidden && !p.ended ? ' · 🙈 Resultados ocultos hasta el final' : ''}`,
+    description: `${lines.join('\n\n')}\n\n${status} · 👥 ${voters} ${Number(voters) === 1 ? 'participante' : 'participantes'}${p.multiple ? ' · ✅ Voto múltiple' : ''}${p.hidden && !p.ended ? ' · 🙈 Resultados ocultos hasta el final' : ''}`,
     color: p.ended ? '#64748B' : cfg.polls.color,
     footer: `ID de la encuesta: ${p.id}`,
   });
@@ -156,7 +173,7 @@ async function refreshPoll(guild, id) {
   const p = await getPoll(id);
   if (!p) return;
   const msg = await fetchMessage(guild, p.channel_id, p.message_id);
-  if (msg) await msg.edit(await pollPayload(getConfig(guild.id), p)).catch(() => {});
+  if (msg) await msg.edit(keepBanner(msg, await pollPayload(getConfig(guild.id), p))).catch(() => {});
 }
 
 async function createPoll({ guild, channel, creator, question, options, durationMs, multiple, hidden }) {
@@ -165,7 +182,7 @@ async function createPoll({ guild, channel, creator, question, options, duration
   const info = (await db.run('INSERT INTO polls (guild_id, channel_id, question, options, multiple, hidden, ends_at, creator_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id', guild.id, channel.id, question, JSON.stringify(options), multiple ? 1 : 0, hidden ? 1 : 0, durationMs ? now + durationMs : null, creator.id, now));
   const p = await getPoll(info.lastId);
   const ping = cfg.polls.pingRole;
-  const msg = await channel.send({ content: ping ? `<@&${ping}>` : undefined, ...await pollPayload(cfg, p), allowedMentions: { roles: ping ? [ping] : [] } });
+  const msg = await channel.send({ content: ping ? `<@&${ping}>` : undefined, ...await withBanner(guild, await pollPayload(cfg, p), { kind: 'poll', title: question, subtitle: multiple ? 'Puedes elegir varias opciones' : 'Elige una opción abajo', auto: true }), allowedMentions: { roles: ping ? [ping] : [] } });
   (await db.run('UPDATE polls SET message_id = ? WHERE id = ?', msg.id, p.id));
   return await getPoll(p.id);
 }
@@ -233,11 +250,11 @@ async function handleAnnouncement(interaction, action, args) {
   const mentions = [];
   if (opts.everyone) mentions.push('@everyone');
   if (opts.roleId) mentions.push(`<@&${opts.roleId}>`);
-  await channel.send({
+  await channel.send(await withBanner(interaction.guild, {
     content: mentions.join(' ') || undefined,
     embeds: [embed],
     allowedMentions: { parse: opts.everyone ? ['everyone'] : [], roles: opts.roleId ? [opts.roleId] : [] },
-  });
+  }, { kind: 'announce', auto: true }));
   return reply.success(interaction, `Anuncio publicado en <#${channel.id}>.`);
 }
 
@@ -273,7 +290,7 @@ async function createEvent({ guild, channel, creator, title, description, locati
   const cfg = getConfig(guild.id);
   const info = (await db.run('INSERT INTO events (guild_id, channel_id, title, description, location, starts_at, image, creator_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id', guild.id, channel.id, title, description || null, location || null, startsAt, image || null, creator.id, Date.now()));
   const ev = await getEvent(info.lastId);
-  const msg = await channel.send({ content: mention || undefined, ...await eventPayload(cfg, ev), allowedMentions: { parse: mention === '@everyone' ? ['everyone'] : [], roles: mention?.startsWith('<@&') ? [mention.slice(3, -1)] : [] } });
+  const msg = await channel.send({ content: mention || undefined, ...await withBanner(guild, await eventPayload(cfg, ev), { kind: 'event', title, subtitle: location ? truncate(location, 60) : '¿Te apuntas?', auto: true }), allowedMentions: { parse: mention === '@everyone' ? ['everyone'] : [], roles: mention?.startsWith('<@&') ? [mention.slice(3, -1)] : [] } });
   (await db.run('UPDATE events SET message_id = ? WHERE id = ?', msg.id, ev.id));
   return ev;
 }
@@ -289,7 +306,7 @@ async function handleEvent(interaction, action, args) {
   await reply.success(interaction, `Respuesta guardada: **${RSVP[st].emoji} ${RSVP[st].label}**.`);
   debounce(`evt:${id}`, 2500, async () => {
     const msg = await fetchMessage(interaction.guild, ev.channel_id, ev.message_id);
-    if (msg) await msg.edit(await eventPayload(getConfig(interaction.guildId), await getEvent(id)));
+    if (msg) await msg.edit(keepBanner(msg, await eventPayload(getConfig(interaction.guildId), await getEvent(id))));
   });
   return null;
 }
@@ -348,15 +365,13 @@ async function votePayload(cfg, guild, v) {
   const votes = await voteCount(v.id);
   const vars = { ...userVars(null, guild, cfg), required: v.required, votes, connect: c.connectInfo };
   const pct = Math.min(1, votes / v.required);
-  const filled = Math.round(pct * 10);
   const done = v.ended ? v.result === 'success' : votes >= v.required;
-  const bar = (done ? '🟩' : '🟦').repeat(filled) + '⬛'.repeat(10 - filled);
   const left = Math.max(0, v.required - votes);
   let status = `⏳ ${left === 1 ? 'Falta **1** voto' : `Faltan **${left}** votos`}  ·  ⏰ Termina ${ts(v.ends_at, 'R')}`;
   if (v.ended) status = v.result === 'success' ? '✅ **¡Votación superada! El servidor se abre.**' : v.result === 'cancelled' ? '🚫 **Votación cancelada.**' : '❌ **No se alcanzaron los votos necesarios.**';
   const embed = makeEmbed(cfg, {
     title: fill(c.voteTitle, vars),
-    description: `${fill(c.voteDescription, vars)}\n\n**Progreso de la votación**\n${bar}  **${votes}/${v.required}** · ${Math.round(pct * 100)} %\n${status}`,
+    description: `${fill(c.voteDescription, vars)}\n\n**Progreso de la votación**\n${bar(pct, 10, done ? 'verde' : 'azul')}  **${votes}/${v.required}** · ${Math.round(pct * 100)} %\n${status}`,
     color: v.ended ? (v.result === 'success' ? '#22C55E' : '#64748B') : c.voteColor,
     image: c.voteImage,
     thumbnail: guild.iconURL({ size: 256 }),
@@ -399,8 +414,8 @@ async function attachVoteImage(guild, cfg, v, payload) {
     payload.embeds[0].setImage(stored.url);
     return payload;
   }
-  payload.embeds[0].setImage('attachment://votacion.png');
-  return { ...payload, files: [new AttachmentBuilder(buf, { name: 'votacion.png' })], attachments: [] };
+  payload.embeds[0].setImage('attachment://votacion.jpg');
+  return { ...payload, files: [new AttachmentBuilder(buf, { name: 'votacion.jpg' })], attachments: [] };
 }
 
 async function refreshVote(guild, id) {
@@ -465,8 +480,33 @@ async function handleVote(interaction, action, args) {
 }
 
 // ═════════════════════════ TAREAS PERIÓDICAS ═════════════════════════
+/** Un rato antes de que empiece un evento, avisa a quien dijo que iba (una sola vez). */
+async function remindEvents(client, now) {
+  for (const ev of (await db.all('SELECT * FROM events WHERE starts_at > ? AND starts_at <= ?', now, now + 120 * 60_000))) {
+    const guild = await fetchGuild(client, ev.guild_id).catch(() => null);
+    if (!guild) continue;
+    const cfg = getConfig(guild.id);
+    const mins = Number(cfg.announcements.eventReminder ?? 15);
+    const at = Number(ev.starts_at) - mins * 60_000;
+    // Apagado, todavía no toca, o se creó con menos margen que el propio aviso
+    if (!mins || at > now || Number(ev.created_at) > at) continue;
+    const going = (await db.all("SELECT user_id FROM event_rsvps WHERE event_id = ? AND status = 'yes'", ev.id)).map((r) => r.user_id).slice(0, 80);
+    if (!going.length || !(await db.lock(`evrem:${ev.id}`, 86_400_000))) continue;
+    const ch = await getTextChannel(guild, ev.channel_id);
+    if (!ch) continue;
+    const link = ev.message_id ? `https://discord.com/channels/${guild.id}/${ev.channel_id}/${ev.message_id}` : null;
+    await ch.send({
+      content: going.map((u) => `<@${u}>`).join(' '),
+      embeds: [makeEmbed(cfg, { title: `⏰ ${truncate(ev.title, 200)}`, description: `¡Empieza ${ts(ev.starts_at, 'R')}!${ev.location ? `\n📍 ${ev.location}` : ''}`, color: cfg.announcements.eventColor })],
+      components: link ? [row(linkButton(link, 'Ver el evento', '📅'))] : [],
+      allowedMentions: { users: going },
+    }).catch((e) => console.error('[eventos] aviso', e.message));
+  }
+}
+
 async function processDue(client) {
   const now = Date.now();
+  await remindEvents(client, now).catch((e) => console.error('[eventos]', e.message));
   for (const g of (await db.all('SELECT id, guild_id FROM giveaways WHERE ended = 0 AND ends_at <= ?', now))) {
     const guild = await fetchGuild(client, g.guild_id).catch(() => null);
     if (guild) await endGiveaway(guild, g.id).catch((e) => console.error('[sorteos]', e.message));
@@ -489,6 +529,6 @@ module.exports = {
   prepareAnnouncement, announcementModal,
   createEvent,
   announceStatus, startVote, finishVote, getVote, voteImage, STATUS_KEYS,
-  processDue, canManage, disableComponents, MessageFlags,
+  processDue, remindEvents, canManage, disableComponents, MessageFlags,
   components: { gw: handleGiveaway, poll: handlePoll, ann: handleAnnouncement, evt: handleEvent, svote: handleVote },
 };

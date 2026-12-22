@@ -58,8 +58,8 @@ async function publishPanel(guild, channelId) {
       const stored = await storeImage(guild.id, buf).catch(() => null);
       if (stored?.url) payload.embeds[0].setImage(stored.url);
       else {
-        payload.embeds[0].setImage('attachment://verificacion.png');
-        payload.files = [new AttachmentBuilder(buf, { name: 'verificacion.png' })];
+        payload.embeds[0].setImage('attachment://verificacion.jpg');
+        payload.files = [new AttachmentBuilder(buf, { name: 'verificacion.jpg' })];
       }
       await channel.send(payload);
       return channel;

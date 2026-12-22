@@ -54,18 +54,38 @@ async function rateStaff({ guild, user, staffMember, starsCount, comment }) {
   return { stats, embed };
 }
 
+/** Fila de estrellas para el privado que se manda al cerrar un ticket. */
+const ticketStars = (guildId, ticketId) => row(...[1, 2, 3, 4, 5].map((n) => button(`rate:ticket:${guildId}:${ticketId}:${n}`, String(n), n >= 4 ? ButtonStyle.Success : ButtonStyle.Secondary, '⭐')));
+
+/** El usuario pulsa una estrella: se valora a quien llevó su ticket (una sola vez por ticket). */
+async function rateTicket(interaction, guild, ticketId, n) {
+  const t = await db.get('SELECT id, user_id, claimed_by, status, number FROM tickets WHERE id = ? AND guild_id = ?', ticketId, guild.id);
+  if (!t || t.user_id !== interaction.user.id || !t.claimed_by || t.status !== 'closed') return reply.error(interaction, 'Este ticket ya no se puede valorar.');
+  const keep = (interaction.message?.components || []).map((r) => (typeof r.toJSON === 'function' ? r.toJSON() : r)).filter((r) => r.components?.every((c) => c.url));
+  const staffMember = await guild.members.fetch(t.claimed_by).catch(() => null);
+  if (!staffMember) return interaction.update({ content: '😕 Quien te atendió ya no está en el servidor, así que no se puede valorar.', components: keep });
+  if (!(await db.lock(`rateticket:${t.id}`, 90 * 86_400_000))) return interaction.update({ content: '💛 Ya valoraste este ticket. ¡Gracias!', components: keep });
+  try {
+    await rateStaff({ guild, user: interaction.user, staffMember, starsCount: n, comment: `Ticket #${String(t.number).padStart(4, '0')}` });
+  } catch (err) {
+    await db.kvDel(`rateticket:${t.id}`).catch(() => {});
+    return reply.error(interaction, err.message);
+  }
+  return interaction.update({ content: `💛 ¡Gracias! Has valorado a **${staffMember.displayName}** con ${'⭐'.repeat(n)}.`, components: keep });
+}
+
 function ratingStatsEmbed(cfg, member, stats) {
   const bars = [5, 4, 3, 2, 1].map((n) => {
     const count = stats.dist.find((d) => d.stars === n)?.n || 0;
     const pct = stats.count ? count / stats.count : 0;
-    return `${n}⭐ ${'█'.repeat(Math.round(pct * 12)).padEnd(12, '░')} ${count}`;
+    return `**${n}** ⭐ ${require('../utils/emojis').bar(pct, 8, 'marca')} ${count}`;
   }).join('\n');
   return makeEmbed(cfg, {
     author: { name: member.displayName, iconURL: member.displayAvatarURL() },
     title: '📊 Valoraciones de staff',
     color: cfg.staffRatings.color,
     thumbnail: member.displayAvatarURL({ size: 256 }),
-    description: stats.count ? `**Media:** ${stats.avg.toFixed(2)} / 5 ⭐\n**Total:** ${stats.count} valoraciones\n\`\`\`\n${bars}\n\`\`\`` : 'Todavía no tiene valoraciones.',
+    description: stats.count ? `**Media:** ${stats.avg.toFixed(2)} / 5 ⭐\n**Total:** ${stats.count} valoraciones\n\n${bars}` : 'Todavía no tiene valoraciones.',
     fields: stats.last.map((r) => ({ name: `${stars(r.stars)} · ${new Date(r.created_at).toLocaleDateString('es-ES')}`, value: r.comment ? truncate(r.comment, 200) : '*Sin comentario*' })),
   });
 }
@@ -196,7 +216,15 @@ async function promote({ guild, moderator, member, type, newRole, oldRole, reaso
     ],
   });
   const channel = await getTextChannel(guild, c.channel);
-  if (channel) await channel.send({ content: `<@${member.id}>`, embeds: [embed], allowedMentions: { users: [member.id] } });
+  if (channel) {
+    const image = isUp ? c.ascensoImage : c.descensoImage;
+    const payload = { content: `<@${member.id}>`, embeds: [new embed.constructor(embed.toJSON())], allowedMentions: { users: [member.id] } };
+    if (image) payload.embeds = [embed];
+    await channel.send(image ? payload : await withBanner(guild, payload, {
+      kind: isUp ? 'promo' : 'demote', title: member.displayName, auto: true,
+      subtitle: (isUp ? newRole : oldRole || newRole)?.name ? `${isUp ? 'Nuevo rol' : 'Deja el rol'}: ${(isUp ? newRole : oldRole || newRole).name}` : undefined,
+    }));
+  }
   else warnings.push('No hay canal de ascensos configurado: no se ha anunciado.');
   if (c.dmUser) await dm(member.user, { embeds: [embed] });
   return { embed, warnings };
@@ -348,6 +376,8 @@ async function handleInactivity(interaction, action, args) {
 module.exports = {
   stars,
   rateStaff,
+  rateTicket,
+  ticketStars,
   ratingStats,
   ratingRanking,
   ratingStatsEmbed,
@@ -362,5 +392,8 @@ module.exports = {
   inactivityEmbed,
   canReviewInactivity,
   hasAnyRole,
-  components: { inact: handleInactivity },
+  components: {
+    inact: handleInactivity,
+    rate: (i, action, [gid, id, n]) => (action === 'ticket' && gid === i.guildId ? rateTicket(i, i.guild, Number(id), Math.min(5, Math.max(1, Number(n) || 5))) : null),
+  },
 };

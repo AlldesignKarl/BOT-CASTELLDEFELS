@@ -3,12 +3,12 @@
  * Lo usan tanto el modo Vercel (interacciones por HTTP) como el modo con conexión permanente (gateway).
  */
 const crypto = require('crypto');
-const { MessageFlags, StringSelectMenuBuilder, Routes } = require('discord.js');
+const { MessageFlags, Routes } = require('discord.js');
 const db = require('../database');
 const { getConfig, loadConfig, getState, setState } = require('../config');
 const { reply, makeEmbed } = require('./utils/embeds');
 const { isStaff } = require('./utils/permissions');
-const { row } = require('./utils/helpers');
+
 const keepAlive = require('../web/keepalive');
 
 const moderation = require('./modules/moderation');
@@ -70,21 +70,8 @@ for (const mod of COMPONENT_MODULES) {
 // Selector de categorías de /ayuda
 componentHandlers.set('help', async (interaction) => {
   const cfg = getConfig(interaction.guildId);
-  const cat = interaction.values[0];
-  const cats = [...new Set(commands.map((c) => c.category || 'Otros'))];
-  const embed = makeEmbed(cfg, {
-    title: `📖 Ayuda · ${cat}`,
-    color: cfg.general.embedColor,
-    description: commands.filter((c) => (c.category || 'Otros') === cat && isSlash(c)).map((c) => {
-      const json = c.data.toJSON();
-      const subs = (json.options || []).filter((o) => o.type === 1);
-      if (!subs.length) return `**/${json.name}** — ${json.description}`;
-      return `**/${json.name}**\n${subs.map((s) => `> \`${s.name}\` — ${s.description}`).join('\n')}`;
-    }).join('\n'),
-  });
-  const select = new StringSelectMenuBuilder().setCustomId('help:cat').setPlaceholder('📂 Elige una categoría')
-    .addOptions(cats.map((c) => ({ label: c, value: c, default: c === cat })));
-  return interaction.update({ embeds: [embed], components: [row(select)] });
+  const { helpPayload } = require('./utils/help');
+  return interaction.update(await helpPayload({ client: interaction.client, guildId: interaction.guildId, cfg, commands, cat: interaction.values[0] }));
 });
 
 const commandsJson = () => commands.map((c) => c.data.toJSON());
@@ -200,6 +187,16 @@ async function handleInteraction(interaction) {
         return;
       }
     }
+    // Estrellas del mensaje privado que llega al cerrarse un ticket
+    const st = interaction.isButton() && /^rate:ticket:(\d{16,21}):(\d+):([1-5])$/.exec(interaction.customId);
+    if (st) {
+      const guild = interaction.client.guilds.cache.get(st[1]) || await interaction.client.guilds.fetch(st[1]).catch(() => null);
+      if (guild) {
+        await loadConfig(guild.id, 3000);
+        await staff.rateTicket(interaction, guild, Number(st[2]), Number(st[3]));
+        return;
+      }
+    }
     if (interaction.isRepliable()) await interaction.reply({ content: 'Este bot solo funciona dentro de un servidor.', flags: MessageFlags.Ephemeral }).catch(() => {});
     return;
   }
@@ -280,6 +277,7 @@ async function dispatch(interaction) {
 async function runScheduledTasks(client, { lockMs = 50_000 } = {}) {
   if (!(await db.lock('scheduler', lockMs))) return false;
   try {
+    await require('./utils/emojis').ready(client);
     await moderation.expireDue(client).catch((e) => console.error('[tareas] sanciones', e?.message || e));
     await community.processDue(client).catch((e) => console.error('[tareas] comunidad', e?.message || e));
     await staff.processInactivity(client).catch((e) => console.error('[tareas] inactividad', e?.message || e));

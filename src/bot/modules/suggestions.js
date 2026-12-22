@@ -9,6 +9,8 @@ const { makeEmbed, reply, truncate } = require('../utils/embeds');
 const { getTextChannel, button, row, buildModal, getModalValue, dm } = require('../utils/helpers');
 const { canUse } = require('../utils/permissions');
 const { ts } = require('../utils/time');
+const { withBanner } = require('../utils/premium');
+const { bar } = require('../utils/emojis');
 const keepAlive = require('../../web/keepalive');
 
 const STATUS = {
@@ -34,14 +36,13 @@ async function payload(guild, s) {
   const { up, down } = await counts(s.id);
   const total = up + down;
   const pct = total ? up / total : 0;
-  const bar = `\`${'▰'.repeat(Math.round(pct * 18)).padEnd(18, '▱')}\``;
   const st = STATUS[s.status] || STATUS.pendiente;
   const author = await guild.client.users.fetch(s.user_id).catch(() => null);
   const open = s.status === 'pendiente' || s.status === 'estudio';
   const embed = makeEmbed(cfg, {
     author: c.anonymous ? { name: 'Sugerencia anónima' } : { name: author ? (author.globalName || author.username) : 'Usuario', iconURL: author?.displayAvatarURL({ size: 64 }) },
     title: `💡 #${s.number} · ${s.title}`,
-    description: `${s.body}\n\n${bar}\n👍 **${up}** · 👎 **${down}**${total ? ` · ${Math.round(pct * 100)} % a favor` : ''}`,
+    description: `${s.body}\n\n${bar(pct, 10, pct >= 0.5 ? 'verde' : 'rojo')}\n👍 **${up}** · 👎 **${down}**${total ? ` · ${Math.round(pct * 100)} % a favor` : ''}`,
     color: st.color || c.color,
     fields: [
       { name: '📌 Estado', value: `**${st.label}**${s.reviewed_by ? ` · por <@${s.reviewed_by}>` : ''}${s.review_note ? `\n> ${truncate(s.review_note, 900).replace(/\n/g, '\n> ')}` : ''}` },
@@ -133,14 +134,14 @@ async function publishPanel(guild, channelId) {
   const c = cfg.suggestions;
   const channel = await getTextChannel(guild, channelId || c.channel);
   if (!channel) throw new Error('No hay canal de sugerencias configurado o el bot no puede verlo.');
-  await channel.send({
+  await channel.send(await withBanner(guild, {
     embeds: [makeEmbed(cfg, {
       title: c.panelTitle || '💡 Buzón de sugerencias',
       description: c.panelDescription || '¿Tienes una idea para mejorar el servidor? Pulsa el botón, cuéntanosla y la comunidad podrá votarla.',
       color: c.color,
     })],
     components: [row(button('sug:new', 'Enviar sugerencia', ButtonStyle.Primary, '💡'))],
-  });
+  }, { kind: 'suggestions', subtitle: 'Tu idea puede cambiar el servidor', auto: true }));
   return channel;
 }
 

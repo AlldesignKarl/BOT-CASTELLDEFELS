@@ -6,6 +6,7 @@ const { canUse, botCanManageRole } = require('../utils/permissions');
 const { ts } = require('../utils/time');
 const eco = require('../modules/economy');
 const bankImg = require('../utils/bank');
+const { withBanner } = require('../utils/premium');
 
 const MAX = 1_000_000_000_000;
 
@@ -57,7 +58,7 @@ async function replyReceipt(interaction, cfg, embed, kind, data) {
   const name = interaction.member?.displayName || interaction.user.displayName || interaction.user.username;
   return replyWithImage(interaction, embed, () => bankImg.receiptCard({
     ...brand(interaction, cfg), kind, name, userId: interaction.user.id, cash: acc.cash, bank: acc.bank, ...data,
-  }), `recibo-${kind}.png`);
+  }), `recibo-${kind}.jpg`);
 }
 
 const amountOption = (o, desc) => o.setName('cantidad').setDescription(desc).setRequired(true).setMaxLength(20);
@@ -82,7 +83,7 @@ module.exports = [
       return replyWithImage(interaction, embed, () => bankImg.balanceCard({
         ...brand(interaction, cfg), name: member.displayName || member.user.username, avatarUrl: member.displayAvatarURL({ extension: 'png', size: 256 }),
         userId: member.id, cash: acc.cash, bank: acc.bank, rank,
-      }), 'saldo.png');
+      }), 'saldo.jpg');
     },
   },
   {
@@ -235,13 +236,13 @@ module.exports = [
     async execute(interaction, { cfg }) {
       if (!enabled(interaction, cfg)) return null;
       const items = cfg.economy.shop;
-      return interaction.reply({
+      return interaction.reply(await withBanner(interaction.guild, {
         embeds: [makeEmbed(cfg, {
           title: '🛒 Tienda',
           color: '#0EA5E9',
           description: items.length ? `Compra con \`/comprar\`.\n\n${items.map((i) => `${i.emoji || '📦'} **${i.name}** — ${money(cfg, i.price)}\n> ${i.description || 'Sin descripción'}${i.roleId ? `\n> 🎭 Da el rol <@&${i.roleId}>` : ''}`).join('\n\n')}` : 'La tienda está vacía. Añade artículos desde el panel web.',
         })],
-      });
+      }, { kind: 'shop', title: 'Tienda', subtitle: 'Gasta bien tu dinero', pills: items.length ? [[`${items.length} ${items.length === 1 ? 'ARTÍCULO' : 'ARTÍCULOS'}`]] : undefined, auto: true }));
     },
   },
   {
@@ -306,7 +307,7 @@ module.exports = [
             total: r.total,
           })),
         });
-      }, 'ranking.png');
+      }, 'ranking.jpg');
     },
   },
   {

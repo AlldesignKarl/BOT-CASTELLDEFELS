@@ -11,6 +11,8 @@ const { makeEmbed, reply, truncate } = require('../utils/embeds');
 const { getTextChannel, sendLog, button, row } = require('../utils/helpers');
 const { canUse, hasAnyRole, botCanManageRole } = require('../utils/permissions');
 const { ts } = require('../utils/time');
+const { withBanner, keepBanner } = require('../utils/premium');
+const { bar: progress } = require('../utils/emojis');
 
 const H = 3_600_000;
 const PERIODS = { semana: [7, 'los últimos 7 días'], mes: [30, 'los últimos 30 días'], total: [0, 'siempre'] };
@@ -184,7 +186,7 @@ async function publishPanel(guild, channelId) {
   const cfg = getConfig(guild.id);
   const channel = await getTextChannel(guild, channelId || cfg.shifts.panelChannel);
   if (!channel) throw new Error('No hay canal del panel de servicio configurado o el bot no puede verlo.');
-  const msg = await channel.send(await panelPayload(guild));
+  const msg = await channel.send(await withBanner(guild, await panelPayload(guild), { kind: 'shifts', subtitle: 'Ficha al entrar y al salir', auto: true }));
   await setState(guild.id, 'shiftPanel', { channelId: channel.id, messageId: msg.id });
   return channel;
 }
@@ -194,7 +196,7 @@ async function refreshPanel(guild) {
   if (!p?.messageId) return;
   const ch = await getTextChannel(guild, p.channelId);
   const msg = ch ? await ch.messages.fetch(p.messageId).catch(() => null) : null;
-  if (msg) await msg.edit(await panelPayload(guild)).catch(() => {});
+  if (msg) await msg.edit(keepBanner(msg, await panelPayload(guild))).catch(() => {});
 }
 // En Vercel la función se congela al responder: el refresco se registra con keepAlive para que termine.
 const refreshing = new Map();
@@ -262,7 +264,7 @@ async function myHoursPayload(guild, userId, period = 'semana') {
   const [week, month, total, cur] = await Promise.all([hours(guild.id, userId, 'semana'), hours(guild.id, userId, 'mes'), hours(guild.id, userId, 'total'), openShift(guild.id, userId)]);
   const goal = Number(cfg.shifts.weeklyGoal) || 0;
   const pct = goal ? Math.min(1, week / (goal * H)) : 0;
-  const bar = goal ? `\n\`${'▰'.repeat(Math.round(pct * 16)).padEnd(16, '▱')}\` ${Math.round(pct * 100)} % del objetivo semanal (${goal} h)` : '';
+  const bar = goal ? `\n\n${progress(pct, 10, pct >= 1 ? 'verde' : 'azul')} **${Math.round(pct * 100)} %** del objetivo semanal (${goal} h)` : '';
   const pos = (await ranking(guild.id, period, 1000)).findIndex((r) => r.userId === userId);
   return {
     embeds: [makeEmbed(cfg, {
@@ -283,14 +285,14 @@ async function rankingPayload(guild, period = 'semana') {
   const cfg = getConfig(guild.id);
   const list = await ranking(guild.id, period, 15);
   const medals = ['🥇', '🥈', '🥉'];
-  return {
+  return withBanner(guild, {
     embeds: [makeEmbed(cfg, {
       title: `🏆 Ranking de servicio · ${PERIODS[period]?.[1] || 'los últimos 7 días'}`,
-      description: list.length ? list.map((r, i) => `${medals[i] || `**${i + 1}.**`} <@${r.userId}> — **${hm(r.ms)}** · ${r.shifts} turno(s)`).join('\n') : '*Todavía no hay horas registradas.*',
+      description: list.length ? list.map((r, i) => `${medals[i] || `**${i + 1}.**`} <@${r.userId}> — **${hm(r.ms)}** · ${r.shifts} ${r.shifts === 1 ? 'turno' : 'turnos'}`).join('\n') : '*Todavía no hay horas registradas.*',
       color: cfg.shifts.color,
     })],
     allowedMentions: { parse: [] },
-  };
+  }, { kind: 'trophy', title: 'Horas de servicio', subtitle: `Ranking de ${PERIODS[period]?.[1] || 'los últimos 7 días'}`, auto: true });
 }
 
 module.exports = {

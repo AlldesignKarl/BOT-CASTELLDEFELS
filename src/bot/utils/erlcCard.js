@@ -3,8 +3,8 @@
  * entrar y reparto por equipos (Policía, Sheriff, Bomberos...). Va abajo del mensaje de estado.
  */
 const { lib, roundRect, fitText, cleanText, rgba } = require('./images');
-const { BRAND, premiumBackground, brandLine, gradientText, pill, spacedText } = require('./premium');
-const { loadLogo, corners } = require('./verifyCard');
+const { BRAND, brandLine, gradientText, pill, spacedText } = require('./premium');
+const { loadLogo } = require('./verifyCard');
 
 const TEAMS = [
   ['Police', 'POLICÍA', '#3B82F6'],
@@ -24,8 +24,8 @@ async function erlcCard(opts = {}) {
   const H = 600;
   const canvas = canvasLib.createCanvas(W, H);
   const ctx = canvas.getContext('2d');
-  premiumBackground(ctx, W, H, accent, BRAND.orange);
-  corners(ctx, W, H, 22, 44, 'rgba(255,255,255,0.26)');
+  const S = require('./scene');
+  await S.stageLeft(ctx, W, H, 262, accent, online ? BRAND.sea : accent);
 
   // Pastillas de arriba
   pill(ctx, 46, 40, online ? 'EN DIRECTO · ER:LC' : 'SIN CONEXIÓN · ER:LC', { size: 18, dot: accent, bg: 'rgba(0,0,0,0.35)', border: rgba(accent, 0.55) });
@@ -35,12 +35,14 @@ async function erlcCard(opts = {}) {
   pill(ctx, W - 46 - pw, 40, upd, { size: 18, bg: 'rgba(0,0,0,0.35)', border: 'rgba(255,255,255,0.18)', color: 'rgba(255,255,255,0.8)' });
 
   // ── Anillo de jugadores
-  const cx = 250;
-  const cy = 335;
-  const R = 150;
+  const cx = 262;
+  const cy = 296;
+  const R = 158;
   const cur = Math.max(0, Number(opts.players) || 0);
   const max = Math.max(1, Number(opts.maxPlayers) || 40);
   const pct = online ? Math.min(1, cur / max) : 0;
+  ctx.fillStyle = 'rgba(5,6,10,0.78)';
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
   ctx.lineCap = 'round';
   ctx.lineWidth = 26;
   ctx.strokeStyle = 'rgba(255,255,255,0.08)';
@@ -169,7 +171,7 @@ async function erlcCard(opts = {}) {
     }
   });
 
-  return canvas.encode('png');
+  return canvas.toBuffer('image/jpeg', 90);
 }
 
 module.exports = { erlcCard, TEAMS };

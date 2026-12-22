@@ -15,6 +15,9 @@ const storedImages = require('../bot/utils/storedImages');
 
 const DISCORD_API = `${(process.env.DISCORD_API_URL || 'https://discord.com/api').replace(/\/+$/, '')}/v10`;
 
+// Las tarjetas del bot salen en JPEG o PNG según el diseño
+const imageType = (buf) => (buf[0] === 0xff ? 'image/jpeg' : 'image/png');
+
 // Logo de la marca (ASTRIX) para la web: assets/brand-logo.png si existe; si no, el SVG
 const BRAND_LOGO = (() => {
   for (const [f, type] of [['brand-logo.png', 'image/png'], ['brand-logo.svg', 'image/svg+xml']]) {
@@ -1415,7 +1418,7 @@ function createApp() {
       if (verifyPreviewCache.size > 40) verifyPreviewCache.clear();
       verifyPreviewCache.set(key, buf);
     }
-    res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=300' });
+    res.set({ 'Content-Type': imageType(buf), 'Cache-Control': 'private, max-age=300' });
     return res.send(buf);
   });
 
@@ -1441,7 +1444,7 @@ function createApp() {
       if (verifyPreviewCache.size > 40) verifyPreviewCache.clear();
       verifyPreviewCache.set(key, buf);
     }
-    res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=300' });
+    res.set({ 'Content-Type': imageType(buf), 'Cache-Control': 'private, max-age=300' });
     return res.send(buf);
   });
 
@@ -1466,7 +1469,7 @@ function createApp() {
       if (verifyPreviewCache.size > 40) verifyPreviewCache.clear();
       verifyPreviewCache.set(key, buf);
     }
-    res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=300' });
+    res.set({ 'Content-Type': imageType(buf), 'Cache-Control': 'private, max-age=300' });
     return res.send(buf);
   });
 
@@ -1489,7 +1492,7 @@ function createApp() {
       if (verifyPreviewCache.size > 40) verifyPreviewCache.clear();
       verifyPreviewCache.set(key, buf);
     }
-    res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=300' });
+    res.set({ 'Content-Type': imageType(buf), 'Cache-Control': 'private, max-age=300' });
     return res.send(buf);
   });
 
@@ -1517,7 +1520,7 @@ function createApp() {
       if (verifyPreviewCache.size > 40) verifyPreviewCache.clear();
       verifyPreviewCache.set(key, buf);
     }
-    res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=300' });
+    res.set({ 'Content-Type': imageType(buf), 'Cache-Control': 'private, max-age=300' });
     return res.send(buf);
   });
 
@@ -1592,6 +1595,30 @@ function createApp() {
     res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=86400' });
     return res.send(buf);
   });
+  // Objetos y escenas 3D para la web
+  for (const [url, dir] of [['/art', 'heroes'], ['/art/scene', 'scenes']]) app.use(url, express.static(path.join(__dirname, '..', '..', 'assets', dir), { maxAge: '7d', fallthrough: true, index: false }));
+  // Cabeceras generales de ASTRIX (las usa /ayuda y la portada)
+  const ASTRIX_BANNERS = {
+    portada: { scene: 'verify', title: 'El bot de rol que protege tu servidor', subtitle: 'Seguridad, tickets, economía, sorteos y más', serverName: null, label: 'ASTRIX', eyebrow: 'Bot de Discord', pills: [['GRATIS', '#22C55E'], ['ES · EN']] },
+    ayuda: { serverName: null, scene: 'help', title: '¿En qué te ayudo?', subtitle: 'Elige una categoría y pulsa un comando', label: 'ASTRIX', eyebrow: 'Centro de ayuda', accent: '#FF6A1F' },
+    // Muestras de la portada: el mismo diseño que manda el bot, con datos inventados
+    sorteo: { scene: 'giveaway', title: 'Vehículo VIP + 50.000 €', subtitle: 'Pulsa el botón y participa', eyebrow: 'Sorteo', pills: [['1 PREMIO', '#EC4899'], ['GRATIS']] },
+    servidor: { scene: 'open', title: '¡Servidor abierto!', subtitle: '¡Ya puedes entrar a rolear!', eyebrow: 'Estado del servidor', pills: [['ABIERTO', '#22C55E'], ['ER:LC']] },
+    tickets: { scene: 'tickets', title: 'Centro de soporte', subtitle: 'Elige una categoría y abre tu ticket', eyebrow: 'Tickets' },
+    encuesta: { scene: 'poll', title: '¿Evento de policías y ladrones?', subtitle: 'Elige una opción abajo', eyebrow: 'Encuesta' },
+    turnos: { scene: 'shifts', title: 'Control de servicio', subtitle: 'Ficha al entrar y al salir', eyebrow: 'Turnos' },
+    sugerencias: { scene: 'suggestions', title: 'Buzón de sugerencias', subtitle: 'Tu idea puede cambiar el servidor', eyebrow: 'Sugerencias' },
+    evento: { scene: 'event', title: 'Gran carrera en el puerto', subtitle: 'Sábado a las 22:00 · ¿te apuntas?', eyebrow: 'Evento' },
+    ganador: { scene: 'trophy', title: '¡Tenemos ganador!', subtitle: 'Vehículo VIP + 50.000 €', eyebrow: 'Sorteo terminado' },
+  };
+  app.get('/banner/:kind.jpg', async (req, res) => {
+    const def = Object.hasOwn(ASTRIX_BANNERS, req.params.kind) ? ASTRIX_BANNERS[req.params.kind] : null;
+    if (!def) return res.status(404).end();
+    const buf = await require('../bot/utils/scene').sceneBanner({ serverName: 'Vuestro servidor RP', ...def }).catch(() => null);
+    if (!buf) return res.status(503).end();
+    res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=86400, s-maxage=86400' });
+    return res.send(buf);
+  });
   // Imagen del aviso de cierre (la misma que manda el bot), para la vista previa del panel
   app.get('/lockdown-cierre.jpg', (req, res) => {
     res.set({ 'Cache-Control': 'public, max-age=3600' });
@@ -1625,7 +1652,8 @@ function createApp() {
     .replace('src="/i18n.js"', `src="/i18n.js?v=${assetVersion}"`);
   const sendIndex = (req, res) => {
     res.set('Cache-Control', 'no-cache'); // la página siempre se comprueba: así carga la versión nueva al momento
-    res.type('html').send(indexHtml);
+    const base = require('../bot/utils/storedImages').publicBase() || '';
+    res.type('html').send(indexHtml.replace('content="/banner/portada.jpg"', `content="${base}/banner/portada.jpg"`));
   };
   app.get(['/', '/index.html'], sendIndex);
   app.use(express.static(pub, {

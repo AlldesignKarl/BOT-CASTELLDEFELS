@@ -73,6 +73,7 @@ async function startBot() {
       allowedMentions: { parse: ['users', 'roles'], repliedUser: false },
     });
     require('./modules/channelLook').install(client);
+    require('./utils/emojis').install(client);
 
     const withConfig = (guildId, label, fn) => loadConfig(guildId, 5000).then(fn).catch((e) => console.error(`[${label}]`, e?.message || e));
 

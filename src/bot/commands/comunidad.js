@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, ChannelType, StringSelectMenuBuilder, MessageFlags } = require('discord.js');
+const { SlashCommandBuilder, ChannelType, MessageFlags } = require('discord.js');
 const { reply, makeEmbed } = require('../utils/embeds');
 const { row, linkButton } = require('../utils/helpers');
 const { isAdmin } = require('../utils/permissions');
@@ -211,21 +211,8 @@ module.exports = [
     category: 'Comunidad',
     data: new SlashCommandBuilder().setName('ayuda').setDescription('Lista de comandos del bot'),
     async execute(interaction, { cfg, commands: all }) {
-      const commands = all.filter((c) => (c.data.toJSON().type || 1) === 1);
-      const cats = [...new Set(commands.map((c) => c.category || 'Otros'))];
-      const embedFor = (cat) => makeEmbed(cfg, {
-        title: `📖 Ayuda · ${cat}`,
-        color: cfg.general.embedColor,
-        description: commands.filter((c) => (c.category || 'Otros') === cat).map((c) => {
-          const json = c.data.toJSON();
-          const subs = (json.options || []).filter((o) => o.type === 1);
-          if (!subs.length) return `**/${json.name}** — ${json.description}`;
-          return `**/${json.name}**\n${subs.map((s) => `> \`${s.name}\` — ${s.description}`).join('\n')}`;
-        }).join('\n'),
-      });
-      const select = new StringSelectMenuBuilder().setCustomId('help:cat').setPlaceholder('📂 Elige una categoría')
-        .addOptions(cats.map((c) => ({ label: c, value: c })));
-      return interaction.reply({ embeds: [embedFor(cats[0])], components: [row(select)], flags: MessageFlags.Ephemeral });
+      const { helpPayload } = require('../utils/help');
+      return interaction.reply({ ...await helpPayload({ client: interaction.client, guildId: interaction.guildId, cfg, commands: all }), flags: MessageFlags.Ephemeral });
     },
     // el selector se gestiona en el enrutador (help:cat)
   },

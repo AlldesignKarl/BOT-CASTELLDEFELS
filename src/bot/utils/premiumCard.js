@@ -4,8 +4,8 @@
  * nombre del servidor, duración del plan y las ventajas.
  */
 const { lib, roundRect, fitText, cleanText, rgba } = require('./images');
-const { BRAND, premiumBackground, brandLine, gradientText, pill, spacedText } = require('./premium');
-const { loadLogo, corners } = require('./verifyCard');
+const { BRAND, brandLine, gradientText, pill, spacedText } = require('./premium');
+const { loadLogo } = require('./verifyCard');
 
 const GOLD = '#FFC53D';
 
@@ -61,8 +61,8 @@ async function premiumCard(opts = {}) {
   const H = 600;
   const canvas = canvasLib.createCanvas(W, H);
   const ctx = canvas.getContext('2d');
-  premiumBackground(ctx, W, H, GOLD, BRAND.orange);
-  corners(ctx, W, H, 22, 44, 'rgba(255,214,120,0.35)');
+  const S = require('./scene');
+  await S.stageLeft(ctx, W, H, 262, GOLD, BRAND.orange);
 
   // Destellos repartidos (siempre en el mismo sitio: la imagen no cambia de una vez a otra)
   let seed = 7;
@@ -78,7 +78,7 @@ async function premiumCard(opts = {}) {
 
   // ── Emblema: logo del servidor con aro dorado y estrella
   const cx = 262;
-  const cy = 330;
+  const cy = 292;
   const R = 150;
   ctx.save();
   const halo = ctx.createRadialGradient(cx, cy, R * 0.6, cx, cy, R * 1.7);
@@ -122,16 +122,8 @@ async function premiumCard(opts = {}) {
   ctx.strokeStyle = ring;
   ctx.beginPath(); ctx.arc(cx, cy, R - 6, 0, Math.PI * 2); ctx.stroke();
   ctx.restore();
-  // Estrella grande abajo a la derecha del emblema
-  ctx.save();
-  ctx.beginPath(); ctx.arc(cx + R * 0.72, cy + R * 0.72, 50, 0, Math.PI * 2);
-  ctx.fillStyle = '#0b0b0f';
-  ctx.fill();
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = rgba(GOLD, 0.8);
-  ctx.stroke();
-  ctx.restore();
-  goldStar(ctx, cx + R * 0.72, cy + R * 0.72 + 2, 34, 22);
+  // Corona 3D delante del emblema
+  if (!await S.drawHero(ctx, 'staff', cx + R * 0.72, cy + R * 0.78, 210, { glow: GOLD })) goldStar(ctx, cx + R * 0.72, cy + R * 0.72 + 2, 34, 22);
 
   // ── Texto a la derecha
   const tx = 490;
@@ -207,7 +199,7 @@ async function premiumCard(opts = {}) {
   ctx.font = '16px CastSemi';
   ctx.fillStyle = 'rgba(255,255,255,0.55)';
   spacedText(ctx, 'GRACIAS POR APOYAR A ASTRIX', W - 60, H - 42, 3, 'right');
-  return canvas.encode('png');
+  return canvas.toBuffer('image/jpeg', 90);
 }
 
 module.exports = { premiumCard };

@@ -3,8 +3,8 @@
  * logo del servidor, categoría con su emoji, número del ticket, quién lo ha abierto y cuándo.
  * Si no se puede dibujar devuelve null y el ticket sale igual, sin imagen.
  */
-const { lib, fetchImage, roundRect, drawCover, fitText, cleanText, rgba } = require('./images');
-const { BRAND, premiumBackground, brandLine, gradientText, pill, serverBadge, spacedText, barcode, drawGlyph, fitLine } = require('./premium');
+const { lib, fetchImage, cleanText, rgba } = require('./images');
+const { BRAND, spacedText, fitLine } = require('./premium');
 
 const CUSTOM_EMOJI = /^<(a?):\w{2,32}:(\d{16,21})>$/;
 
@@ -38,190 +38,68 @@ function whenText(ms, timeZone) {
 async function ticketCard(opts) {
   const canvasLib = lib();
   if (!canvasLib) return null;
-  const accent = /^#[0-9a-f]{6}$/i.test(opts.accent || '') ? opts.accent : BRAND.sea;
-  const W = 1200;
-  const H = 440;
+  const S = require('./scene');
+  const wanted = /^#[0-9a-f]{6}$/i.test(opts.accent || '') ? opts.accent : BRAND.sea;
+  const accent = S.readable(wanted);
+  const W = 1400;
+  const H = 560;
   const canvas = canvasLib.createCanvas(W, H);
   const ctx = canvas.getContext('2d');
   const [avatar, emojiImg] = await Promise.all([fetchImage(opts.avatarUrl), fetchImage(emojiUrl(opts.emoji))]);
-  premiumBackground(ctx, W, H, accent, BRAND.orange);
+  await S.backdrop(ctx, W, H, 'tickets', wanted);
 
-  // ── Ticket de cristal con resguardo troquelado ──
-  const X0 = 28;
-  const Y0 = 28;
-  const PW = W - 56;
-  const PH = H - 56;
-  const SX = X0 + PW - 300;
-  const layer = canvasLib.createCanvas(W, H);
-  const l = layer.getContext('2d');
-  roundRect(l, X0, Y0, PW, PH, 28);
-  const glass = l.createLinearGradient(X0, Y0, X0 + PW, Y0 + PH);
-  glass.addColorStop(0, 'rgba(24,24,30,0.84)');
-  glass.addColorStop(1, 'rgba(9,9,13,0.9)');
-  l.fillStyle = glass;
-  l.fill();
-  l.save();
-  roundRect(l, X0, Y0, PW, PH, 28);
-  l.clip();
-  const holo = l.createLinearGradient(SX, Y0, X0 + PW, Y0 + PH);
-  holo.addColorStop(0, rgba(accent, 0.22));
-  holo.addColorStop(0.5, rgba(BRAND.amber, 0.1));
-  holo.addColorStop(1, rgba(BRAND.orange, 0.2));
-  l.fillStyle = holo;
-  l.fillRect(SX, Y0, X0 + PW - SX, PH);
-  l.restore();
-  // Muescas del troquel
-  l.globalCompositeOperation = 'destination-out';
-  for (const cy of [Y0, Y0 + PH]) { l.beginPath(); l.arc(SX, cy, 22, 0, Math.PI * 2); l.fill(); }
-  l.globalCompositeOperation = 'source-over';
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.55)';
-  ctx.shadowBlur = 40;
-  ctx.shadowOffsetY = 12;
-  ctx.drawImage(layer, 0, 0);
-  ctx.restore();
-  // Borde con degradado de marca
-  ctx.save();
-  roundRect(ctx, X0 + 0.75, Y0 + 0.75, PW - 1.5, PH - 1.5, 28);
-  const edge = ctx.createLinearGradient(X0, Y0, X0 + PW, Y0 + PH);
-  edge.addColorStop(0, rgba(accent, 0.75));
-  edge.addColorStop(0.5, 'rgba(255,255,255,0.12)');
-  edge.addColorStop(1, rgba(BRAND.orange, 0.7));
-  ctx.strokeStyle = edge;
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.restore();
-  // Línea de corte punteada
-  ctx.save();
-  ctx.setLineDash([3, 9]);
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(SX, Y0 + 32);
-  ctx.lineTo(SX, Y0 + PH - 32);
-  ctx.stroke();
-  ctx.restore();
+  const x = 70;
+  const maxW = 680;
+  await S.brandRow(ctx, x, 50, { name: opts.serverName || 'Servidor de rol', icon: opts.serverIcon, accent, eyebrow: opts.fundacion ? 'Soporte · Fundación' : 'Centro de soporte' });
 
-  // ── Lado izquierdo ──
-  const x = 72;
-  const maxW = SX - x - 44;
-  await serverBadge(ctx, x, 64, 56, { iconUrl: opts.serverIcon, name: opts.serverName, accent });
+  // Categoría (con su emoji) en grande
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  const sName = fitLine(ctx, cleanText(opts.serverName || 'Servidor de rol').toUpperCase(), 'CastBold', 23, maxW - 80, 14);
-  ctx.fillStyle = 'rgba(255,255,255,0.9)';
-  ctx.fillText(sName, x + 74, 92);
-  ctx.font = '17px CastSemi';
-  ctx.fillStyle = accent;
-  spacedText(ctx, opts.fundacion ? 'CENTRO DE SOPORTE · FUNDACIÓN' : 'CENTRO DE SOPORTE', x + 74, 116, 2.5);
-
-  ctx.font = '21px CastSemi';
-  ctx.fillStyle = 'rgba(255,255,255,0.55)';
-  spacedText(ctx, 'TICKET DE', x, 178, 5);
-  const cat = cleanText(opts.category || 'Soporte').toUpperCase();
-  const catText = fitLine(ctx, cat, 'CastBlack', 66, maxW, 30);
-  ctx.save();
-  ctx.shadowColor = rgba(accent, 0.55);
-  ctx.shadowBlur = 26;
-  gradientText(ctx, catText, x - 2, 244, ctx.measureText(catText).width);
-  ctx.restore();
-
-  // Quién lo ha abierto
-  const ay = 282;
-  const as = 78;
-  ctx.save();
-  ctx.shadowColor = rgba(accent, 0.7);
-  ctx.shadowBlur = 22;
-  const ring = ctx.createLinearGradient(x, ay, x + as, ay + as);
-  ring.addColorStop(0, BRAND.orange);
-  ring.addColorStop(0.5, BRAND.amber);
-  ring.addColorStop(1, accent);
-  ctx.fillStyle = ring;
-  ctx.beginPath();
-  ctx.arc(x + as / 2, ay + as / 2, as / 2 + 4, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(x + as / 2, ay + as / 2, as / 2 - 1, 0, Math.PI * 2);
-  ctx.clip();
-  if (avatar) drawCover(ctx, avatar, x, ay, as, as);
-  else {
-    ctx.fillStyle = '#15151B';
-    ctx.fillRect(x, ay, as, as);
-    ctx.font = '34px CastBlack';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillText((tidyName(opts.userName)[0] || '?').toUpperCase(), x + as / 2, ay + as / 2 + 2);
-  }
-  ctx.restore();
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  const tx = x + as + 24;
-  ctx.font = '16px CastSemi';
-  ctx.fillStyle = 'rgba(255,255,255,0.5)';
-  spacedText(ctx, 'ABIERTO POR', tx, ay + 22, 3);
-  const name = fitLine(ctx, tidyName(opts.userName) || cleanText(opts.userTag) || 'Usuario', 'CastBold', 32, maxW - as - 24, 16);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillText(name, tx, ay + 58);
-  if (opts.userTag) {
-    const tag = fitLine(ctx, `@${cleanText(opts.userTag)}`, 'CastSemi', 19, maxW - as - 24, 12);
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.fillText(tag, tx, ay + 84);
-  }
-  brandLine(ctx, x, H - 62, 200, 5);
-
-  // ── Resguardo (derecha) ──
-  const cx = SX + (X0 + PW - SX) / 2;
-  const halo = ctx.createRadialGradient(cx, 150, 0, cx, 150, 150);
-  halo.addColorStop(0, rgba(accent, 0.35));
-  halo.addColorStop(1, rgba(accent, 0));
-  ctx.fillStyle = halo;
-  ctx.fillRect(SX, Y0, X0 + PW - SX, 300);
+  S.kicker(ctx, 'TICKET DE', x, 174, accent, maxW, 24);
+  const cat = cleanText(opts.category || 'Soporte').toUpperCase() || 'SOPORTE';
+  const off = emojiImg ? 92 : 0;
+  const t = S.layoutTitle(ctx, cat, maxW - off, { one: 88, two: 60, min: 30 });
+  const block = t.size * 0.76 + (t.lines.length - 1) * t.size * 1.04;
+  const mid = 252;
   if (emojiImg) {
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.5)';
-    ctx.shadowBlur = 18;
-    ctx.drawImage(emojiImg, cx - 52, 92, 104, 104);
+    ctx.shadowColor = rgba(accent, 0.6);
+    ctx.shadowBlur = 22;
+    ctx.drawImage(emojiImg, x, mid - 38, 76, 76);
     ctx.restore();
-  } else {
-    ctx.save();
-    ctx.shadowColor = rgba(accent, 0.9);
-    ctx.shadowBlur = 24;
-    drawGlyph(ctx, 'tickets', cx, 144, 120, rgba(accent, 0.95));
-    ctx.restore();
-    drawGlyph(ctx, 'tickets', cx, 144, 120, 'rgba(255,255,255,0.92)');
   }
+  S.bigTitle(ctx, t.lines, x + off - 3, mid - block / 2 + t.size * 0.76, t.size, accent);
+
+  // Quién lo ha abierto
+  const r = 45;
+  const ay = 378;
+  const who = tidyName(opts.userName) || cleanText(opts.userTag) || 'Usuario';
+  S.portrait(ctx, avatar, x + r + 8, ay, r, accent, { letter: who[0].toUpperCase() });
+  const tx = x + r * 2 + 44;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  ctx.font = '16px CastSemi';
-  ctx.fillStyle = 'rgba(255,255,255,0.55)';
-  spacedText(ctx, 'Nº DE TICKET', cx, 240, 4, 'center');
-  const num = `#${String(opts.number || 0).padStart(4, '0')}`;
-  const size = fitText(ctx, num, 'CastBlack', 62, 230, 30);
-  const nw = ctx.measureText(num).width;
   ctx.save();
-  ctx.shadowColor = rgba(accent, 0.6);
-  ctx.shadowBlur = 22;
-  gradientText(ctx, num, cx - nw / 2, 240 + size + 10, nw);
+  ctx.shadowColor = 'rgba(0,0,0,0.9)';
+  ctx.shadowBlur = 10;
+  ctx.font = '16px CastBold';
+  ctx.fillStyle = S.mix(accent, '#FFFFFF', 0.45);
+  spacedText(ctx, 'ABIERTO POR', tx, ay - 24, 3);
+  const name = fitLine(ctx, who, 'CastBlack', 38, maxW - (tx - x), 17);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(name, tx, ay + 14);
+  if (opts.userTag) {
+    const tag = fitLine(ctx, `@${cleanText(opts.userTag)}`, 'CastSemi', 21, maxW - (tx - x), 12);
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.fillText(tag, tx, ay + 44);
+  }
   ctx.restore();
-  ctx.font = '17px CastSemi';
-  ctx.fillStyle = 'rgba(255,255,255,0.7)';
-  const when = whenText(opts.createdAt || Date.now(), opts.timeZone);
-  ctx.textAlign = 'center';
-  ctx.fillText(when, cx, 346);
-  ctx.textAlign = 'left';
-  barcode(ctx, cx - 105, 362, 210, 22, `${opts.serverName}-${num}`, 'rgba(255,255,255,0.5)');
 
-  // Estado: abierto (abajo a la derecha del lado izquierdo)
-  ctx.font = '20px CastBold';
-  const label = 'ABIERTO';
-  const pw = ctx.measureText(label).width + 36 + 20;
-  pill(ctx, SX - 44 - pw, H - 84, label, { size: 20, dot: '#22C55E', bg: 'rgba(34,197,94,0.12)', border: 'rgba(34,197,94,0.45)', color: '#BBF7D0' });
-
-  return canvas.toBuffer('image/png');
+  S.chips(ctx, x, H - 96, [
+    ['ABIERTO', '#22C55E'],
+    [`Nº ${String(opts.number || 0).padStart(4, '0')}`, accent],
+    [whenText(opts.createdAt || Date.now(), opts.timeZone)],
+  ], maxW);
+  return canvas.toBuffer('image/jpeg', 90);
 }
 
 module.exports = { ticketCard, _emojiUrl: emojiUrl, _tidyName: tidyName };

@@ -87,12 +87,13 @@ module.exports = [
     data: new SlashCommandBuilder().setName('sugerencia').setDescription('Manda una sugerencia o respóndela (staff)')
       .addSubcommand((s) => s.setName('nueva').setDescription('Manda una idea para mejorar el servidor'))
       .addSubcommand((s) => s.setName('responder').setDescription('Responde una sugerencia (staff)')
-        .addIntegerOption((o) => o.setName('numero').setDescription('Número de la sugerencia').setRequired(true).setMinValue(1))
+        .addIntegerOption((o) => o.setName('numero').setDescription('Elige la sugerencia').setRequired(true).setMinValue(1).setAutocomplete(true))
         .addStringOption((o) => o.setName('estado').setDescription('Nuevo estado').setRequired(true)
           .addChoices(...Object.entries(suggestions.STATUS).map(([value, st]) => ({ name: st.label, value }))))
         .addStringOption((o) => o.setName('motivo').setDescription('Motivo o comentario').setMaxLength(1000)))
       .addSubcommand((s) => s.setName('panel').setDescription('Publica el buzón de sugerencias con botón (staff)')
         .addChannelOption((o) => o.setName('canal').setDescription('Canal (vacío = el de sugerencias)').addChannelTypes(...TEXT_CHANNELS))),
+    autocomplete: (interaction) => require('../utils/idPicker').suggestIds(interaction, 'suggestion'),
     async execute(interaction, { cfg }) {
       const sub = interaction.options.getSubcommand();
       if (!cfg.suggestions.enabled) return reply.error(interaction, 'Las sugerencias están desactivadas. Actívalas en el panel → Sugerencias.');

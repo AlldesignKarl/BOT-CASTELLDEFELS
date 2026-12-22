@@ -26,16 +26,20 @@ module.exports = [
         .addAttachmentOption((o) => o.setName('pruebas').setDescription('Captura o clip de prueba'))
         .addStringOption((o) => o.setName('enlace_pruebas').setDescription('Enlace a las pruebas (YouTube, Medal...)')))
       .addSubcommand((s) => s.setName('quitar').setDescription('Retira una sanción activa')
-        .addIntegerOption((o) => o.setName('id').setDescription('ID de la sanción').setRequired(true).setMinValue(1))
+        .addIntegerOption((o) => o.setName('id').setDescription('Elige la sanción (busca por número, tipo o motivo)').setRequired(true).setMinValue(1).setAutocomplete(true))
         .addStringOption((o) => o.setName('motivo').setDescription('Motivo').setMaxLength(500)))
       .addSubcommand((s) => s.setName('historial').setDescription('Historial de sanciones de un usuario')
         .addUserOption((o) => o.setName('usuario').setDescription('Usuario').setRequired(true)))
       .addSubcommand((s) => s.setName('ver').setDescription('Detalles de una sanción')
-        .addIntegerOption((o) => o.setName('id').setDescription('ID de la sanción').setRequired(true).setMinValue(1)))
+        .addIntegerOption((o) => o.setName('id').setDescription('Elige la sanción (busca por número, tipo o motivo)').setRequired(true).setMinValue(1).setAutocomplete(true)))
       .addSubcommand((s) => s.setName('mias').setDescription('Consulta tus propias sanciones'))
       .addSubcommand((s) => s.setName('info').setDescription('Publica la información del sistema de sanciones')
         .addChannelOption((o) => o.setName('canal').setDescription('Canal (por defecto, el configurado)').addChannelTypes(...TEXT_CHANNELS))),
     async autocomplete(interaction, { cfg }) {
+      if (interaction.options.getFocused(true).name === 'id') {
+        if (!canUse(interaction.member, cfg, cfg.sanctions.allowedRoles, 'staff')) return interaction.respond([]);
+        return require('../utils/idPicker').suggestIds(interaction, interaction.options.getSubcommand() === 'quitar' ? 'sanctionActive' : 'sanctionAll');
+      }
       const focused = interaction.options.getFocused().toLowerCase();
       const types = cfg.sanctions.types.filter((t) => mod.canSanction(interaction.member, cfg, t));
       return interaction.respond(types

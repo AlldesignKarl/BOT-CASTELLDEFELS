@@ -116,8 +116,8 @@ async function buildMessage(member, row, { year = new Date().getUTCFullYear(), t
       userId: user.id,
     }).catch((e) => { console.error('[cumpleaños] imagen', e?.message || e); return null; });
     if (buf) {
-      files.push(new AttachmentBuilder(buf, { name: 'cumpleanos.png' }));
-      image = 'attachment://cumpleanos.png';
+      files.push(new AttachmentBuilder(buf, { name: 'cumpleanos.jpg' }));
+      image = 'attachment://cumpleanos.jpg';
     }
   }
   // Sin edad, «cumple {age} años» no tiene sentido: se quita la frase entera

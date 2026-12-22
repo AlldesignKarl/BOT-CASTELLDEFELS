@@ -177,7 +177,7 @@ async function statusImage(guild, cfg, s) {
       }),
       new Promise((r) => { setTimeout(() => r(null), 6000); }),
     ]);
-    return buf ? new AttachmentBuilder(buf, { name: 'erlc.png' }) : null;
+    return buf ? new AttachmentBuilder(buf, { name: 'erlc.jpg' }) : null;
   } catch {
     return null;
   }
@@ -202,7 +202,7 @@ async function statusPayload(guild, cfg, s, { error } = {}) {
   const files = [];
   if (c.statusImage !== false) {
     const img = await statusImage(guild, cfg, s);
-    if (img) { files.push(img); embed.setImage('attachment://erlc.png'); }
+    if (img) { files.push(img); embed.setImage('attachment://erlc.jpg'); }
   }
   const comps = [];
   const btns = [button('erlc:players', 'Ver jugadores', ButtonStyle.Secondary, '👥')];

@@ -1,5 +1,5 @@
 /**
- * Imagen de cumpleaños (1280×640): la misma base que la bienvenida (foto de fondo y avatar en el centro)
+ * Imagen de cumpleaños (1280×640): la misma base que la bienvenida (foto y escenario 3D con el avatar)
  * con «FELIZ CUMPLEAÑOS», el nombre, la edad si se quiere enseñar, globos, tarta y confeti.
  */
 const fs = require('fs');
@@ -28,9 +28,7 @@ function confetti(ctx, W, H, seed) {
   for (let i = 0; i < 400 && placed < 90; i++) {
     const x = rnd() * W;
     const y = rnd() * H;
-    const nx = (x - W / 2) / (W * 0.33);
-    const ny = (y - H * 0.5) / (H * 0.55);
-    if (nx * nx + ny * ny < 1) continue; // zona del avatar y el texto
+    if (x < W * 0.5 && y > H * 0.16) continue; // zona del texto
     placed++;
     ctx.save();
     ctx.translate(x, y);
@@ -54,47 +52,37 @@ async function birthdayCard(opts = {}) {
   if (!canvasLib) return null;
   const accent = /^#[0-9a-f]{6}$/i.test(opts.accent || '') ? opts.accent : '#EC4899';
   const age = Number(opts.age) > 0 ? Number(opts.age) : null;
-  const base = await photoMemberCard({
+  const S = require('./scene');
+  const seed = opts.userId || opts.name || 'astrix';
+  return photoMemberCard({
     kind: 'welcome',
     avatarUrl: opts.avatarUrl,
     title: opts.title || '¡FELIZ CUMPLEAÑOS!',
     name: opts.name,
-    subtitle: opts.subtitle ?? (age ? `CUMPLE ${age} AÑOS` : 'QUE CUMPLAS MUCHOS MÁS'),
+    subtitle: opts.subtitle ?? (age ? `Cumple ${age} años` : 'Que cumplas muchos más'),
     background: opts.background,
     accent,
+    second: '#FFB020',
     serverName: opts.serverName,
     serverIcon: opts.serverIcon,
-    badge: 'CUMPLEAÑOS',
+    badge: 'Cumpleaños',
+    pills: [['HOY ES SU DÍA', accent], ...(age ? [[`${age} AÑOS`, '#FFB020']] : [])],
+    decorateBack: async (ctx, C) => {
+      confetti(ctx, C.W, C.H, seed);
+      const balloon = await asset(canvasLib, 'balloon-3d.png');
+      if (!balloon) return;
+      for (const [x, y, s, r] of [[C.cx - 235, 150, 128, -0.2], [C.cx + 232, 165, 136, 0.18], [C.cx + 262, 330, 92, 0.05]]) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(r);
+        ctx.shadowColor = rgba(accent, 0.6);
+        ctx.shadowBlur = 26;
+        ctx.drawImage(balloon, -s / 2, -s / 2, s, s);
+        ctx.restore();
+      }
+    },
+    decorate: async (ctx, C) => { await S.drawHero(ctx, 'cake', C.cx + 150, 480, 270); },
   });
-  if (!base) return null;
-  const [img, balloon, cake, party] = await Promise.all([
-    canvasLib.loadImage(base), asset(canvasLib, 'balloon-3d.png'), asset(canvasLib, 'cake-3d.png'), asset(canvasLib, 'party-3d.png'),
-  ]);
-  const W = img.width;
-  const H = img.height;
-  const canvas = canvasLib.createCanvas(W, H);
-  const ctx = canvas.getContext('2d');
-  ctx.drawImage(img, 0, 0);
-  confetti(ctx, W, H, opts.userId || opts.name || 'astrix');
-
-  const put = (im, x, y, s, rot = 0, glow = accent) => {
-    if (!im) return;
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(rot);
-    ctx.shadowColor = rgba(glow, 0.55);
-    ctx.shadowBlur = 28;
-    ctx.drawImage(im, -s / 2, -s / 2, s, s);
-    ctx.restore();
-  };
-  // Globos a los lados del avatar, tarta abajo a la izquierda, confeti de fiesta arriba a la derecha
-  put(balloon, 330, 230, 150, -0.18);
-  put(balloon, 205, 330, 108, 0.12);
-  put(balloon, W - 330, 240, 150, 0.16);
-  put(balloon, W - 200, 345, 104, -0.1);
-  put(cake, 150, H - 130, 190, -0.05, '#FFC83D');
-  put(party, W - 150, H - 135, 170, 0.08, '#FFC83D');
-  return canvas.toBuffer('image/png');
 }
 
 module.exports = { birthdayCard };

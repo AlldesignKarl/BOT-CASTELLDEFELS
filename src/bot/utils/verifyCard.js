@@ -1,9 +1,9 @@
 /**
- * Imagen del panel de verificación: el logo del servidor en grande, con halo, órbitas y escudo,
- * el nombre del servidor y los pasos para verificarse. Va abajo del mensaje (como imagen del embed).
+ * Imagen del panel de verificación: el logo del servidor en el escenario 3D con el escudo, el nombre del
+ * servidor y los pasos para verificarse. Va abajo del mensaje (como imagen del embed).
  */
 const { lib, fetchImage, roundRect, fitText, cleanText, rgba } = require('./images');
-const { BRAND, premiumBackground, brandLine, gradientText, pill, spacedText } = require('./premium');
+const { BRAND } = require('./premium');
 
 const GREEN = '#22C55E';
 
@@ -136,178 +136,77 @@ function sparkles(ctx, W, H, seed, avoid) {
 }
 
 /**
+ * Imagen de verificación (1280×640): escenario 3D con el logo del servidor dentro del aro, el escudo 3D
+ * delante y los tres pasos a la izquierda.
  * opts: { serverName, logoUrl, accent, mode ('image'|'math'|'button'|'questions'), buttonLabel }
  */
 async function verifyCard(opts = {}) {
   const canvasLib = lib();
   if (!canvasLib) return null;
-  const accent = /^#[0-9a-f]{6}$/i.test(opts.accent || '') ? opts.accent : GREEN;
-  const W = 1200;
-  const H = 640;
-  const canvas = canvasLib.createCanvas(W, H);
-  const ctx = canvas.getContext('2d');
+  const S = require('./scene');
+  const accent = S.readable(/^#[0-9a-f]{6}$/i.test(opts.accent || '') ? opts.accent : GREEN);
   const logo = await loadLogo(opts.logoUrl, opts.serverName, accent);
-  premiumBackground(ctx, W, H, accent, BRAND.orange);
+  const { canvas, ctx } = await S.photoStage(canvasLib, { photo: null, accent, second: BRAND.orange });
+  const { cx, cy } = S.CARD;
+  S.portrait(ctx, logo, cx, cy - 6, 178, accent);
+  if (!await S.drawHero(ctx, 'verify', cx + 158, cy + 140, 250)) checkBadge(ctx, cx + 140, cy + 130, 52);
 
-  const cx = W / 2;
-  const cy = 236;
-  const R = 118;
-
-  // Rayos de luz que salen del logo
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 18; i++) {
-    const a = (i / 18) * Math.PI * 2 + 0.12;
-    const g = ctx.createRadialGradient(cx, cy, R, cx, cy, 560);
-    g.addColorStop(0, rgba(i % 2 ? accent : BRAND.amber, 0.13));
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.arc(cx, cy, 560, a - 0.05, a + 0.05);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.restore();
-  sparkles(ctx, W, H, opts.serverName || 'crp', { x: cx, y: cy, r: R + 70 });
-
-  // Halo
-  const halo = ctx.createRadialGradient(cx, cy, R * 0.6, cx, cy, R * 2.4);
-  halo.addColorStop(0, rgba(accent, 0.5));
-  halo.addColorStop(0.45, rgba(BRAND.orange, 0.14));
-  halo.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = halo;
-  ctx.fillRect(0, 0, W, H);
-
-  // Órbitas
-  ctx.save();
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-  ctx.beginPath(); ctx.arc(cx, cy, R + 58, 0, Math.PI * 2); ctx.stroke();
-  ctx.setLineDash([2, 10]);
-  ctx.lineCap = 'round';
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = rgba(accent, 0.6);
-  ctx.beginPath(); ctx.arc(cx, cy, R + 32, 0, Math.PI * 2); ctx.stroke();
-  ctx.setLineDash([]);
-  // Arcos de color en la órbita exterior
-  for (const [a0, a1, col] of [[-2.6, -1.4, BRAND.orange], [-0.9, 0.3, accent], [1.0, 1.9, BRAND.sea], [2.4, 2.9, BRAND.amber]]) {
-    ctx.strokeStyle = col;
-    ctx.lineWidth = 4;
-    ctx.shadowColor = col;
-    ctx.shadowBlur = 16;
-    ctx.beginPath(); ctx.arc(cx, cy, R + 58, a0, a1); ctx.stroke();
-  }
-  // Satélites
-  for (const [a, col, r] of [[-1.4, BRAND.orange, 6], [0.3, accent, 7], [1.9, BRAND.sea, 5], [2.9, BRAND.amber, 5]]) {
-    ctx.fillStyle = col;
-    ctx.shadowColor = col;
-    ctx.shadowBlur = 18;
-    ctx.beginPath(); ctx.arc(cx + Math.cos(a) * (R + 58), cy + Math.sin(a) * (R + 58), r, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.restore();
-
-  // Aro de marca + logo
-  ctx.save();
-  ctx.shadowColor = rgba(accent, 0.85);
-  ctx.shadowBlur = 50;
-  const ring = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
-  ring.addColorStop(0, BRAND.orange);
-  ring.addColorStop(0.5, BRAND.amber);
-  ring.addColorStop(1, accent);
-  ctx.fillStyle = ring;
-  ctx.beginPath(); ctx.arc(cx, cy, R + 8, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
-  ctx.fillStyle = '#07070A';
-  ctx.beginPath(); ctx.arc(cx, cy, R + 1, 0, Math.PI * 2); ctx.fill();
-  if (logo) {
-    ctx.save();
-    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
-    const s = Math.max((R * 2) / logo.width, (R * 2) / logo.height);
-    ctx.drawImage(logo, cx - (logo.width * s) / 2, cy - (logo.height * s) / 2, logo.width * s, logo.height * s);
-    // Brillo de cristal arriba
-    const gl = ctx.createLinearGradient(0, cy - R, 0, cy);
-    gl.addColorStop(0, 'rgba(255,255,255,0.16)');
-    gl.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = gl;
-    ctx.fillRect(cx - R, cy - R, R * 2, R);
-    ctx.restore();
-  }
-  checkBadge(ctx, cx + R * 0.74, cy + R * 0.7, 34);
-
-  // Pastillas de arriba
-  ctx.font = '18px CastBold';
-  pill(ctx, 46, 44, 'SISTEMA DE ACCESO', { size: 18, dot: accent, bg: 'rgba(0,0,0,0.35)', border: rgba(accent, 0.5), color: '#E7FBEF' });
-  const priv = 'PRIVADO Y SEGURO';
-  ctx.font = '18px CastBold';
-  const pw = ctx.measureText(priv).width + 36 + 20;
-  pill(ctx, W - 46 - pw, 44, priv, { size: 18, dot: BRAND.amber, bg: 'rgba(0,0,0,0.35)', border: 'rgba(255,176,32,0.45)', color: '#FFF1D6' });
-  corners(ctx, W, H, 22, 44, 'rgba(255,255,255,0.28)');
-
-  // Textos
+  const x = 60;
+  const maxW = 560;
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  ctx.font = '20px CastSemi';
-  ctx.fillStyle = accent;
-  spacedText(ctx, 'VERIFICACIÓN', cx, 430, 9, 'center');
+  S.kicker(ctx, 'VERIFICACIÓN', x, 96, accent, maxW, 28);
   const name = cleanText(opts.serverName || 'Servidor de rol').toUpperCase() || 'SERVIDOR DE ROL';
-  const size = fitText(ctx, name, 'CastBlack', 66, W - 220, 30);
-  const nw = ctx.measureText(name).width;
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.7)';
-  ctx.shadowBlur = 24;
-  gradientText(ctx, name, cx - nw / 2, 430 + size + 14, nw);
-  ctx.restore();
+  const t = S.layoutTitle(ctx, name, maxW, { one: 84, two: 70, min: 32 });
+  const block = t.size * 0.78 + (t.lines.length - 1) * t.size * 1.04;
+  S.bigTitle(ctx, t.lines, x - 3, 118 + (190 - block) / 2 + t.size * 0.76, t.size, accent);
 
-  // Pasos
-  const steps = STEPS[opts.mode] || STEPS.image;
+  // Los tres pasos, uno debajo de otro y unidos por una línea de luz
+  const steps = [...(STEPS[opts.mode] || STEPS.image)];
   if (opts.buttonLabel && opts.buttonLabel !== 'Verificarme') steps[0] = `PULSA «${cleanText(opts.buttonLabel).toUpperCase().slice(0, 18)}»`;
-  const top = 548;
-  const gap = 18;
-  ctx.font = '19px CastBold';
-  const widths = steps.map((t) => ctx.measureText(t).width + 92);
-  const total = widths.reduce((a, b) => a + b, 0) + gap * (steps.length - 1);
-  const scale = Math.min(1, (W - 120) / total);
-  let x = cx - (total * scale) / 2;
-  steps.forEach((t, i) => {
-    const w = widths[i] * scale;
-    const h = 50;
-    roundRect(ctx, x, top, w, h, h / 2);
-    ctx.fillStyle = i === steps.length - 1 ? rgba(accent, 0.16) : 'rgba(255,255,255,0.06)';
+  const top = 342;
+  const h = 68;
+  const gap = 16;
+  const line = ctx.createLinearGradient(0, top, 0, top + (h + gap) * 2 + h);
+  line.addColorStop(0, rgba(accent, 0.25));
+  line.addColorStop(1, accent);
+  ctx.fillStyle = line;
+  ctx.fillRect(x + 33, top + h / 2, 2, (h + gap) * 2);
+  steps.forEach((text, i) => {
+    const y = top + i * (h + gap);
+    const last = i === steps.length - 1;
+    ctx.save();
+    roundRect(ctx, x, y, 500, h, 18);
+    ctx.fillStyle = 'rgba(9,10,15,0.92)';
     ctx.fill();
-    ctx.strokeStyle = i === steps.length - 1 ? rgba(accent, 0.6) : 'rgba(255,255,255,0.16)';
+    const g = ctx.createLinearGradient(x, 0, x + 500, 0);
+    g.addColorStop(0, last ? rgba(accent, 0.34) : 'rgba(255,255,255,0.1)');
+    g.addColorStop(1, last ? rgba(accent, 0.08) : 'rgba(255,255,255,0.03)');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = last ? rgba(accent, 0.85) : 'rgba(255,255,255,0.18)';
     ctx.lineWidth = 1.5;
     ctx.stroke();
-    // Número
-    const nx = x + 25 * scale + 6;
-    const col = [BRAND.orange, BRAND.amber, accent][i] || accent;
-    ctx.save();
-    ctx.shadowColor = col;
-    ctx.shadowBlur = 12;
-    ctx.fillStyle = col;
-    ctx.beginPath(); ctx.arc(nx, top + h / 2, 15, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-    ctx.fillStyle = '#0A0A0D';
-    ctx.font = '17px CastBlack';
+    ctx.shadowColor = accent;
+    ctx.shadowBlur = last ? 22 : 10;
+    const ng = ctx.createLinearGradient(0, y + 14, 0, y + 54);
+    ng.addColorStop(0, S.mix(accent, '#FFFFFF', 0.5));
+    ng.addColorStop(1, accent);
+    ctx.fillStyle = ng;
+    ctx.beginPath(); ctx.arc(x + 34, y + h / 2, 20, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#07080D';
+    ctx.font = '22px CastBlack';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(i + 1), nx, top + h / 2 + 1);
+    ctx.fillText(String(i + 1), x + 34, y + h / 2 + 1);
     ctx.textAlign = 'left';
-    ctx.font = `${Math.round(19 * scale)}px CastBold`;
+    fitText(ctx, text, 'CastBold', 25, 410, 14);
     ctx.fillStyle = '#FFFFFF';
-    ctx.fillText(t, nx + 26, top + h / 2 + 1);
-    // Flecha entre pasos
-    if (i < steps.length - 1) {
-      ctx.fillStyle = 'rgba(255,255,255,0.35)';
-      ctx.beginPath();
-      const ax = x + w + gap / 2;
-      ctx.moveTo(ax - 4, top + h / 2 - 6); ctx.lineTo(ax + 4, top + h / 2); ctx.lineTo(ax - 4, top + h / 2 + 6);
-      ctx.closePath(); ctx.fill();
-    }
-    x += w + gap * scale;
+    ctx.fillText(text, x + 72, y + h / 2 + 1);
+    ctx.restore();
   });
-  ctx.textBaseline = 'alphabetic';
-  brandLine(ctx, cx - 110, H - 22, 220, 5);
-  return canvas.toBuffer('image/png');
+  return canvas.toBuffer('image/jpeg', 90);
 }
 
 module.exports = { verifyCard, STEPS, loadLogo, initialsLogo, sparkles, corners };

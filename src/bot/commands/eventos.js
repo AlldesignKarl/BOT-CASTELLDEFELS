@@ -4,6 +4,7 @@ const { getTextChannel } = require('../utils/helpers');
 const { parseDuration, formatDuration, parseDate, parseTime, zonedToUtc, ts } = require('../utils/time');
 const db = require('../../database');
 const community = require('../modules/community');
+const { suggestIds } = require('../utils/idPicker');
 
 const TEXT_CHANNELS = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
 
@@ -20,13 +21,17 @@ module.exports = [
         .addRoleOption((o) => o.setName('rol_requerido').setDescription('Rol necesario para participar'))
         .addStringOption((o) => o.setName('descripcion').setDescription('Descripción o requisitos').setMaxLength(1000)))
       .addSubcommand((s) => s.setName('terminar').setDescription('Termina un sorteo ahora')
-        .addIntegerOption((o) => o.setName('id').setDescription('ID del sorteo (aparece abajo del mensaje)').setRequired(true)))
+        .addIntegerOption((o) => o.setName('id').setDescription('Elige el sorteo').setRequired(true).setAutocomplete(true)))
       .addSubcommand((s) => s.setName('reroll').setDescription('Elige nuevos ganadores')
-        .addIntegerOption((o) => o.setName('id').setDescription('ID del sorteo').setRequired(true))
+        .addIntegerOption((o) => o.setName('id').setDescription('Elige el sorteo').setRequired(true).setAutocomplete(true))
         .addIntegerOption((o) => o.setName('ganadores').setDescription('Cuántos ganadores nuevos').setMinValue(1).setMaxValue(50)))
       .addSubcommand((s) => s.setName('cancelar').setDescription('Cancela un sorteo sin ganadores')
-        .addIntegerOption((o) => o.setName('id').setDescription('ID del sorteo').setRequired(true)))
+        .addIntegerOption((o) => o.setName('id').setDescription('Elige el sorteo').setRequired(true).setAutocomplete(true)))
       .addSubcommand((s) => s.setName('lista').setDescription('Sorteos activos')),
+    async autocomplete(interaction, { cfg }) {
+      if (!community.canManage(interaction.member, cfg, cfg.giveaways.managerRoles)) return interaction.respond([]);
+      return suggestIds(interaction, interaction.options.getSubcommand() === 'reroll' ? 'giveawayDone' : 'giveawayOpen');
+    },
     async execute(interaction, { cfg }) {
       if (!community.canManage(interaction.member, cfg, cfg.giveaways.managerRoles)) return reply.error(interaction, 'No tienes permiso para gestionar sorteos.');
       const sub = interaction.options.getSubcommand();
@@ -77,7 +82,11 @@ module.exports = [
         .addBooleanOption((o) => o.setName('ocultar_resultados').setDescription('Ocultar resultados hasta que termine'))
         .addChannelOption((o) => o.setName('canal').setDescription('Canal (por defecto, este)').addChannelTypes(...TEXT_CHANNELS)))
       .addSubcommand((s) => s.setName('terminar').setDescription('Cierra una encuesta')
-        .addIntegerOption((o) => o.setName('id').setDescription('ID de la encuesta').setRequired(true))),
+        .addIntegerOption((o) => o.setName('id').setDescription('Elige la encuesta').setRequired(true).setAutocomplete(true))),
+    async autocomplete(interaction, { cfg }) {
+      if (!community.canManage(interaction.member, cfg, cfg.polls.managerRoles)) return interaction.respond([]);
+      return suggestIds(interaction, 'pollOpen');
+    },
     async execute(interaction, { cfg }) {
       if (!community.canManage(interaction.member, cfg, cfg.polls.managerRoles)) return reply.error(interaction, 'No tienes permiso para gestionar encuestas.');
       try {

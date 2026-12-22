@@ -81,7 +81,9 @@ function makeEmbed(cfg, opts = {}) {
 
 function simpleEmbed(type, text, title) {
   const icons = { success: '✅', error: '❌', warning: '⚠️', info: 'ℹ️' };
-  const e = new EmbedBuilder().setColor(COLORS[type] || COLORS.info).setDescription(`${icons[type] || ''} ${text}`.trim());
+  // Si el texto ya empieza por un emoji, no se pone otro delante
+  const own = /^\s*(\p{Extended_Pictographic}|<a?:\w+:\d+>)/u.test(String(text));
+  const e = new EmbedBuilder().setColor(COLORS[type] || COLORS.info).setDescription(`${own ? '' : icons[type] || ''} ${text}`.trim());
   if (title) e.setTitle(title);
   return e;
 }
