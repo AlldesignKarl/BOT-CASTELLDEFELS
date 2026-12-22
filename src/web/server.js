@@ -392,7 +392,13 @@ function createApp() {
     // Direcciones públicas del panel (no son secretas): la principal y por cuál se inicia sesión ahora
     // ¿Llega el aviso de cada minuto? (solo la hora de la última revisión)
     const w = await require('../bot/modules/memberWatch').watchStatus(null).catch(() => null);
-    res.json({ ok: true, setup, cron: w ? { active: w.active, lastTick: w.lastTick ? new Date(w.lastTick).toISOString() : null } : null, site: { main: mainOrigin(), login: await authBase(req).catch(() => null), ...(fixed ? { fixed } : {}) } });
+    const j = await require('../bot/modules/cronJob').status().catch(() => null); // lo que dice cron-job.org (sin la clave)
+    const iso = (t) => (t ? new Date(t).toISOString() : null);
+    const cron = {
+      active: !!w?.active, lastTick: iso(w?.lastTick),
+      job: j ? { connected: j.connected, enabled: j.enabled, lastExecution: iso(j.lastExecution), lastStatus: j.lastStatusText, secretChanged: j.secretChanged, missing: j.missing, failed: j.error ? true : undefined } : null,
+    };
+    res.json({ ok: true, setup, cron, site: { main: mainOrigin(), login: await authBase(req).catch(() => null), ...(fixed ? { fixed } : {}) } });
   });
 
   app.use(session({
