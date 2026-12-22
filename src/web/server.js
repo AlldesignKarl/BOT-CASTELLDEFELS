@@ -276,7 +276,7 @@ function createApp() {
       `La Public Key de Vercel no coincide con la de «${app.name}». Cópiala de General Information de esa aplicación.`);
     const wantInter = `${base}/interactions`;
     // Vale cualquier dirección de este proyecto (las que tienen su «/callback» en Discord), p. ej. la antigua
-    const ours = new Set([originOf(base), ...(app.redirect_uris || []).map(originOf)].filter(Boolean));
+    const ours = new Set([originOf(base), originOf(mainOrigin()), ...(app.redirect_uris || []).map(originOf)].filter(Boolean));
     const inter = (app.interactions_endpoint_url || '').replace(/\/+$/, '');
     add('interactionsUrl', inter === wantInter || (/\/interactions$/.test(inter) && ours.has(originOf(inter))), 'Interactions Endpoint URL puesta en Discord',
       `En el portal (General Information) pon: ${wantInter}${app.interactions_endpoint_url ? ` (ahora pone ${app.interactions_endpoint_url})` : ''}`);
@@ -390,7 +390,9 @@ function createApp() {
     // Si se responde por la dirección principal, Discord y la tarea de cada minuto pasan aquí solos
     const fixed = process.env.VERCEL && mainOrigin() && new URL(mainOrigin()).host === reqHost(req) ? await selfHeal().catch((e) => ({ error: e.message })) : null;
     // Direcciones públicas del panel (no son secretas): la principal y por cuál se inicia sesión ahora
-    res.json({ ok: true, setup, site: { main: mainOrigin(), login: await authBase(req).catch(() => null), ...(fixed ? { fixed } : {}) } });
+    // ¿Llega el aviso de cada minuto? (solo la hora de la última revisión)
+    const w = await require('../bot/modules/memberWatch').watchStatus(null).catch(() => null);
+    res.json({ ok: true, setup, cron: w ? { active: w.active, lastTick: w.lastTick ? new Date(w.lastTick).toISOString() : null } : null, site: { main: mainOrigin(), login: await authBase(req).catch(() => null), ...(fixed ? { fixed } : {}) } });
   });
 
   app.use(session({

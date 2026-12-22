@@ -17,6 +17,8 @@ const automod = require('./automod');
 const guard = require('./guard');
 
 const CFG_TTL = 60 * 60_000;
+const CURSOR_TTL = 90 * 86_400_000;
+const COLD_LOOKBACK = 3 * 60_000; // instancia nueva: se repasan los últimos 3 min (cada entrada se procesa una sola vez)
 const SAVED_CURSOR_MAX_AGE = 6 * 3_600_000; // tras un reinicio, se recupera lo pendiente de las últimas 6 h
 const STRIKE_MAX_AGE = 15 * 60_000; // no se castiga por bloqueos de hace más de 15 min (p. ej. tras una caída)
 const RECENT_MS = 150_000;
@@ -73,12 +75,17 @@ async function pollAudit(client, gid, cfg, st, { getGuild, now }) {
     const saved = await db.kvGet(`modwatch:audit:${gid}`).catch(() => null);
     if (saved?.id && now - saved.at < SAVED_CURSOR_MAX_AGE) {
       A.cursor = saved.id;
+    } else if (saved?.id) {
+      // El servidor ya se vigilaba: no se salta nada de lo que haya pasado mientras arrancaba esta instancia
+      const back = snowflakeAt(now - COLD_LOOKBACK);
+      A.cursor = big(saved.id) > big(back) ? saved.id : back;
     } else {
       try {
         const r = await client.rest.get(route, { query: new URLSearchParams({ limit: '1' }) });
         const last = r.audit_log_entries?.[0]?.id;
         A.cursor = last && big(last) > big(snowflakeAt(now - 60_000)) ? last : snowflakeAt(now - 1000);
         Object.assign(A, { ok: true, reason: null, lastAt: now });
+        await db.kvSet(`modwatch:audit:${gid}`, { id: A.cursor, at: now }, CURSOR_TTL).catch(() => {});
         return { baseline: true };
       } catch (err) {
         Object.assign(A, { ok: false, reason: err?.status === 403 || err?.code === 50013 ? 'permiso' : 'error', lastAt: now });
@@ -136,7 +143,7 @@ async function pollAudit(client, gid, cfg, st, { getGuild, now }) {
   const guarded = guard.wantsAudit(cfg) ? await guard.onAuditEntries(client, gid, cfg, claimed, { getGuild, now }).catch((e) => { console.error('[seguridad]', gid, e?.message || e); return []; }) : [];
   const sent = items.length ? await logs.send(client, gid, items, cfg) : 0;
   const punished = merged.length ? await automod.addStrikes(client, gid, merged, { getGuild }) : [];
-  await db.kvSet(`modwatch:audit:${gid}`, { id: A.cursor, at: now }, 7 * 86_400_000).catch(() => {});
+  await db.kvSet(`modwatch:audit:${gid}`, { id: A.cursor, at: now }, CURSOR_TTL).catch(() => {});
   return { entries: entries.length, logged: sent, strikes: merged.length, punished: punished.filter((p) => p.applied).length, security: guarded.length };
 }
 
