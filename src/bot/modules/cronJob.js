@@ -15,6 +15,7 @@
 const db = require('../../database');
 
 const KV = 'cronjob:cfg';
+const LAST = 'cronjob:last'; // lo último que dijo cron-job.org de la tarea
 const TITLE = 'ASTRIX · aviso de cada minuto';
 const STATUS_MS = 5 * 60_000;
 const apiBase = () => String(process.env.CRONJOB_API_URL || 'https://api.cron-job.org').replace(/\/+$/, '');
@@ -177,10 +178,44 @@ async function moveTo(cronUrl) {
   const next = new URL(cronUrl);
   if (old.origin === next.origin) { await db.kvSet(KV, { ...saved, cronUrl }); return null; }
   const url = `${next.origin}${old.pathname}${old.search}`;
-  await call(saved.apiKey, 'PATCH', `/jobs/${saved.jobId}`, { job: { url } });
+  // Si la dirección vieja fallaba, cron-job.org la habrá apagado: al moverla se vuelve a encender
+  const wake = j && !j.enabled && failing(j.lastStatus);
+  await call(saved.apiKey, 'PATCH', `/jobs/${saved.jobId}`, { job: { url, ...(wake ? { enabled: true } : {}) } });
   await db.kvSet(KV, { ...saved, cronUrl, at: Date.now() });
   statusMemo = { at: 0, value: null };
   return { moved: true, from: old.origin, to: next.origin };
+}
+
+/** cron-job.org apaga las tareas que fallan muchas veces; si la apagó alguien a mano, la última vez había ido bien. */
+const failing = (st) => Number(st) > 1;
+
+/**
+ * Vigila la propia tarea de cada minuto y la vuelve a encender si cron-job.org la apagó por errores.
+ * Pregunta como mucho cada 30 min (límite de 100 peticiones al día) y la enciende como mucho cada 3 h.
+ */
+async function selfCheck(cronUrl) {
+  if (cronUrl && (await db.lock('cronjob:check', 30 * 60_000).catch(() => false))) {
+    const saved = await db.kvGet(KV).catch(() => null);
+    if (saved?.apiKey && saved.jobId) {
+      let last;
+      try {
+        const { jobDetails: j } = await call(saved.apiKey, 'GET', `/jobs/${saved.jobId}`);
+        last = { at: Date.now(), enabled: !!j?.enabled, lastStatus: j?.lastStatus ?? 0, lastExecution: j?.lastExecution ? j.lastExecution * 1000 : null };
+        if (j && !j.enabled && failing(j.lastStatus) && (await db.lock('cronjob:wake', 3 * 3_600_000))) {
+          const url = sameTarget(j.url, cronUrl) ? j.url : cronUrl;
+          await call(saved.apiKey, 'PATCH', `/jobs/${saved.jobId}`, { job: { url, enabled: true } });
+          Object.assign(last, { enabled: true, revivedAt: Date.now() });
+          statusMemo = { at: 0, value: null };
+          console.log('[cron] cron-job.org había apagado la tarea por errores: encendida otra vez');
+        }
+      } catch (err) {
+        last = { at: Date.now(), error: true };
+        console.error('[cron] revisar la tarea', err?.message || err);
+      }
+      await db.kvSet(LAST, last).catch(() => {});
+    }
+  }
+  return db.kvGet(LAST).catch(() => null);
 }
 
 /** Olvida la clave (la tarea sigue en cron-job.org; se puede borrar allí). */
@@ -191,4 +226,4 @@ async function forget() {
 
 function _reset() { statusMemo = { at: 0, value: null }; }
 
-module.exports = { setup, status, forget, moveTo, wantedJob, sameTarget, TITLE, _reset };
+module.exports = { selfCheck, setup, status, forget, moveTo, wantedJob, sameTarget, TITLE, _reset };

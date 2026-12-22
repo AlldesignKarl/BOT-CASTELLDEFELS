@@ -306,6 +306,8 @@ function createApp() {
       const key = typeof req.query.key === 'string' ? req.query.key : '';
       if (!sameSecret(bearer, secret) && !sameSecret(key, secret)) return res.status(401).json({ error: 'No autorizado' });
     }
+    // El cron diario de Vercel comprueba que la tarea de cada minuto siga encendida
+    if (/vercel-cron/i.test(req.get('user-agent') || '') && mainOrigin()) await require('../bot/modules/cronJob').selfCheck(`${mainOrigin()}/api/cron`).catch(() => {});
     const started = Date.now();
     try {
       const client = discord.getRestClient();
@@ -392,11 +394,11 @@ function createApp() {
     // Direcciones públicas del panel (no son secretas): la principal y por cuál se inicia sesión ahora
     // ¿Llega el aviso de cada minuto? (solo la hora de la última revisión)
     const w = await require('../bot/modules/memberWatch').watchStatus(null).catch(() => null);
-    const j = await require('../bot/modules/cronJob').status().catch(() => null); // lo que dice cron-job.org (sin la clave)
+    const j = process.env.VERCEL ? await require('../bot/modules/cronJob').selfCheck(mainOrigin() && `${mainOrigin()}/api/cron`).catch(() => null) : null;
     const iso = (t) => (t ? new Date(t).toISOString() : null);
     const cron = {
       active: !!w?.active, lastTick: iso(w?.lastTick),
-      job: j ? { connected: j.connected, enabled: j.enabled, lastExecution: iso(j.lastExecution), lastStatus: j.lastStatusText, secretChanged: j.secretChanged, missing: j.missing, failed: j.error ? true : undefined } : null,
+      job: j ? { enabled: j.enabled, lastExecution: iso(j.lastExecution), lastStatus: j.lastStatus, checkedAt: iso(j.at), revivedAt: iso(j.revivedAt), failed: j.error } : null,
     };
     res.json({ ok: true, setup, cron, site: { main: mainOrigin(), login: await authBase(req).catch(() => null), ...(fixed ? { fixed } : {}) } });
   });
