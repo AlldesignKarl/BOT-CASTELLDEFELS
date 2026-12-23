@@ -33,6 +33,44 @@ let last = null; // último resultado (para el panel)
 const wants = (cfg) => !!(cfg?.voice?.enabled && cfg.voice.channel);
 const nameOf = (member, user) => member?.nick || user?.global_name || user?.username || null;
 
+/** Foto de la persona: la del servidor, la suya o la de Discord por defecto. */
+function avatarOf(gid, member, user) {
+  if (!user?.id) return null;
+  if (member?.avatar) return `https://cdn.discordapp.com/guilds/${gid}/users/${user.id}/avatars/${member.avatar}.png?size=256`;
+  if (user.avatar) return `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=256`;
+  return `https://cdn.discordapp.com/embed/avatars/${Number((BigInt(user.id) >> 22n) % 6n)}.png`;
+}
+
+// Nombre e icono del servidor y nombres de sus canales (para la imagen): se piden como mucho cada 10 min
+const places = new Map();
+async function placeOf(client, gid, ids = []) {
+  const hit = places.get(gid);
+  if (hit && Date.now() - hit.at < 10 * 60_000 && ids.every((id) => hit.channels[id])) return hit;
+  const [guild, list] = await Promise.all([client.rest.get(Routes.guild(gid)).catch(() => null), client.rest.get(Routes.guildChannels(gid)).catch(() => [])]);
+  const out = { at: Date.now(), name: guild?.name, icon: guild?.icon ? `https://cdn.discordapp.com/icons/${gid}/${guild.icon}.png?size=256` : null, channels: Object.fromEntries((list || []).map((c) => [c.id, c.name])) };
+  places.set(gid, out);
+  return out;
+}
+
+/** Imagen del aviso. Nunca falla: si algo va mal, el aviso sale sin ella. */
+async function imageFor(client, gid, cfg, list, count) {
+  try {
+    const place = await placeOf(client, gid, list.map((c) => c.to || c.from));
+    const people = [...new Map(list.map((c) => [c.uid, { name: c.name || 'Alguien', avatar: c.avatar }])).values()];
+    const chans = [...new Set(list.map((c) => c.to || c.from))];
+    return await require('../utils/scene').voiceBanner({
+      people: people.slice(0, 5), total: people.length, channel: chans.length === 1 ? place.channels[chans[0]] : 'Varios canales',
+      kind: list.every((c) => c.kind === list[0].kind) ? list[0].kind : 'mix',
+      count: chans.length === 1 && list[0].to ? count(chans[0]) : 0,
+      accent: list.every((c) => c.kind === 'leave') ? '#EF4444' : cfg.voice.color,
+      serverName: cfg.general.serverName || place.name, serverIcon: place.icon,
+    });
+  } catch (err) {
+    console.error('[voz] imagen', err?.message || err);
+    return null;
+  }
+}
+
 /** Compara dónde estaba y dónde está: 'join' | 'leave' | 'move' | null */
 function change(before, after) {
   if ((before || null) === (after || null)) return null;
@@ -66,7 +104,7 @@ function connect({ token, url, session, states, trustStates }) {
     const apply = (gid, vs) => {
       const g = (next[gid] = next[gid] || {});
       const kind = change(g[vs.user_id], vs.channel_id);
-      if (kind) changes.push({ gid, uid: vs.user_id, kind, from: g[vs.user_id] || null, to: vs.channel_id || null, name: nameOf(vs.member, vs.member?.user), bot: !!vs.member?.user?.bot, key: `${s.id}:${s.seq}` });
+      if (kind) changes.push({ gid, uid: vs.user_id, kind, from: g[vs.user_id] || null, to: vs.channel_id || null, name: nameOf(vs.member, vs.member?.user), avatar: avatarOf(gid, vs.member, vs.member?.user), bot: !!vs.member?.user?.bot, key: `${s.id}:${s.seq}` });
       if (vs.channel_id) g[vs.user_id] = vs.channel_id; else delete g[vs.user_id];
     };
     ws.onerror = () => end(new Error('No se pudo conectar con Discord'));
@@ -108,7 +146,7 @@ function connect({ token, url, session, states, trustStates }) {
             for (const uid of new Set([...Object.keys(before), ...Object.keys(now)])) {
               const kind = change(before[uid], now[uid]);
               const m = members.get(uid);
-              if (kind) changes.push({ gid: p.d.id, uid, kind, from: before[uid] || null, to: now[uid] || null, name: nameOf(m, m?.user), bot: !!m?.user?.bot, key: `foto:${uid}:${before[uid] || 0}:${now[uid] || 0}:${Math.floor(Date.now() / IDENTIFY_EVERY)}` });
+              if (kind) changes.push({ gid: p.d.id, uid, kind, from: before[uid] || null, to: now[uid] || null, name: nameOf(m, m?.user), avatar: avatarOf(p.d.id, m, m?.user), bot: !!m?.user?.bot, key: `foto:${uid}:${before[uid] || 0}:${now[uid] || 0}:${Math.floor(Date.now() / IDENTIFY_EVERY)}` });
             }
           }
           next[p.d.id] = now;
@@ -162,7 +200,9 @@ async function announce(client, gid, cfg, changes, states = {}) {
       description: part.map((c) => lineOf(c, c.to ? count(c.to) : 0)).join('\n'),
       color: only === 'leave' ? '#EF4444' : v.color,
     });
-    await client.rest.post(Routes.channelMessages(v.channel), { body: { embeds: [embed.toJSON()], allowed_mentions: { parse: [] } } });
+    const image = v.image === false ? null : await imageFor(client, gid, cfg, part, count);
+    if (image) embed.setImage('attachment://voz.jpg');
+    await client.rest.post(Routes.channelMessages(v.channel), { body: { embeds: [embed.toJSON()], allowed_mentions: { parse: [] } }, files: image ? [{ name: 'voz.jpg', data: image }] : undefined });
   }
   return list.length;
 }
@@ -250,7 +290,7 @@ async function onVoiceState(client, before, after) {
   const cfg = await loadConfig(gid, 60_000);
   const u = after.member?.user || before.member?.user;
   const states = Object.fromEntries([...after.guild.voiceStates.cache.values()].filter((v) => v.channelId).map((v) => [v.id, v.channelId]));
-  return announce(client, gid, cfg, [{ gid, uid: after.id, kind, from: before.channelId, to: after.channelId, name: after.member?.displayName || u?.username, bot: !!u?.bot }], states);
+  return announce(client, gid, cfg, [{ gid, uid: after.id, kind, from: before.channelId, to: after.channelId, name: after.member?.displayName || u?.username, avatar: after.member?.displayAvatarURL?.({ extension: 'png', size: 256 }) || null, bot: !!u?.bot }], states);
 }
 
 /** Cuánta gente hay en voz según la última conexión. */
@@ -275,6 +315,6 @@ async function createChannel(client, guild, cfg) {
   });
 }
 
-function _reset() { mem = null; last = null; running = null; companion = { at: 0, on: false }; }
+function _reset() { mem = null; last = null; places.clear(); running = null; companion = { at: 0, on: false }; }
 
 module.exports = { tick, announce, onVoiceState, createChannel, inVoice, wants, change, status: () => last, _reset };

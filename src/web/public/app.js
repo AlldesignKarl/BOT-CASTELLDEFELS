@@ -169,7 +169,7 @@
   const MOD_ART = {
     general: ['gear', '148,163,184'], botProfile: ['mask', '168,85,247'], channelLook: ['mask', '168,85,247'], commands: ['perm', '56,189,248'],
     welcome: ['rocket', '255,122,26'], goodbye: ['closed', '244,63,94'], birthdays: ['cake', '236,72,153'], verification: ['verify', '34,197,94'], rules: ['rules', '255,176,32'],
-    sanctions: ['scales', '255,176,32'], bans: ['ban', '244,63,94'], blacklist: ['ban', '244,63,94'], automod: ['robot', '56,189,248'], logs: ['scan', '34,197,94'], voice: ['announce', '34,197,94'], security: ['verify', '34,197,94'],
+    sanctions: ['scales', '255,176,32'], bans: ['ban', '244,63,94'], blacklist: ['ban', '244,63,94'], automod: ['robot', '56,189,248'], logs: ['scan', '34,197,94'], voice: ['voice', '34,197,94'], security: ['verify', '34,197,94'],
     ai: ['robot', '168,85,247'], reports: ['siren', '244,63,94'], roleRequests: ['mask', '168,85,247'], tickets: ['tickets', '56,189,248'], donations: ['donations', '56,189,248'], requests: ['gear', '148,163,184'],
     server: ['open', '34,197,94'], schedule: ['schedule', '56,189,248'], shield: ['threat', '244,63,94'], honeypot: ['trap', '255,176,32'], polls: ['poll', '168,85,247'], announcements: ['announce', '255,122,26'], suggestions: ['suggestions', '255,176,32'], giveaways: ['giveaway', '236,72,153'],
     staffTeams: ['staff', '168,85,247'], staffRatings: ['star', '255,176,32'], promotions: ['staff', '168,85,247'], inactivity: ['hourglass', '148,163,184'], shifts: ['shifts', '56,189,248'],
@@ -1311,7 +1311,7 @@
       renderPreview(preview, mod, state.draft);
       main.append(h('div.grid2', h('div', cards), h('div.sticky', h('div.card',
         h('div.card-head', tile('👁️', mod.group, 'sm'), h('div.grow', h('h3', 'Vista previa'), h('p', 'Así se verá en Discord'))),
-        preview, mod.preview?.profile ? null : h('p.preview-note', 'Las variables se sustituyen por datos de ejemplo.')))));
+        preview, mod.preview?.profile ? null : h('p.preview-note', mod.preview?.voice ? 'Ejemplo contigo. Todos los avisos llevan su imagen, con la foto y el nombre de quien entra.' : 'Las variables se sustituyen por datos de ejemplo.')))));
     } else {
       append(main, [cards]);
     }
@@ -2243,6 +2243,36 @@
           h('div.pf-h', 'Acerca de mí'),
           h('div.pf-bio', { html: md(String(c.bio || '').trim() || 'Descripción normal del bot (la de todos los servidores).') }),
           h('div.pf-note', `Así se ve en ${G.guild.name}. En los demás servidores el bot sigue igual.`))));
+      return;
+    }
+    // Avisos de voz: el mensaje como llegará, con quien está mirando de ejemplo y un canal de voz de verdad
+    if (p.voice) {
+      const off = new Set(c.ignoreChannels || []);
+      const ch = G.channels.find((x) => ['voice', 'stage'].includes(x.kind) && !off.has(x.id));
+      const name = ch?.name || 'Sala general';
+      const other = G.channels.find((x) => ['voice', 'stage'].includes(x.kind) && x.id !== ch?.id)?.name || 'Patrulla 1';
+      const who = state.me.user.globalName || state.me.user.username;
+      const mention = (t) => h('span.mention', t);
+      const message = (title, color, line, img) => h('div.dc-msg',
+        imgOr(botLook().avatar, '🤖'),
+        h('div', { style: 'min-width:0;flex:1' },
+          h('div', h('span.dc-name', botLook().name), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 20:00')),
+          h('div.dc-embed', { style: `border-left-color:${color}` }, h('div.t', title), h('div.d', line), img, G.config.general.footerText ? h('div.f', G.config.general.footerText) : null)));
+      const col = c.color || '#22C55E';
+      const src = `/api/guilds/${G.guild.id}/voice-image.png?${new URLSearchParams({ color: col, channel: name })}`;
+      const old = box.querySelector('img.voice-img');
+      let im = null;
+      if (c.image !== false) {
+        // La misma imagen se reutiliza: así no parpadea al tocar otros ajustes
+        im = old?.getAttribute('src') === src ? old : h('img.img.voice-img', { src, alt: 'Imagen del aviso' });
+        im.onerror = () => im.remove();
+      }
+      const out = [];
+      if (c.joins !== false) out.push(message('🔊 Entrada en voz', col, ['🟢 ', mention(`@${who}`), ' (', h('b', who), ') ', h('span', 'ha entrado en'), ' ', mention(`🔊 ${name}`), ' · 👥 3'], im));
+      if (c.moves !== false) out.push(message('🔀 Cambio de canal de voz', col, ['🔀 ', mention(`@${who}`), ' (', h('b', who), ') ', h('span', 'ha pasado de'), ' ', mention(`🔊 ${name}`), ' a ', mention(`🔊 ${other}`), ' · 👥 2'], out.length ? null : im));
+      if (c.leaves) out.push(message('🔇 Salida de voz', '#EF4444', ['🔴 ', mention(`@${who}`), ' (', h('b', who), ') ', h('span', 'ha salido de'), ' ', mention(`🔊 ${name}`)], out.length ? null : im));
+      if (!c.enabled || !out.length) box.replaceChildren(h('div.muted', { style: 'padding:14px' }, 'No se manda ningún aviso: activa el módulo y al menos un tipo de aviso.'));
+      else box.replaceChildren(...out);
       return;
     }
     if (p.layout && c[p.layout] === 'modern') {

@@ -236,6 +236,7 @@ select.input option, select.input optgroup { background: #111; }
 .toggle-field:hover { border-color: var(--line-2); }
 .toggle-field .lbl { margin: 0; color: var(--text); font-size: 13px; }
 .toggle-field .help { margin-top: 2px; }
+.dc-msg + .dc-msg { margin-top: 14px; }
 .voice-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .voice-head .muted { margin-right: auto; }
 .voice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; max-height: 460px; overflow-y: auto; }

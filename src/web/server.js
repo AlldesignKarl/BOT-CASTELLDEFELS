@@ -1462,6 +1462,28 @@ function createApp() {
     return res.send(buf);
   });
 
+  // Avisos de voz: la imagen tal cual la manda el bot, con quien la mira de ejemplo
+  api.get('/guilds/:guildId/voice-image.png', guildAccess, async (req, res) => {
+    const cfg = getConfig(req.guild.id);
+    const color = /^#[0-9a-f]{6}$/i.test(String(req.query.color || '')) ? String(req.query.color) : cfg.voice.color;
+    const me = req.session.user || {};
+    const channel = String(req.query.channel || '').slice(0, 100) || 'Sala general';
+    const key = JSON.stringify(['voice', req.guild.id, cfg.general?.serverName || req.guild.name, color, channel, me.id, me.avatar]);
+    let buf = verifyPreviewCache.get(key);
+    if (!buf) {
+      buf = await require('../bot/utils/scene').voiceBanner({
+        people: [{ name: me.globalName || me.username || 'Laia', avatar: me.id && me.avatar ? `https://cdn.discordapp.com/avatars/${me.id}/${me.avatar}.png?size=256` : null }],
+        total: 1, kind: 'join', channel, count: 3, accent: color,
+        serverName: cfg.general?.serverName || req.guild.name, serverIcon: req.guild.iconURL?.({ extension: 'png', size: 256 }),
+      }).catch(() => null);
+      if (!buf) return res.status(503).json({ error: 'No se pudo generar la imagen' });
+      if (verifyPreviewCache.size > 40) verifyPreviewCache.clear();
+      verifyPreviewCache.set(key, buf);
+    }
+    res.set({ 'Content-Type': imageType(buf), 'Cache-Control': 'private, max-age=300' });
+    return res.send(buf);
+  });
+
   api.get('/guilds/:guildId/donation-image.png', guildAccess, async (req, res) => {
     const q = req.query;
     const str = (x, max) => (typeof x === 'string' ? x.slice(0, max) : undefined);

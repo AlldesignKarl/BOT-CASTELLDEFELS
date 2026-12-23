@@ -18,7 +18,7 @@ const SCENES = {
   suggestions: '#FFB020', shifts: '#2F6BFF', announce: '#FF6A1F', event: '#FF6A1F', help: '#FF6A1F', locked: '#FF2B4E', unlocked: '#22C55E',
   ban: '#FF1F3D', scales: '#FFB020', robot: '#FF2B4E', siren: '#FF1F3D', bomb: '#FF2B4E', scan: '#22C55E', threat: '#FF2B4E', trap: '#FFC400',
   mask: '#A855F7', hourglass: '#FFB020', trophy: '#FFB020', coins: '#FFB020', idcard: '#3B82F6', gear: '#FF6A1F', perm: '#FF6A1F',
-  stage: '#FFFFFF', cake: '#EC4899', tree: '#22C55E', rocket: '#38BDF8', star: '#FFB020', heart: '#EC4899',
+  stage: '#FFFFFF', cake: '#EC4899', tree: '#22C55E', rocket: '#38BDF8', star: '#FFB020', heart: '#EC4899', voice: '#22C55E',
 };
 
 const cache = new Map();
@@ -571,4 +571,102 @@ async function sceneBanner(opts) {
   return canvas.toBuffer('image/jpeg', 90);
 }
 
-module.exports = { stageLeft, tiles, kicker, asset, CARD, photoStage, portrait, brandRow, tintedStage, SCENES, scene, hero, backdrop, neonRing, drawHero, chip, chips, layoutTitle, bigTitle, wrap, spaced, hud, hazard, sceneBanner, mix, readable, isHex };
+/** Barras de sonido (como un ecualizador). */
+function soundBars(ctx, x, cy, n, h, accent, seed = 0, alpha = 1) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = accent;
+  ctx.shadowColor = accent;
+  ctx.shadowBlur = 12;
+  for (let i = 0; i < n; i++) {
+    const v = 0.25 + 0.75 * Math.abs(Math.sin((i + seed) * 1.7) * Math.cos((i + seed) * 0.6));
+    roundRect(ctx, x + i * 13, cy - (h * v) / 2, 6, h * v, 3);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/**
+ * Aviso de voz (1400×560, JPEG): micrófono 3D a la derecha y, a la izquierda, quién y en qué canal.
+ * opts: { people: [{ name, avatar }], total, kind: 'join'|'move'|'leave'|'mix', channel, count, accent, serverName, serverIcon }
+ */
+async function voiceBanner(opts) {
+  const canvasLib = lib();
+  if (!canvasLib) return null;
+  const base = isHex(opts.accent) ? opts.accent : SCENES.voice;
+  const accent = readable(base);
+  const canvas = canvasLib.createCanvas(W, H);
+  const ctx = canvas.getContext('2d');
+  const people = (opts.people || []).slice(0, 5);
+  const total = Math.max(opts.total || 0, people.length);
+  const { fetchImage } = require('./images');
+  const [, ...faces] = await Promise.all([
+    backdrop(ctx, W, H, 'voice', isHex(opts.accent) ? opts.accent : null),
+    ...people.map((p) => (p.avatar ? fetchImage(p.avatar).catch(() => null) : null)),
+  ]);
+  await brandRow(ctx, 70, 54, { name: opts.serverName, icon: opts.serverIcon, eyebrow: 'Canales de voz', accent });
+
+  const verb = { join: 'Ha entrado en voz', move: 'Ha cambiado de canal', leave: 'Ha salido de voz', mix: 'Movimiento en voz' }[opts.kind] || 'Movimiento en voz';
+  const many = { join: 'Han entrado en voz', move: 'Han cambiado de canal', leave: 'Han salido de voz' }[opts.kind] || verb;
+  const letter = (p) => (cleanText(p.name || '?').trim()[0] || '?').toUpperCase();
+  let x;
+  let title;
+  if (total <= 1) {
+    portrait(ctx, faces[0], 180, 288, 96, accent, { letter: letter(people[0] || {}) });
+    x = 322;
+    title = cleanText(people[0]?.name || 'Alguien').toUpperCase() || 'ALGUIEN';
+  } else {
+    // Varias personas: fotos en fila, de derecha a izquierda para que la primera quede encima
+    for (let i = people.length - 1; i >= 0; i--) portrait(ctx, faces[i], 122 + i * 92, 212, 46, accent, { letter: letter(people[i]) });
+    if (total > people.length) {
+      ctx.font = '34px CastBlack';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`+${total - people.length}`, 122 + people.length * 92 - 22, 214);
+    }
+    x = 70;
+    title = `${total} PERSONAS`;
+  }
+  const maxW = 752 - x;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  const t = layoutTitle(ctx, title, maxW, { one: total > 1 ? 88 : 84, two: 56, min: 30 });
+  const single = total <= 1;
+  const blockTop = single ? 288 - (t.lines.length * t.size) / 2 - 18 : 320;
+  kicker(ctx, (single ? verb : many).toUpperCase(), x, blockTop, accent, maxW - 24, 25);
+  bigTitle(ctx, t.lines, x - 2, blockTop + 18 + t.size * 0.86, t.size, accent);
+
+  // Abajo: canal (o canales) y cuánta gente hay ahora
+  const channel = cleanText(opts.channel || '').replace(/^[\s·・|│┃–—\-:.]+/, '').trim() || (opts.kind === 'mix' || total > 1 ? 'Varios canales' : 'Canal de voz');
+  const y = 440;
+  let size = 26;
+  const room = opts.count ? 480 : 680;
+  ctx.font = `${size}px CastBlack`;
+  while (ctx.measureText(channel).width > room - 104 && size > 20) { size -= 1; ctx.font = `${size}px CastBlack`; }
+  let name = channel;
+  while (ctx.measureText(name).width > room - 104 && name.length > 4) name = `${name.slice(0, -2).trimEnd()}…`;
+  const w = Math.round(ctx.measureText(name).width + 104);
+  ctx.save();
+  roundRect(ctx, 70, y, w, 62, 31);
+  ctx.fillStyle = 'rgba(8,9,14,0.72)';
+  ctx.fill();
+  ctx.fillStyle = rgba(accent, 0.16);
+  ctx.fill();
+  ctx.strokeStyle = rgba(accent, 0.8);
+  ctx.lineWidth = 2;
+  ctx.shadowColor = accent;
+  ctx.shadowBlur = 16;
+  ctx.stroke();
+  ctx.restore();
+  soundBars(ctx, 96, y + 31, 4, 36, accent, 5);
+  ctx.save();
+  ctx.font = `${size}px CastBlack`;
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(name, 154, y + 33);
+  ctx.restore();
+  if (opts.count) chip(ctx, 70 + w + 14, y + 6, `${opts.count} ${opts.count === 1 ? 'conectado' : 'conectados'}`, { color: accent, size: 21, h: 50 });
+  return canvas.toBuffer('image/jpeg', 90);
+}
+
+module.exports = { voiceBanner, stageLeft, tiles, kicker, asset, CARD, photoStage, portrait, brandRow, tintedStage, SCENES, scene, hero, backdrop, neonRing, drawHero, chip, chips, layoutTitle, bigTitle, wrap, spaced, hud, hazard, sceneBanner, mix, readable, isHex };

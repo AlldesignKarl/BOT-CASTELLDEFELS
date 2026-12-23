@@ -662,6 +662,7 @@ const modules = [
     group: 'Moderación',
     description: 'Un canal donde el bot avisa de quién entra en los canales de voz. Los avisos llegan en uno o dos minutos.',
     actions: [{ id: 'create-voice-channel', label: '🔊 Crear el canal de avisos' }, { id: 'check-voice', label: '📡 Comprobar ahora' }],
+    preview: { voice: true, color: 'color' },
     fields: [
       { key: 'enabled', type: 'boolean', label: 'Activado', default: true },
       { key: 'channel', type: 'channel', label: 'Canal donde llegan los avisos', default: null, help: 'Vacío = no se avisa. Puedes crearlo con el botón de arriba (solo lo ve el staff).' },
@@ -669,6 +670,7 @@ const modules = [
       { key: 'moves', type: 'boolean', label: '🔀 Avisar cuando alguien se cambia de canal de voz', default: true },
       { key: 'leaves', type: 'boolean', label: '🔴 Avisar también cuando alguien sale', default: false },
       { key: 'ignoreChannels', type: 'channels', label: 'Canales de voz vigilados', default: [], view: 'voice', help: 'Salen solos todos los canales de voz del servidor. Apaga los que no quieras. Los que crees más adelante se vigilan automáticamente.' },
+      { key: 'image', type: 'boolean', label: '🖼️ Poner una imagen debajo del aviso (foto, nombre y canal)', default: true },
       { key: 'color', type: 'color', label: 'Color de los avisos', default: '#22C55E' },
     ],
   },
