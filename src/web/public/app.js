@@ -1114,8 +1114,11 @@
         radar(null),
         h('div.sc-main', h('div.sc-kicker', 'ASTRIX SECURITY · CENTRO DE CONTROL'), h('h2.sc-state', h('i.sc-led'), 'Conectando…'), h('p.sc-sub', 'Leyendo el estado de las protecciones…'))));
     function radar(score) {
-      const blips = Array.from({ length: 5 }, (_, i) => h('i.sc-blip', { style: `--a:${i * 71 + 20}deg;--r:${28 + ((i * 17) % 50)}%;--d:${i * 0.7}s` }));
-      return h('div.sc-radar', h('div.sc-rings'), h('div.sc-sweep'), blips, h('div.sc-core', emblem()), score ? h('button.sc-radar-tag', { onclick: () => goMod('security') }, score) : null);
+      const blips = Array.from({ length: 5 }, (_, i) => h('i.sc-blip', { style: `--k:${[0.09, 0.27, 0.46, 0.63, 0.86][i]};--r:${[0.4, 0.31, 0.43, 0.35, 0.41][i]}` }));
+      const el = h('div.sc-radar', h('div.sc-rings'), h('div.sc-sweep'), blips, h('div.sc-core', emblem()), score ? h('button.sc-radar-tag', { onclick: () => goMod('security') }, score) : null);
+      // Mismo reloj siempre: al refrescarse los datos, el haz sigue por donde iba en vez de saltar al principio
+      requestAnimationFrame(() => el.getAnimations?.({ subtree: true }).forEach((a) => { if (/^sc/.test(a.animationName || '')) a.startTime = 0; }));
+      return el;
     }
     const ago = (t) => {
       const sec = Math.max(0, Math.round((Date.now() - t) / 1000));
@@ -2367,6 +2370,19 @@
         h('div', h('span.dc-name', botLook().name), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 20:00')),
         mode === 'card' ? h('div', { style: 'max-width:520px;display:grid' }, cardPh()) : embed,
         extras)));
+    // Bienvenida: debajo, el mensaje que llega por privado
+    if (mod.key === 'welcome' && c.dmEnabled) {
+      box.append(h('div.dc-split', '✉️ Por privado'), h('div.dc-msg',
+        imgOr(state.me.bot.avatar, '🤖'),
+        h('div', { style: 'min-width:0;flex:1' },
+          h('div', h('span.dc-name', state.me.bot.name), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 20:00')),
+          h('div.dc-embed', { style: `border-left-color:${color}` },
+            c.dmTitle ? h('div.t', { html: md(c.dmTitle) }) : null,
+            h('div.d', { html: md(c.dmMessage || '') }),
+            c.dmAnimation !== false ? h('img.img', { src: '/banner/astrix.gif', alt: 'Animación de ASTRIX' }) : null,
+            G.config.general.footerText ? h('div.f', G.config.general.footerText) : null),
+          h('div.dc-buttons', h('span.dc-button.grey', '🏠 Ir al servidor')))));
+    }
   }
 
   // ───────────────────────── Páginas de datos ─────────────────────────

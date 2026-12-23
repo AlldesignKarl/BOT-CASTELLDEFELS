@@ -1,7 +1,9 @@
+const fs = require('fs');
+const path = require('path');
 const { AttachmentBuilder } = require('discord.js');
 const { getConfig } = require('../../config');
 const { makeEmbed, fill, userVars } = require('../utils/embeds');
-const { getTextChannel, dm, sendLog } = require('../utils/helpers');
+const { getTextChannel, dm, sendLog, row, linkButton } = require('../utils/helpers');
 const { memberCard, withBanner } = require('../utils/premium');
 const { botCanManageRole } = require('../utils/permissions');
 const moderation = require('./moderation');
@@ -53,6 +55,36 @@ async function buildMemberMessage(member, kind) {
   return { content, embeds: [embed], files, allowedMentions: { users: [user.id] } };
 }
 
+// Logo de ASTRIX que se rompe en píxeles y se vuelve a formar (un GIF: Discord no deja vídeos dentro del mensaje)
+let animation;
+function glitchGif() {
+  if (animation === undefined) {
+    try { animation = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'assets', 'anim', 'astrix-glitch.gif')); } catch { animation = null; }
+  }
+  return animation;
+}
+
+/** Mensaje privado de bienvenida. */
+function buildDm(member) {
+  const { guild } = member;
+  const cfg = getConfig(guild.id);
+  const c = cfg.welcome;
+  const vars = userVars(member, guild, cfg);
+  const gif = c.dmAnimation !== false ? glitchGif() : null;
+  const embed = makeEmbed(cfg, {
+    title: fill(c.dmTitle, vars),
+    description: fill(c.dmMessage, vars),
+    color: c.color,
+    thumbnail: guild.iconURL?.({ extension: 'png', size: 256 }) || null,
+    image: gif ? 'attachment://astrix.gif' : null,
+  });
+  return {
+    embeds: [embed],
+    files: gif ? [new AttachmentBuilder(gif, { name: 'astrix.gif' })] : [],
+    components: [row(linkButton(`https://discord.com/channels/${guild.id}`, 'Ir al servidor', '🏠'))],
+  };
+}
+
 /** Lista negra y roles de entrada. Devuelve false si no puede pasar. */
 async function admit(member) {
   const cfg = getConfig(member.guild.id);
@@ -83,10 +115,7 @@ async function greet(member) {
   }
 
   // 4) Mensaje privado
-  if (cfg.welcome.enabled && cfg.welcome.dmEnabled && cfg.welcome.dmMessage) {
-    const vars = userVars(member, member.guild, cfg);
-    await dm(member.user, { embeds: [makeEmbed(cfg, { title: fill(cfg.welcome.title, vars), description: fill(cfg.welcome.dmMessage, vars), color: cfg.welcome.color })] });
-  }
+  if (cfg.welcome.enabled && cfg.welcome.dmEnabled && cfg.welcome.dmMessage) await dm(member.user, buildDm(member));
 }
 
 async function onMemberJoin(member) {
@@ -140,4 +169,4 @@ async function sendTest(guild, member, kind) {
   return channel;
 }
 
-module.exports = { buildMemberMessage, admit, greet, greetMany, onMemberJoin, onMemberLeave, sendTest, sendLog };
+module.exports = { buildDm, glitchGif, buildMemberMessage, admit, greet, greetMany, onMemberJoin, onMemberLeave, sendTest, sendLog };

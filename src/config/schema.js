@@ -115,7 +115,7 @@ const modules = [
     group: 'Comunidad',
     description: 'Mensaje automático cuando alguien entra al servidor.',
     variables: ['{user}', '{user.name}', '{user.tag}', '{user.id}', '{server}', '{memberCount}', '{date}'],
-    actions: [{ id: 'test-welcome', label: 'Enviar prueba al canal' }],
+    actions: [{ id: 'test-welcome', label: 'Enviar prueba al canal' }, { id: 'test-welcome-dm', label: '✉️ Mandarme el privado de prueba' }],
     preview: { title: 'title', description: 'message', color: 'color', image: 'image', thumbnail: 'thumbnail', card: 'mode' },
     fields: [
       { key: 'enabled', type: 'boolean', label: 'Activado', default: true },
@@ -145,8 +145,10 @@ const modules = [
       { key: 'cardTitle', type: 'string', label: 'Título de la imagen generada', default: 'BIENVENIDO/A', max: 40 },
       { key: 'cardSubtitle', type: 'string', label: 'Subtítulo de la imagen generada', default: 'Eres el miembro #{memberCount}', max: 80 },
       { key: 'autoRoles', type: 'roles', label: 'Roles automáticos al entrar', default: [] },
-      { key: 'dmEnabled', type: 'boolean', label: 'Enviar también un mensaje privado', default: false },
-      { key: 'dmMessage', type: 'text', label: 'Mensaje privado', default: '¡Hola {user.name}! Gracias por unirte a **{server}**. No olvides leer la normativa y verificarte. 💙', max: 2000 },
+      { key: 'dmEnabled', type: 'boolean', section: '✉️ Mensaje por privado', label: 'Mandar un mensaje privado a quien entra', default: false, help: 'El bot le escribe por privado al entrar. Si tiene los privados cerrados, no le llega.' },
+      { key: 'dmAnimation', type: 'boolean', section: '✉️ Mensaje por privado', label: '🎬 Animación de ASTRIX debajo del mensaje', default: true },
+      { key: 'dmTitle', type: 'string', section: '✉️ Mensaje por privado', label: 'Título del privado', default: '👋 ¡Bienvenido/a a {server}!', max: 256 },
+      { key: 'dmMessage', type: 'text', section: '✉️ Mensaje por privado', label: 'Mensaje privado', default: '¡Hola {user.name}! Gracias por unirte a **{server}**.\n\n📜 Lee la normativa antes de nada.\n✅ Verifícate para ver el resto de canales.\n\nYa somos **{memberCount}** miembros. 💙', max: 2000 },
     ],
   },
 

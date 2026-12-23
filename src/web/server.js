@@ -1691,6 +1691,13 @@ function createApp() {
     const base = require('../bot/utils/storedImages').publicBase() || '';
     res.type('html').send(indexHtml.replace('content="/banner/portada.jpg"', `content="${base}/banner/portada.jpg"`));
   };
+  // Animación del privado de bienvenida (vista previa del panel)
+  app.get('/banner/astrix.gif', (_req, res) => {
+    const gif = require('../bot/modules/welcome').glitchGif();
+    if (!gif) return res.status(404).end();
+    res.set({ 'Content-Type': 'image/gif', 'Cache-Control': 'public, max-age=86400' });
+    return res.send(gif);
+  });
   app.get(['/', '/index.html'], sendIndex);
   app.use(express.static(pub, {
     index: false,
