@@ -290,6 +290,13 @@
       return renderGuild();
     }
     state.guild = null;
+    // La sesión ya no puede preguntar a Discord por tus servidores: se vuelve a entrar sola, una vez, sin pantallas
+    if (state.me.relogin && !sessionStorage.getItem('castell:relog')) {
+      sessionStorage.setItem('castell:relog', '1');
+      location.href = '/login?auto=1';
+      return $app.replaceChildren(h('div.loader', h('div.spinner'), 'Buscando tus servidores…'));
+    }
+    if (!state.me.relogin) sessionStorage.removeItem('castell:relog');
     return renderServers();
   }
 
@@ -527,6 +534,7 @@
       if (btn) btn.disabled = true;
       try {
         state.me = await api('GET', '/me?fresh=1');
+        if (state.me.relogin) { location.href = '/login?auto=1'; return; }
         if (!location.hash.startsWith('#/g/')) renderServers();
         toast('Lista de servidores actualizada', 'ok');
       } catch (e) { toast(e.message, 'error'); } finally { if (btn) btn.disabled = false; }
@@ -602,11 +610,10 @@
       details));
   }
 
-  // Al volver a la pestaña (p. ej. tras invitar el bot en otra), se actualiza la lista sola
+  // Al volver a la pestaña (p. ej. tras crear un servidor o invitar el bot en otra), se actualiza la lista sola
   let lastFocusRefresh = 0;
   window.addEventListener('focus', async () => {
     if (!state.me || state.guild || location.hash.startsWith('#/g/') || Date.now() - lastFocusRefresh < 5000) return;
-    if (!state.me.guilds.some((g) => !g.botIn || g.noAccess) && state.me.guilds.length) return;
     lastFocusRefresh = Date.now();
     try {
       state.me = await api('GET', '/me?fresh=1');

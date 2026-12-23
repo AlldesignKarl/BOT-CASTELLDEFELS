@@ -79,6 +79,40 @@ function sessionSecret() {
   return secret;
 }
 
+// Permiso de Discord del usuario (solo ver quién es y en qué servidores está). Se guarda cifrado en su sesión
+// para poder volver a pedir la lista de servidores; se borra al salir y caduca solo (7 días).
+const tokenKey = () => crypto.createHmac('sha256', sessionSecret()).update('castell-user-token-v1').digest();
+function sealToken(token) {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', tokenKey(), iv);
+  const data = Buffer.concat([c.update(token, 'utf8'), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), data]).toString('base64');
+}
+function openToken(sealed) {
+  try {
+    const b = Buffer.from(sealed, 'base64');
+    const d = crypto.createDecipheriv('aes-256-gcm', tokenKey(), b.subarray(0, 12), { authTagLength: 16 });
+    d.setAuthTag(b.subarray(12, 28));
+    return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8');
+  } catch { return null; }
+}
+const slimGuilds = (list) => list.map((g) => ({ id: g.id, name: g.name, icon: g.icon, owner: g.owner, permissions: g.permissions }));
+
+/** Vuelve a preguntar a Discord en qué servidores está el usuario (los creados o cambiados después de entrar). */
+async function refreshUserGuilds(session, force) {
+  const s = session.discord;
+  if (!s || s.until < Date.now()) return;
+  if (Date.now() - (session.guildsAt || 0) < (force ? 3_000 : 60_000)) return;
+  const token = openToken(s.token);
+  if (!token) { delete session.discord; return; }
+  const res = await fetch(`${DISCORD_API}/users/@me/guilds`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) }).catch(() => null);
+  if (res?.status === 401) { delete session.discord; return; } // ya no vale: hay que volver a entrar
+  const list = res?.ok ? await res.json().catch(() => null) : null;
+  if (!Array.isArray(list)) return; // Discord ocupado: se queda la lista que había
+  session.guilds = slimGuilds(list);
+  session.guildsAt = Date.now();
+}
+
 const BOT_PERMISSIONS = new PermissionsBitField([
   'ViewChannel', 'SendMessages', 'EmbedLinks', 'AttachFiles', 'ReadMessageHistory', 'AddReactions', 'UseExternalEmojis',
   'ManageMessages', 'ManageChannels', 'ManageRoles', 'KickMembers', 'BanMembers', 'ModerateMembers', 'MentionEveryone',
@@ -361,6 +395,23 @@ function createApp() {
    * Cambio de dirección: el bot pone en Discord su Interactions Endpoint URL en la dirección principal
    * (Discord no sigue redirecciones) y mueve allí su tarea de cron-job.org. Como mucho cada 5 minutos.
    */
+  /**
+   * Con «Requires OAuth2 Code Grant» encendido, los enlaces normales de invitación fallan
+   * («Integration requires code grant»). Se apaga y se comprueba leyendo la aplicación otra vez.
+   * Si Discord no deja, el botón «Añadir» del perfil del bot pasa a usar /invite, que sí cumple ese paso.
+   */
+  async function fixCodeGrant(app, main) {
+    const { rest } = discord.getRestClient();
+    const patch = (body) => rest.patch(Routes.currentApplication(), { body, signal: AbortSignal.timeout(10_000) }).then(() => null, (err) => String(err?.message || err).slice(0, 160));
+    const error = await patch({ bot_require_code_grant: false });
+    const now = await discord.appInfo({ force: true }).catch(() => null);
+    if (now && !now.bot_require_code_grant) { console.log('[web] «Requires OAuth2 Code Grant» apagado'); return 'ok'; }
+    const url = `${main}/invite`;
+    const linkError = app.custom_install_url === url ? null : await patch({ custom_install_url: url });
+    const after = await discord.appInfo({ force: true }).catch(() => null);
+    return { stillOn: true, error, installLink: after?.custom_install_url === url ? 'ok' : (linkError || 'no aplicado') };
+  }
+
   async function selfHeal() {
     const main = mainOrigin();
     if (!main || !(await db.lock('site:heal', 5 * 60_000).catch(() => false))) return null;
@@ -379,6 +430,7 @@ function createApp() {
       }
       discord.appInfo({ force: true }).catch(() => {});
     }
+    if (app?.bot_require_code_grant) out.codeGrant = await fixCodeGrant(app, main);
     const cron = await require('../bot/modules/cronJob').moveTo(`${main}/api/cron`).catch((err) => ({ error: err.message }));
     if (cron) out.cron = cron;
     return out;
@@ -466,7 +518,7 @@ function createApp() {
       if (!userRes.ok) throw new Error(`user ${userRes.status}`);
       const user = await userRes.json();
       const guilds = guildsRes.ok ? await guildsRes.json() : [];
-      // El token de Discord del usuario no se guarda (caduca solo). No se revoca: así Discord no vuelve a pedir permiso en cada inicio de sesión.
+      // El token no se revoca al salir: así Discord no vuelve a pedir permiso en cada inicio de sesión.
       // Tras invitar: comprobar de verdad que el bot sigue dentro (algún bot de seguridad puede expulsarlo al momento)
       const wantFull = req.session.fullAccess;
       delete req.session.fullAccess;
@@ -484,7 +536,9 @@ function createApp() {
       req.session.regenerate((err) => {
         if (err) return res.redirect('/?error=session');
         req.session.user = { id: user.id, username: user.username, globalName: user.global_name, avatar: user.avatar };
-        req.session.guilds = guilds.map((g) => ({ id: g.id, name: g.name, icon: g.icon, owner: g.owner, permissions: g.permissions }));
+        req.session.guilds = slimGuilds(guilds);
+        req.session.guildsAt = guildsRes.ok ? Date.now() : 0;
+        req.session.discord = { token: sealToken(token.access_token), until: Date.now() + (Number(token.expires_in) || 604_800) * 1000 - 60_000 };
         if (addedGuild) {
           // Recién invitado: olvidar la lista en caché para que salga ya como «Bot activo»
           botGuildsCache = { at: 0, list: [] };
@@ -640,7 +694,9 @@ function createApp() {
     try {
       const botUser = await discord.ensureUser();
       keepAlive(botAvatar.syncBotAvatar(discord.getRestClient()).catch(() => {}));
-      const inBot = new Map((await botGuilds(req.query.fresh === '1')).map((g) => [g.id, g]));
+      const fresh = req.query.fresh === '1';
+      const [botList] = await Promise.all([botGuilds(fresh), refreshUserGuilds(req.session, fresh)]);
+      const inBot = new Map(botList.map((g) => [g.id, g]));
       const list = [];
       for (const g of req.session.guilds || []) {
         const perms = BigInt(g.permissions || 0);
@@ -686,7 +742,9 @@ function createApp() {
       }
       const rank = (g) => (g.botIn && !g.noAccess ? 2 : g.botIn ? 1 : 0);
       list.sort((a, b) => rank(b) - rank(a) || a.name.localeCompare(b.name));
-      res.json({ user: req.session.user, guilds: list, botGuildCount: inBot.size, bot: {
+      // Sesión sin permiso para volver a pedir la lista (antigua o caducada): el panel vuelve a entrar solo
+      const relogin = !(req.session.discord?.until > Date.now());
+      res.json({ user: req.session.user, relogin, guilds: list, botGuildCount: inBot.size, bot: {
         id: botUser.id,
         name: botUser.globalName || botUser.username,
         avatar: botUser.displayAvatarURL({ size: 128 }),
