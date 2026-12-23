@@ -397,7 +397,8 @@ function createApp() {
    */
   /**
    * Con «Requires OAuth2 Code Grant» encendido, los enlaces normales de invitación fallan
-   * («Integration requires code grant»). Se apaga y se comprueba leyendo la aplicación otra vez.
+   * («Integration requires code grant»). Discord suele ignorar el cambio si lo pide el bot (solo lo deja al dueño
+   * en el portal): se intenta y se comprueba leyendo la aplicación otra vez.
    * Si Discord no deja, el botón «Añadir» del perfil del bot pasa a usar /invite, que sí cumple ese paso.
    */
   async function fixCodeGrant(app, main) {
@@ -407,7 +408,12 @@ function createApp() {
     const now = await discord.appInfo({ force: true }).catch(() => null);
     if (now && !now.bot_require_code_grant) { console.log('[web] «Requires OAuth2 Code Grant» apagado'); return 'ok'; }
     const url = `${main}/invite`;
-    const linkError = app.custom_install_url === url ? null : await patch({ custom_install_url: url });
+    let linkError = null;
+    if (app.custom_install_url !== url) {
+      // Discord no admite los dos a la vez. Se guarda lo que había por si hay que volver a ponerlo.
+      if (app.install_params || app.custom_install_url) await db.kvSet('site:installBefore', { install_params: app.install_params || null, custom_install_url: app.custom_install_url || null, at: Date.now() });
+      linkError = await patch({ install_params: null, custom_install_url: url });
+    }
     const after = await discord.appInfo({ force: true }).catch(() => null);
     return { stillOn: true, error, installLink: after?.custom_install_url === url ? 'ok' : (linkError || 'no aplicado') };
   }
