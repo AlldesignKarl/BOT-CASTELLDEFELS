@@ -102,7 +102,7 @@ function sanitizeField(field, value, ctx = {}) {
     case 'channels':
     case 'roles': {
       if (!Array.isArray(value)) return def;
-      return [...new Set(value.filter((v) => typeof v === 'string' && SNOWFLAKE.test(v)))].slice(0, 50);
+      return [...new Set(value.filter((v) => typeof v === 'string' && SNOWFLAKE.test(v)))].slice(0, field.type === 'channels' ? 500 : 50);
     }
     case 'list': {
       if (!Array.isArray(value)) return def;

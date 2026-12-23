@@ -668,7 +668,7 @@ const modules = [
       { key: 'joins', type: 'boolean', label: '🟢 Avisar cuando alguien entra en un canal de voz', default: true },
       { key: 'moves', type: 'boolean', label: '🔀 Avisar cuando alguien se cambia de canal de voz', default: true },
       { key: 'leaves', type: 'boolean', label: '🔴 Avisar también cuando alguien sale', default: false },
-      { key: 'ignoreChannels', type: 'channels', label: 'Canales de voz de los que no se avisa', default: [], channelTypes: [2, 13] },
+      { key: 'ignoreChannels', type: 'channels', label: 'Canales de voz vigilados', default: [], view: 'voice', help: 'Salen solos todos los canales de voz del servidor. Apaga los que no quieras. Los que crees más adelante se vigilan automáticamente.' },
       { key: 'color', type: 'color', label: 'Color de los avisos', default: '#22C55E' },
     ],
   },

@@ -236,6 +236,11 @@ select.input option, select.input optgroup { background: #111; }
 .toggle-field:hover { border-color: var(--line-2); }
 .toggle-field .lbl { margin: 0; color: var(--text); font-size: 13px; }
 .toggle-field .help { margin-top: 2px; }
+.voice-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.voice-head .muted { margin-right: auto; }
+.voice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; max-height: 460px; overflow-y: auto; }
+.voice-name { min-width: 0; }
+.voice-name > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .switch { position: relative; display: inline-block; width: 44px; height: 26px; flex: none; }
 .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
 .switch span { position: absolute; inset: 0; background: #2a2a31; border-radius: 99px; transition: .25s var(--ease); cursor: pointer; }

@@ -1651,7 +1651,7 @@
         return wrap;
       case 'roles':
       case 'channels':
-        add(label, multiPicker(f.type, obj, f.key, onChange), help);
+        add(label, f.view === 'voice' ? voiceList(obj, f.key, onChange) : multiPicker(f.type, obj, f.key, onChange), help);
         return wrap;
       case 'tags':
         add(label, tagsEditor(f, obj, onChange), help);
@@ -1892,6 +1892,34 @@
       if (box.classList.contains('open')) closePickers(); else open();
     });
     box.append(btn);
+    return box;
+  }
+
+  /** Todos los canales de voz del servidor con su interruptor. Se guardan los apagados: los nuevos entran solos. */
+  function voiceList(obj, key, onChange) {
+    const box = h('div.voice-list');
+    const list = [];
+    let group = null;
+    for (const c of state.guild.channels) {
+      if (c.type === 'category') group = c.name;
+      else if (['voice', 'stage'].includes(c.kind)) list.push({ ...c, group });
+    }
+    const draw = () => {
+      if (!list.length) { box.replaceChildren(h('div.muted', 'Este servidor no tiene canales de voz (o el bot no los ve).')); return; }
+      const off = new Set((obj[key] || []).filter((id) => list.some((c) => c.id === id)));
+      const save = (next) => { obj[key] = [...next]; onChange(); draw(); };
+      box.replaceChildren(
+        h('div.voice-head',
+          h('span.muted', `${list.length - off.size} de ${list.length} vigilados`),
+          h('button.btn.small', { type: 'button', onclick: () => save([]) }, 'Todos'),
+          h('button.btn.small.ghost', { type: 'button', onclick: () => save(list.map((c) => c.id)) }, 'Ninguno')),
+        h('div.voice-grid', list.map((c) => {
+          const input = h('input', { type: 'checkbox', checked: !off.has(c.id), 'aria-label': c.name });
+          input.addEventListener('change', () => { if (input.checked) off.delete(c.id); else off.add(c.id); save(off); });
+          return h('label.toggle-field', h('div.voice-name', h('div.lbl', `${c.kind === 'stage' ? '🎙️' : '🔊'} ${c.name}`), c.group ? h('div.help', c.group) : null), h('span.switch', input, h('span')));
+        })));
+    };
+    draw();
     return box;
   }
 
