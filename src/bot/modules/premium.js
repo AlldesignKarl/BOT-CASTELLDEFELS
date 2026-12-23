@@ -48,6 +48,13 @@ async function ownerIds(client) {
   if (ids.length) ownerMemo = { at: Date.now(), ids: [...new Set(ids)] };
   return ids;
 }
+/** Cuántas cuentas pueden entrar en la zona de creador y de dónde salen (nunca los ID). */
+async function ownerSummary(client) {
+  const app = await client.rest.get(Routes.currentApplication()).catch(() => null);
+  const ids = await ownerIds(client);
+  const main = String(app?.team?.owner_user_id || app?.owner?.id || '');
+  return { accounts: ids.length, appOwnerIncluded: !!main && ids.includes(main), fromList: !!String(process.env.BOT_OWNER_IDS || '').trim(), team: !!app?.team };
+}
 async function isOwner(client, userId) {
   return (await ownerIds(client)).includes(String(userId));
 }
@@ -254,7 +261,7 @@ function lockedText(feature) {
 
 module.exports = {
   PREMIUM_MODULES, PERKS, LIFETIME,
-  ownerIds, isOwner, status, cached, isPremium, grant, revoke, rememberServer, announce, announceChannel,
+  ownerIds, isOwner, ownerSummary, status, cached, isPremium, grant, revoke, rememberServer, announce, announceChannel,
   createCodes, listCodes, deleteCode, redeem, listServers, shop, setShop, lockedText, normalize,
   _reset() { cache.clear(); ownerMemo = { at: 0, ids: [] }; },
 };

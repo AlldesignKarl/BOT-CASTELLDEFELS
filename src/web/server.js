@@ -461,7 +461,8 @@ function createApp() {
       active: !!w?.active, lastTick: iso(w?.lastTick),
       job: j ? { enabled: j.enabled, lastExecution: iso(j.lastExecution), lastStatus: j.lastStatus, checkedAt: iso(j.at), revivedAt: iso(j.revivedAt), failed: j.error } : null,
     };
-    res.json({ ok: true, setup, cron, site: { main: mainOrigin(), login: await authBase(req).catch(() => null), ...(fixed ? { fixed } : {}) } });
+    const creators = setup.token ? await premiumMod.ownerSummary(discord.getRestClient()).catch(() => null) : null;
+    res.json({ ok: true, setup, creators, cron, site: { main: mainOrigin(), login: await authBase(req).catch(() => null), ...(fixed ? { fixed } : {}) } });
   });
 
   app.use(session({
