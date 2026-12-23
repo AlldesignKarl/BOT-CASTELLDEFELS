@@ -634,6 +634,8 @@ function createApp() {
     if (guild.ownerId === userId) return true;
     // «Panel solo para el dueño y las personas de confianza»
     if (!guard.panelAllowed(getConfig(guild.id), userId, guild.ownerId)) return false;
+    // Personas de confianza que ha puesto el dueño en Seguridad: entran aunque no sean administradoras
+    if (guard.canEditSecurity(getConfig(guild.id), userId, guild.ownerId)) return true;
     // Personas añadidas a mano al panel («Equipo del panel»): entran con cualquier cuenta, sin permisos en Discord
     if ((getConfig(guild.id).general?.dashboardUsers || []).includes(userId)) return true;
     const member = await guild.members.fetch({ user: userId, force: true }).catch(() => null);

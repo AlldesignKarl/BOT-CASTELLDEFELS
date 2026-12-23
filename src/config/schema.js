@@ -468,7 +468,7 @@ const modules = [
       { key: 'brainPauseInvites', type: 'boolean', label: 'Al cerrar: pausar las invitaciones y los mensajes privados del servidor 2 horas', default: true, section: '🧠 Cerebro de seguridad', help: 'Así no pueden entrar más cuentas del raid ni mandar privados a los miembros.' },
       { key: 'brainWebhooks', type: 'boolean', label: 'Al cerrar: borrar los webhooks que hayan creado los atacantes', default: true, section: '🧠 Cerebro de seguridad' },
       { key: 'brainReopen', type: 'number', label: 'Reabrir solo tras estos minutos sin ataques (0 = lo abre el staff)', default: 0, min: 0, max: 240, section: '🧠 Cerebro de seguridad' },
-      { key: 'trustedUsers', type: 'users', label: 'Personas de confianza', default: [], max: 25, section: '⚙️ General', help: 'El dueño del servidor siempre es de confianza. Estas personas no activan las protecciones y pueden cambiar esta sección. Pon su ID de Discord (clic derecho en el usuario → Copiar ID).' },
+      { key: 'trustedUsers', type: 'users', label: 'Personas de confianza', default: [], max: 25, section: '⚙️ General', help: 'El dueño del servidor siempre es de confianza. Estas personas entran al panel aunque no sean administradoras, no activan las protecciones y pueden cambiar esta sección. Pon su ID de Discord (clic derecho en el usuario → Copiar ID).' },
 
       { key: 'antinuke', type: 'boolean', label: 'Antinuke: frenar a quien destroza el servidor', default: true, section: '💣 Antinuke', help: 'Si alguien que no es de confianza hace muchas de estas cosas en poco tiempo, el bot le quita los permisos al momento y avisa.' },
       { key: 'nukeMinutes', type: 'number', label: 'En cuántos minutos se cuentan', default: 5, min: 1, max: 60, section: '💣 Antinuke' },
