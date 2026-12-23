@@ -48,7 +48,9 @@ function stateOf(gid) {
 async function memberRoles(client, gid, st, uid) {
   const hit = st.members.get(uid);
   if (hit && Date.now() - hit.at < MEMBER_TTL) return hit.roles;
-  const m = await client.rest.get(Routes.guildMember(gid, uid)).catch(() => null);
+  // La lista de miembros se descarga cada minuto: si está reciente, no hace falta preguntar uno a uno
+  const known = require('./memberWatch').rolesOf(gid, uid);
+  const m = known ? { roles: known } : await client.rest.get(Routes.guildMember(gid, uid)).catch(() => null);
   const roles = m ? m.roles || [] : null;
   st.members.set(uid, { roles, at: Date.now() });
   if (st.members.size > 500) st.members.delete(st.members.keys().next().value);
@@ -192,6 +194,10 @@ async function pollFlood(client, gid, cfg, st, { getGuild, now, floodOn = true, 
     if ((st.skip.get(c.id) || 0) > now) continue;
     changed.push(c);
   }
+  // Si hay más canales activos que el tope, primero los que llevan más tiempo sin leerse (ninguno se queda sin revisar)
+  st.readAt = st.readAt || new Map();
+  if (changed.length > MAX_CHANNEL_FETCH) changed.sort((x, y) => (st.readAt.get(x.id) || 0) - (st.readAt.get(y.id) || 0));
+  for (const c of changed.slice(0, MAX_CHANNEL_FETCH)) st.readAt.set(c.id, now);
   const fetched = await pool(changed.slice(0, MAX_CHANNEL_FETCH), 6, async (c) => {
     const msgs = [];
     let after = st.chans.get(c.id);
@@ -276,9 +282,10 @@ async function pollFlood(client, gid, cfg, st, { getGuild, now, floodOn = true, 
   F.detected += found.length;
   const items = [];
   const strikes = [];
+  // Todo junto y en bloque por canal: mucho más rápido si son varias personas a la vez
+  const gone = a.floodDelete ? await deleteMessages(client, found.flatMap((f) => f.hit.msgs), now) : new Set();
   for (const { uid, hit } of found) {
-    let deleted = 0;
-    if (a.floodDelete) deleted = await deleteMessages(client, hit.msgs, now);
+    const deleted = hit.msgs.filter((m) => gone.has(m.id)).length;
     const chans = [...new Set(hit.msgs.map((m) => m.channelId))].map((c) => `<#${c}>`).join(', ');
     items.push(logs.automodItem('🌊 Flood detectado', [
       `<@${uid}> ha escrito ${hit.detail} en ${chans}.`,
@@ -291,31 +298,30 @@ async function pollFlood(client, gid, cfg, st, { getGuild, now, floodOn = true, 
   return { ...out, flood: found.length, punished: punished.filter((p) => p.applied).length };
 }
 
-/** Borra mensajes (en bloque por canal; Discord no deja borrar en bloque los de más de 14 días). */
+/** Devuelve los ids borrados. Borra mensajes (en bloque por canal; Discord no deja borrar en bloque los de más de 14 días). */
 async function deleteMessages(client, msgs, now) {
-  let n = 0;
+  const gone = new Set();
   const byChannel = new Map();
   for (const m of msgs) {
     if (!byChannel.has(m.channelId)) byChannel.set(m.channelId, []);
     byChannel.get(m.channelId).push(m.id);
   }
-  for (const [ch, ids] of byChannel) {
+  await pool([...byChannel], 5, async ([ch, ids]) => {
     const fresh = ids.filter((id) => now - logs.snowflakeTime(id) < 13 * 86_400_000);
     try {
       if (fresh.length >= 2) {
         for (let i = 0; i < fresh.length; i += 100) {
           await client.rest.post(Routes.channelBulkDelete(ch), { body: { messages: fresh.slice(i, i + 100) }, reason: 'Automoderación: flood' });
         }
-        n += fresh.length;
       } else if (fresh.length === 1) {
         await client.rest.delete(Routes.channelMessage(ch, fresh[0]), { reason: 'Automoderación: flood' });
-        n += 1;
       }
+      fresh.forEach((id) => gone.add(id));
     } catch (err) {
       console.error('[automod] borrar flood', ch, err?.code || '', err?.message || err);
     }
-  }
-  return n;
+  });
+  return gone;
 }
 
 // ───────────────────────── Revisión ─────────────────────────

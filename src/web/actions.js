@@ -83,6 +83,35 @@ const ACTIONS = {
     await honeypot.publishWarning(guild, getConfig(guild.id), ch.id).catch(() => {});
     return { message: `Canal trampa creado: #${ch.name}, con el aviso publicado y fijado. Ya está vigilado: quien escriba ahí será sancionado.`, config: next };
   },
+  'create-voice-channel': async ({ guild }) => {
+    const { setModule } = require('../config');
+    const cfg = getConfig(guild.id);
+    const ch = await require('../bot/modules/voiceWatch').createChannel(guild.client, guild, cfg).catch((e) => { throw new Error(e?.code === 50013 ? 'El bot no tiene permiso para crear canales (necesita «Gestionar canales»).' : `No se ha podido crear el canal: ${e.message}`); });
+    const next = await setModule(guild.id, 'voice', { ...cfg.voice, enabled: true, channel: ch.id });
+    return { message: `Canal creado: #${ch.name} (solo lo ven el staff y el bot).`, config: next };
+  },
+  'check-voice': async ({ guild }) => {
+    const voice = require('../bot/modules/voiceWatch');
+    if (!voice.wants(getConfig(guild.id))) throw new Error('Primero elige el canal de los avisos (o créalo con el botón) y guarda.');
+    const r = await voice.tick(guild.client, { listBotGuilds: require('../discord/client').listBotGuilds, force: true });
+    if (r.error) throw new Error(`No se ha podido conectar con la voz de Discord: ${r.error}. Prueba otra vez en un minuto.`);
+    if (r.limited) throw new Error('El bot ha agotado las conexiones de hoy con Discord. Volverá a avisar solo cuando se renueven.');
+    if (r.waiting) throw new Error('Se está preparando la conexión. Prueba otra vez en unos minutos.');
+    if (r.companion) return { message: 'La pieza 24/7 está encendida: los avisos salen al instante.' };
+    const n = voice.inVoice(guild.id);
+    return { message: `Conectado: ahora mismo hay ${n} ${n === 1 ? 'persona' : 'personas'} en voz. Avisos enviados: ${r.sent}.` };
+  },
+  // Mudanza: durante 24 h puede entrar mucha gente de golpe sin que el antirraid la eche
+  'moving-on': async ({ guild, userId }) => {
+    const guard = require('../bot/modules/guard');
+    const until = await guard.setMoving(guild.id, 24, userId);
+    await guard.alert(guild.client, getConfig(guild.id), { title: '🚚 Modo mudanza activado', head: guard.head('MODO MUDANZA', '24 HORAS', 'ENTRADAS MASIVAS PERMITIDAS', false), lines: [`Activado por <@${userId}>. Se apaga solo <t:${Math.floor(until / 1000)}:R>.`, '', '➜ Las cuentas de menos de 7 días sí cuentan como raid.'] }).catch(() => {});
+    return { message: 'Modo mudanza activado 24 horas: puede entrar mucha gente de golpe. El resto de la seguridad sigue encendida y las cuentas de menos de 7 días se vigilan igual.' };
+  },
+  'moving-off': async ({ guild }) => {
+    await require('../bot/modules/guard').setMoving(guild.id, 0);
+    return { message: 'Modo mudanza terminado: el antirraid vuelve a la normalidad.' };
+  },
   'create-lockdown-channel': async ({ guild }) => {
     const { setModule } = require('../config');
     const lockdown = require('../bot/modules/lockdown');

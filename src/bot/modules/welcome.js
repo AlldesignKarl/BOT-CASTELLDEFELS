@@ -2,7 +2,7 @@ const { AttachmentBuilder } = require('discord.js');
 const { getConfig } = require('../../config');
 const { makeEmbed, fill, userVars } = require('../utils/embeds');
 const { getTextChannel, dm, sendLog } = require('../utils/helpers');
-const { memberCard } = require('../utils/premium');
+const { memberCard, withBanner } = require('../utils/premium');
 const { botCanManageRole } = require('../utils/permissions');
 const moderation = require('./moderation');
 
@@ -53,7 +53,8 @@ async function buildMemberMessage(member, kind) {
   return { content, embeds: [embed], files, allowedMentions: { users: [user.id] } };
 }
 
-async function onMemberJoin(member) {
+/** Lista negra y roles de entrada. Devuelve false si no puede pasar. */
+async function admit(member) {
   const cfg = getConfig(member.guild.id);
 
   // 1) Blacklist: si está en la lista negra se aplica la acción y no se da la bienvenida
@@ -61,7 +62,7 @@ async function onMemberJoin(member) {
     console.error('[blacklist]', e?.message);
     return false;
   });
-  if (blocked) return;
+  if (blocked) return false;
 
   // 2) Rol de no verificado + roles automáticos
   const roles = [...cfg.welcome.autoRoles];
@@ -69,6 +70,12 @@ async function onMemberJoin(member) {
   const valid = roles.filter((r) => botCanManageRole(member.guild, r));
   if (valid.length) await member.roles.add(valid, 'Roles automáticos de entrada').catch((e) => console.error('[autoroles]', e?.message));
 
+  return true;
+}
+
+/** Mensaje de bienvenida (y privado) para una persona. */
+async function greet(member) {
+  const cfg = getConfig(member.guild.id);
   // 3) Mensaje de bienvenida
   if (cfg.welcome.enabled && cfg.welcome.channel) {
     const channel = await getTextChannel(member.guild, cfg.welcome.channel);
@@ -80,6 +87,37 @@ async function onMemberJoin(member) {
     const vars = userVars(member, member.guild, cfg);
     await dm(member.user, { embeds: [makeEmbed(cfg, { title: fill(cfg.welcome.title, vars), description: fill(cfg.welcome.dmMessage, vars), color: cfg.welcome.color })] });
   }
+}
+
+async function onMemberJoin(member) {
+  if (await admit(member)) await greet(member);
+}
+
+/**
+ * Entra mucha gente de golpe (una mudanza): un solo mensaje para todos en vez de decenas de imágenes,
+ * que Discord frenaría. Sin privados: mandar muchos seguidos hace que Discord marque al bot como spam.
+ */
+async function greetMany(guild, ids) {
+  const cfg = getConfig(guild.id);
+  const c = cfg.welcome;
+  if (!c.enabled || !c.channel || !ids.length) return 0;
+  const channel = await getTextChannel(guild, c.channel);
+  if (!channel) return 0;
+  const vars = { ...userVars(null, guild, cfg), user: '**todos**', 'user.name': 'todos', 'user.tag': 'todos', 'user.id': '' };
+  let sent = 0;
+  for (let i = 0; i < ids.length; i += 80) {
+    const part = ids.slice(i, i + 80);
+    const embed = makeEmbed(cfg, {
+      title: `👋 ¡Bienvenidos! ${part.length === 1 ? 'Una persona nueva' : `${part.length} personas nuevas`}`,
+      description: fill(c.message, vars),
+      color: c.color,
+      image: c.image || null,
+    });
+    const payload = { content: c.mention ? part.map((id) => `<@${id}>`).join(' ') : undefined, embeds: [embed], allowedMentions: { users: part } };
+    const full = c.mode === 'embed' ? payload : await withBanner(guild, payload, { kind: 'verify', eyebrow: 'Nuevos miembros', title: '¡Bienvenidos!', subtitle: `Ya somos ${guild.memberCount} personas` });
+    await channel.send(full).then(() => { sent += part.length; }).catch((e) => console.error('[bienvenida]', e?.message));
+  }
+  return sent;
 }
 
 async function onMemberLeave(member) {
@@ -102,4 +140,4 @@ async function sendTest(guild, member, kind) {
   return channel;
 }
 
-module.exports = { buildMemberMessage, onMemberJoin, onMemberLeave, sendTest, sendLog };
+module.exports = { buildMemberMessage, admit, greet, greetMany, onMemberJoin, onMemberLeave, sendTest, sendLog };

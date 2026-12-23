@@ -322,6 +322,8 @@ function createApp() {
         const avatarP = botAvatar.syncBotAvatar(client).catch(() => null);
         // Icono de la aplicación (lista de comandos) y descripción del bot: también solo la primera vez
         const profileP = botAvatar.syncAppProfile(client).catch(() => null);
+        // Avisos de voz: se conecta un momento y recoge quién ha entrado desde la última vez
+        const voiceP = require('../bot/modules/voiceWatch').tick(client, { listBotGuilds: discord.listBotGuilds });
         const [members, moderation] = await Promise.all([
           memberWatch.watchAll(client, {
             listBotGuilds: discord.listBotGuilds,
@@ -335,9 +337,10 @@ function createApp() {
         // ER:LC en directo (servidores Premium con la clave puesta): estado y registros del juego
         const erlcRes = await require('../bot/modules/erlc').tickAll(client, { listBotGuilds: discord.listBotGuilds, hydrateGuild: discord.hydrateGuild })
           .catch((e) => { console.error('[erlc]', e?.message || e); return {}; });
+        const voice = await voiceP;
         // Si la revisión ha tardado, otra pasada rápida por los canales trampa antes de acabar
         const trap = Date.now() - started > 12_000 ? await modWatch.trapAll(client, trapOpts).catch(() => ({})) : await trapFirst;
-        return { ran: members.tasks, members, moderation, erlc: erlcRes, trap, avatar: await avatarP, profile: await profileP };
+        return { ran: members.tasks, members, moderation, voice, erlc: erlcRes, trap, avatar: await avatarP, profile: await profileP };
       })();
       // Responde como mucho en 20 s (los avisos externos cortan a los 30 s) y sigue trabajando en segundo plano
       const result = await Promise.race([work, new Promise((r) => { setTimeout(() => r(null), 20_000); })]);
@@ -347,7 +350,7 @@ function createApp() {
       }
       const summary = {};
       for (const [id, r] of Object.entries(result.members?.guilds || {})) summary[id] = r;
-      return res.json({ ok: true, tasks: result.ran, members: summary, moderation: result.moderation, avatar: result.avatar || undefined, profile: result.profile || undefined, erlc: result.erlc && Object.keys(result.erlc).length ? result.erlc : undefined });
+      return res.json({ ok: true, tasks: result.ran, members: summary, moderation: result.moderation, voice: result.voice, avatar: result.avatar || undefined, profile: result.profile || undefined, erlc: result.erlc && Object.keys(result.erlc).length ? result.erlc : undefined });
     } catch (err) {
       console.error('[cron]', err);
       return res.status(500).json({ error: 'Error ejecutando las tareas' });
@@ -963,7 +966,7 @@ function createApp() {
 
   api.post('/guilds/:guildId/actions/:action', writeLimit, guildAccess, async (req, res) => {
     // Las acciones de seguridad (modo máximo, canal antirraid y canal trampa) son solo para el dueño y la gente de confianza
-    if (['shield-max', 'create-shield-channel', 'create-honeypot', 'create-lockdown-channel', 'test-lockdown-notice'].includes(req.params.action) && !guard.canEditSecurity(getConfig(req.guild.id), req.session.user.id, req.guild.ownerId)
+    if (['shield-max', 'create-shield-channel', 'create-honeypot', 'create-lockdown-channel', 'test-lockdown-notice', 'moving-on', 'moving-off'].includes(req.params.action) && !guard.canEditSecurity(getConfig(req.guild.id), req.session.user.id, req.guild.ownerId)
       && !(await premiumMod.isOwner(discord.getRestClient(), req.session.user.id).catch(() => false))) {
       return res.status(403).json({ error: 'Solo el dueño del servidor, las personas de confianza y el creador del bot pueden tocar la seguridad.' });
     }
@@ -1282,6 +1285,7 @@ function createApp() {
       missing,
       above,
       lockdownUntil: await guard.lockdownStatus(g.id),
+      movingUntil: await guard.movingUntil(g.id),
       alertChannel: guard.alertChannel(cfg),
     };
   }

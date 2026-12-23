@@ -490,17 +490,22 @@ async function remindEvents(client, now) {
     const at = Number(ev.starts_at) - mins * 60_000;
     // Apagado, todavía no toca, o se creó con menos margen que el propio aviso
     if (!mins || at > now || Number(ev.created_at) > at) continue;
-    const going = (await db.all("SELECT user_id FROM event_rsvps WHERE event_id = ? AND status = 'yes'", ev.id)).map((r) => r.user_id).slice(0, 80);
+    const going = (await db.all("SELECT user_id FROM event_rsvps WHERE event_id = ? AND status = 'yes'", ev.id)).map((r) => r.user_id).slice(0, 400);
     if (!going.length || !(await db.lock(`evrem:${ev.id}`, 86_400_000))) continue;
     const ch = await getTextChannel(guild, ev.channel_id);
     if (!ch) continue;
     const link = ev.message_id ? `https://discord.com/channels/${guild.id}/${ev.channel_id}/${ev.message_id}` : null;
-    await ch.send({
-      content: going.map((u) => `<@${u}>`).join(' '),
-      embeds: [makeEmbed(cfg, { title: `⏰ ${truncate(ev.title, 200)}`, description: `¡Empieza ${ts(ev.starts_at, 'R')}!${ev.location ? `\n📍 ${ev.location}` : ''}`, color: cfg.announcements.eventColor })],
-      components: link ? [row(linkButton(link, 'Ver el evento', '📅'))] : [],
-      allowedMentions: { users: going },
-    }).catch((e) => console.error('[eventos] aviso', e.message));
+    // Discord admite 2000 letras por mensaje (unas 80 menciones): la ficha va en el último
+    for (let i = 0; i < going.length; i += 80) {
+      const part = going.slice(i, i + 80);
+      const last = i + 80 >= going.length;
+      await ch.send({
+        content: part.map((u) => `<@${u}>`).join(' '),
+        embeds: last ? [makeEmbed(cfg, { title: `⏰ ${truncate(ev.title, 200)}`, description: `¡Empieza ${ts(ev.starts_at, 'R')}!${ev.location ? `\n📍 ${ev.location}` : ''}`, color: cfg.announcements.eventColor })] : [],
+        components: last && link ? [row(linkButton(link, 'Ver el evento', '📅'))] : [],
+        allowedMentions: { users: part },
+      }).catch((e) => console.error('[eventos] aviso', e.message));
+    }
   }
 }
 

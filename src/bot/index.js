@@ -66,6 +66,7 @@ async function startBot() {
         GatewayIntentBits.Guilds,
         GatewayIntentBits.GuildMembers,
         GatewayIntentBits.GuildModeration,
+        GatewayIntentBits.GuildVoiceStates, // avisos de voz
         GatewayIntentBits.GuildMessages, // canal trampa, escudo e IA al instante
         ...(withContent ? [GatewayIntentBits.MessageContent] : []),
       ],
@@ -118,6 +119,7 @@ async function startBot() {
       await logs.onLeave(client, m.guild.id, { id: m.user.id, username: m.user.username, global_name: m.user.globalName, avatar: m.user.avatar }, m.joinedAt?.toISOString() || null);
     }));
     client.on(Events.GuildMemberUpdate, (o, n) => withConfig(n.guild.id, 'roles', () => staff.onMemberRolesChanged(o, n)));
+    client.on(Events.VoiceStateUpdate, (o, n) => require('./modules/voiceWatch').onVoiceState(client, o, n).catch((e) => console.error('[voz]', e?.message || e)));
     client.on(Events.ChannelDelete, (ch) => {
       if (ch.guild) withConfig(ch.guild.id, 'canales', () => tickets.onChannelDelete(ch));
     });

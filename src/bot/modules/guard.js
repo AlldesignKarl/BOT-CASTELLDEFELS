@@ -610,10 +610,15 @@ const plainRes = (t) => String(t).replace(/^[^\p{L}]+/u, '').toUpperCase();
  * Revisa a quien acaba de entrar. `members` son datos de Discord ({ user, joined_at }).
  * Devuelve el conjunto de IDs que se han expulsado (para no darles la bienvenida).
  */
-async function onJoins(client, gid, cfg, members, { now = Date.now(), ownerId = null, allMembers = null } = {}) {
+async function onJoins(client, gid, cfg, members, { now = Date.now(), ownerId = null, allMembers = null, deadline = Date.now() + 30_000 } = {}) {
   const removed = new Set();
-  if (!wantsJoins(cfg) || !members?.length) return removed;
+  if (!wantsJoins(cfg)) return removed;
   const s = cfg.security;
+  if (!members?.length) {
+    // Nadie nuevo, pero puede quedar gente de un raid por echar
+    if (s.antiraid) await drainRaid(client, gid, cfg, { now, deadline });
+    return removed;
+  }
   const humans = members.filter((m) => m?.user?.id && !m.user.bot);
   if (!humans.length) return removed;
   const results = [];
@@ -647,11 +652,11 @@ async function onJoins(client, gid, cfg, members, { now = Date.now(), ownerId = 
     }
   }
 
-  if (s.antiraid) await raidCheck(client, gid, cfg, humans, removed, now);
+  if (s.antiraid) await raidCheck(client, gid, cfg, humans, removed, now, deadline);
 
   // 🎭 Suplantación: nombres del dueño, del staff, del bot o con «admin», «moderador»…
   if (s.impersonation) {
-    const left = humans.filter((m) => !removed.has(m.user.id)).slice(0, 30);
+    const left = humans.filter((m) => !removed.has(m.user.id)).slice(0, 300);
     if (left.length) {
       const owner = ownerId || (await client.rest.get(Routes.guild(gid)).catch(() => null))?.owner_id || null;
       for (const m of left) {
@@ -664,79 +669,141 @@ async function onJoins(client, gid, cfg, members, { now = Date.now(), ownerId = 
   return removed;
 }
 
-/** Antirraid: muchas entradas seguidas → cierre unos minutos. Añade a `removed` a quien se expulsa. */
-async function raidCheck(client, gid, cfg, humans, removed, now) {
+const raidQKey = (gid) => `guard:raidq:${gid}`;
+const raidOutKey = (gid) => `guard:raidout:${gid}`;
+const movingKey = (gid) => `guard:moving:${gid}`;
+const YOUNG_MS = 7 * 86_400_000;
+
+/** Cuentas expulsadas (o por expulsar) por el antirraid en la última hora: ni bienvenida ni despedida. */
+async function raidOut(gid) {
+  return new Set((await db.kvGet(raidOutKey(gid)).catch(() => null))?.ids || []);
+}
+/** ¿Quedan cuentas de un raid por echar? */
+async function raidPending(gid) {
+  return ((await db.kvGet(raidQKey(gid)).catch(() => null))?.list || []).length;
+}
+
+/** Modo mudanza: hasta cuándo se permiten entradas masivas (null = apagado). */
+async function movingUntil(gid, now = Date.now()) {
+  const m = await db.kvGet(movingKey(gid)).catch(() => null);
+  return m?.until > now ? m.until : null;
+}
+async function setMoving(gid, hours, by) {
+  if (!hours) { await db.kvDel(movingKey(gid)); return null; }
+  const until = Date.now() + Math.min(72, hours) * 3_600_000;
+  await db.kvSet(movingKey(gid), { until, by }, until - Date.now());
+  // Si justo había un cierre por raid, se levanta y se deja de echar a gente
+  await db.kvDel(`guard:lockdown:${gid}`);
+  // …y quien estaba a punto de salir pasa a la cola de bienvenida (con sus roles)
+  const saved = (await db.kvGet(raidQKey(gid)).catch(() => null))?.list || [];
+  if (saved.length) await require('./memberWatch').queueAdd(gid, saved.map((x) => ({ id: x.id, j: '' })));
+  await db.kvDel(raidQKey(gid));
+  await db.kvDel(raidOutKey(gid));
+  await db.kvDel(`guard:joins:${gid}`);
+  return until;
+}
+
+/** Echa (o aísla) a las cuentas del raid que quedan en cola, hasta `deadline`. */
+async function drainRaid(client, gid, cfg, { now, deadline, max = Infinity }) {
   const s = cfg.security;
-  const rest = humans.filter((m) => !removed.has(m.user.id));
+  let list = (await db.kvGet(raidQKey(gid)).catch(() => null))?.list || [];
+  const out = { done: 0, failed: [] };
+  if (!list.length || s.raidAction === 'alert') return out;
+  const finished = new Set();
+  for (const x of list) {
+    if (out.done + out.failed.length >= max || Date.now() > deadline) break;
+    finished.add(`${x.id}:${x.t}`);
+    if (!(await db.lock(`guard:raidhit:${gid}:${x.id}:${x.t}`, 60 * 60_000))) continue;
+    try {
+      if (s.raidAction === 'timeout') {
+        await client.rest.patch(Routes.guildMember(gid, x.id), { body: { communication_disabled_until: new Date(now + 3_600_000).toISOString() }, reason: reasonText('antirraid') });
+      } else {
+        await client.rest.delete(Routes.guildMember(gid, x.id), { reason: reasonText('antirraid') });
+      }
+      out.done++;
+    } catch (err) {
+      if (err?.status !== 404) out.failed.push(errText(err));
+    }
+  }
+  list = ((await db.kvGet(raidQKey(gid)).catch(() => null))?.list || []).filter((x) => !finished.has(`${x.id}:${x.t}`));
+  if (list.length) await db.kvSet(raidQKey(gid), { list }, 30 * 60_000); else await db.kvDel(raidQKey(gid));
+  return out;
+}
+
+/** Antirraid: muchas entradas seguidas → cierre unos minutos. Añade a `removed` a quien se expulsa. */
+async function raidCheck(client, gid, cfg, humans, removed, now, deadline = Date.now() + 30_000) {
+  const s = cfg.security;
+  let rest = humans.filter((m) => !removed.has(m.user.id));
+  // Modo mudanza: solo cuentan como raid las cuentas recién creadas
+  if (await movingUntil(gid, now)) rest = rest.filter((m) => now - snowflakeTime(m.user.id) < YOUNG_MS);
   // Se guardan las entradas recientes (de esta y de revisiones anteriores) para ver si hay un raid
   const key = `guard:joins:${gid}`;
   const windowMs = s.raidSeconds * 1000;
-  const prev = (await db.kvGet(key).catch(() => null))?.list || [];
-  const seen = new Set(prev.map((x) => x.id));
-  const list = [...prev];
-  for (const m of rest) {
-    if (seen.has(m.user.id)) continue;
-    list.push({ id: m.user.id, t: Date.parse(m.joined_at || '') || now });
-  }
-  const kept = list.filter((x) => now - x.t < Math.max(windowMs, 10 * 60_000)).sort((a, b) => a.t - b.t).slice(-500);
-  await db.kvSet(key, { list: kept }, 15 * 60_000).catch(() => {});
+  const byId = new Map(((await db.kvGet(key).catch(() => null))?.list || []).map((x) => [x.id, x]));
+  const fresh = rest.map((m) => ({ id: m.user.id, t: Date.parse(m.joined_at || '') || now }));
+  for (const x of fresh) if (!(byId.get(x.id)?.t >= x.t)) byId.set(x.id, x); // si vuelve a entrar, cuenta otra vez
+  const kept = [...byId.values()].filter((x) => now - x.t < Math.max(windowMs, 10 * 60_000)).sort((a, b) => a.t - b.t).slice(-2000);
+  if (fresh.length) await db.kvSet(key, { list: kept }, 15 * 60_000).catch(() => {});
 
-  // ¿Hay algún tramo de `raidSeconds` con `raidJoins` entradas o más?
-  let raidGroup = null;
+  // Todas las cuentas que caen en algún tramo de `raidSeconds` con `raidJoins` entradas o más
+  const inRaid = new Set();
+  let peak = 0;
   for (let i = 0, j = 0; j < kept.length; j++) {
     while (kept[j].t - kept[i].t > windowMs) i++;
-    if (j - i + 1 >= s.raidJoins) raidGroup = kept.slice(i, j + 1);
+    if (j - i + 1 >= s.raidJoins) {
+      peak = Math.max(peak, j - i + 1);
+      for (let k = j; k >= i && !inRaid.has(kept[k].id); k--) inRaid.add(kept[k].id);
+    }
   }
+  const raidGroup = inRaid.size ? kept.filter((x) => inRaid.has(x.id)) : null;
   const lockKey = `guard:lockdown:${gid}`;
   let lock = await db.kvGet(lockKey).catch(() => null);
   let started = false;
-  if (raidGroup && !(lock?.until > now)) {
+  if (raidGroup && fresh.length && !(lock?.until > now)) {
     lock = { until: now + s.lockdownMinutes * 60_000, at: now };
     await db.kvSet(lockKey, lock, s.lockdownMinutes * 60_000).catch(() => {});
     // Una sola alerta por raid aunque haya dos instancias a la vez (se identifica por la primera cuenta)
     started = await db.lock(`guard:raidalert:${gid}:${raidGroup[0].id}`, 30 * 60_000);
   }
-  if (!(lock?.until > now)) return;
 
-  // Cierre activo: a quien ha entrado en el raid y a quien entra ahora
-  const targets = new Set([...(raidGroup || []).map((x) => x.id), ...rest.map((m) => m.user.id)]);
-  let done = 0;
-  const failed = [];
-  if (s.raidAction !== 'alert') {
-    for (const id of [...targets].slice(0, 60)) {
-      if (!(await db.lock(`guard:raidhit:${gid}:${id}`, 60 * 60_000))) continue;
-      try {
-        if (s.raidAction === 'timeout') {
-          await client.rest.patch(Routes.guildMember(gid, id), { body: { communication_disabled_until: new Date(now + 3_600_000).toISOString() }, reason: reasonText('antirraid') });
-        } else {
-          await client.rest.delete(Routes.guildMember(gid, id), { reason: reasonText('antirraid') });
-          removed.add(id);
-        }
-        done++;
-      } catch (err) {
-        if (err?.status !== 404) failed.push(errText(err));
-      }
+  const act = s.raidAction !== 'alert';
+  if (act && lock?.until > now) {
+    // Cierre activo: a quien ha entrado en el raid y a quien entra ahora, sin dejarse a nadie
+    const list = (await db.kvGet(raidQKey(gid)).catch(() => null))?.list || [];
+    const have = new Set(list.map((x) => `${x.id}:${x.t}`));
+    const add = [...(raidGroup || []), ...fresh].filter((x) => !have.has(`${x.id}:${x.t}`) && have.add(`${x.id}:${x.t}`));
+    if (add.length) await db.kvSet(raidQKey(gid), { list: [...list, ...add] }, 30 * 60_000);
+    if (s.raidAction !== 'timeout') {
+      const outs = await raidOut(gid);
+      for (const x of add) { removed.add(x.id); outs.add(x.id); }
+      await db.kvSet(raidOutKey(gid), { ids: [...outs].slice(-3000) }, 60 * 60_000).catch(() => {});
     }
   }
+  // Primero unas pocas y la alerta enseguida; después, el resto
+  const first = await drainRaid(client, gid, cfg, { now, deadline, max: started ? 15 : Infinity });
   if (started) {
-    await require('./brain').signal(client, gid, cfg, { kind: 'raid', accounts: raidGroup.map((x) => x.id), detail: `${raidGroup.length} cuentas en ${s.raidSeconds} s` }, { now })
+    await require('./brain').signal(client, gid, cfg, { kind: 'raid', accounts: raidGroup.map((x) => x.id), detail: `${peak} cuentas en ${s.raidSeconds} s` }, { now })
       .catch((e) => console.error('[cerebro]', e?.message || e));
     const verb = s.raidAction === 'kick' ? 'expulsado' : s.raidAction === 'timeout' ? 'aislado 1 h' : null;
+    const left = await raidPending(gid);
     await alert(client, cfg, {
       gid,
       title: '🚪 Raid detectado',
       kind: 'raid',
-      head: head('RAID DE CUENTAS', `${raidGroup.length} cuentas en ${s.raidSeconds} s`, verb ? `CIERRE ${s.lockdownMinutes} MIN · ${verb.toUpperCase()}` : 'SOLO AVISO', !!verb),
+      head: head('RAID DE CUENTAS', `${peak} cuentas en ${s.raidSeconds} s`, verb ? `CIERRE ${s.lockdownMinutes} MIN · ${verb.toUpperCase()}` : 'SOLO AVISO', !!verb),
       lines: [
-        `Han entrado **${raidGroup.length} cuentas** en menos de ${s.raidSeconds} s.`,
+        `Han entrado **${raidGroup.length} cuentas** muy seguidas (${peak} en ${s.raidSeconds} s).`,
         '',
         `➜ 🔒 **Cierre:** ${s.lockdownMinutes} min · ${verb ? `a quien entre se le ${verb === 'expulsado' ? 'expulsa' : 'aísla 1 h'}` : 'solo aviso'}`,
-        verb ? `➜ ⚡ **Por ahora:** ${done} ${verb}${failed.length ? ` · ${failed.length} sin poder (${failed[0]})` : ''}` : null,
-        `➜ 👥 **Cuentas:** ${raidGroup.slice(-20).map((x) => `<@${x.id}>`).join(' ')}`,
+        verb ? `➜ ⚡ **Por ahora:** ${first.done} ${verb}${left ? ` · quedan ${left}, sigo con ellas` : ''}${first.failed.length ? ` · ${first.failed.length} sin poder (${first.failed[0]})` : ''}` : null,
+        `➜ 👥 **Cuentas:** ${raidGroup.slice(-20).map((x) => `<@${x.id}>`).join(' ')}${raidGroup.length > 20 ? ` y ${raidGroup.length - 20} más` : ''}`,
+        '',
+        '➜ 🚚 **¿Es gente vuestra?** Panel → Seguridad → «Modo mudanza».',
       ],
     });
-  } else if (done || failed.length) {
-    console.log(`[seguridad] cierre por raid en ${gid}: ${done} más`);
+    await drainRaid(client, gid, cfg, { now, deadline });
+  } else if (first.done || first.failed.length) {
+    console.log(`[seguridad] cierre por raid en ${gid}: ${first.done} más`);
   }
 }
 
@@ -783,7 +850,7 @@ function panelAllowed(cfg, uid, ownerId) {
 }
 
 module.exports = {
-  on, premiumOk, trusted, wantsAudit, wantsJoins, alertChannel, onAuditEntries, onJoins, lockdownStatus,
+  on, premiumOk, trusted, wantsAudit, wantsJoins, alertChannel, onAuditEntries, onJoins, lockdownStatus, raidOut, raidPending, movingUntil, setMoving,
   checkImpersonation, impersonates, normName, permList, DANGER_EVERYONE, DANGER_ROLE, alert, head,
   commandAllowed, canEditSecurity, panelAllowed, _cmdHits: cmdHits,
 };

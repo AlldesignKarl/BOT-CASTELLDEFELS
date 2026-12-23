@@ -199,7 +199,10 @@ async function addStrikes(client, guildId, list, { getGuild } = {}) {
     byUser.get(s.userId).push(s);
   }
   const results = [];
-  for (const [userId, strikes] of byUser) {
+  const items = [];
+  // Ataque de muchas personas a la vez: de cuatro en cuatro y sin privados, para que dé tiempo a frenar a todas
+  const crowd = byUser.size > 10;
+  const one = async ([userId, strikes]) => {
     for (const s of strikes) {
       await db.run('INSERT INTO automod_strikes (guild_id, user_id, kind, detail, created_at) VALUES (?, ?, ?, ?, ?)', guildId, userId, s.kind, String(s.detail || '').slice(0, 300), now);
     }
@@ -208,35 +211,38 @@ async function addStrikes(client, guildId, list, { getGuild } = {}) {
     const summary = rows.map((r) => `${KIND_NAMES[r.kind] || r.kind} ×${r.n}`).join(', ');
     const res = { userId, count, summary, applied: null };
     results.push(res);
-    if (!a.enabled || !a.punish) continue;
+    if (!a.enabled || !a.punish) return;
     const step = reachedStep(a.steps, count);
-    if (!step) continue;
+    if (!step) return;
     // Cada escalón se aplica una sola vez dentro de la ventana (aunque haya dos instancias a la vez)
-    if (!(await db.lock(`am:step:${guildId}:${userId}:${step.i}:${step.strikes}`, windowMs))) continue;
+    if (!(await db.lock(`am:step:${guildId}:${userId}:${step.i}:${step.strikes}`, windowMs))) return;
     try {
-      res.applied = await punish(client, guildId, userId, step, { count, summary, cfg, getGuild });
+      res.applied = await punish(client, guildId, userId, step, { count, summary, cfg, getGuild, quiet: crowd });
     } catch (err) {
       res.error = err?.message || String(err);
       console.error('[automod] castigo', guildId, userId, res.error);
     }
     const hours = a.windowHours || 24;
-    await logs.send(client, guildId, [logs.automodItem(res.applied ? '⚖️ Castigo automático' : '⚠️ Castigo automático no aplicado', [
+    items.push(logs.automodItem(res.applied ? '⚖️ Castigo automático' : '⚠️ Castigo automático no aplicado', [
       `${res.applied ? `**${step.label}** a <@${userId}>` : `No se pudo aplicar **${step.label}** a <@${userId}>`}.`,
       `**Motivo:** ${count} infracciones en ${hours} h (${summary}).`,
       res.error ? `**Error:** ${res.error.slice(0, 300)}` : null,
-    ], userId)], cfg).catch(() => {});
-  }
+    ], userId));
+  };
+  const queue = [...byUser];
+  await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) await one(queue.shift()); }));
+  if (items.length) await logs.send(client, guildId, items, cfg).catch(() => {});
   return results;
 }
 
-async function punish(client, guildId, userId, step, { count, summary, cfg, getGuild }) {
+async function punish(client, guildId, userId, step, { count, summary, cfg, getGuild, quiet = false }) {
   const moderation = require('./moderation');
   const guild = await getGuild(guildId);
   if (!guild) throw new Error('No se pudo cargar el servidor.');
   const hours = cfg.automod.windowHours || 24;
   const reason = `🛡️ Automoderación: ${count} infracciones en ${hours} h (${summary})`.slice(0, 480);
   const moderator = client.user;
-  const dmUser = !!cfg.automod.dmUser;
+  const dmUser = !!cfg.automod.dmUser && !quiet;
   const duration = stepDuration(step);
   if (step.action === 'ban') {
     const user = await client.users.fetch(userId);

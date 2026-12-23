@@ -35,7 +35,9 @@ const logs = require('./logs');
 
 const STALE_MS = 3 * 60_000; // lista anterior válida solo si es de hace menos de 3 min
 const RECENT_JOIN_MS = 10 * 60_000; // bienvenida solo a quien entró hace poco
-const MAX_JOINS_PER_TICK = 30;
+const GROUP_FROM = 10; // a partir de aquí se saluda en grupo
+const QUEUE_MS = 6 * 3_600_000; // cola de gente por atender
+const BUDGET_MS = 32_000; // tiempo por revisión (Vercel corta a los 60 s): lo que falte sigue en la siguiente
 const MAX_LEAVES_PER_TICK = 30;
 const CLAIM_MS = 7 * 86_400_000;
 const PERSIST_EVERY_MS = 60 * 60_000; // estado para el panel: como mucho una vez por hora (o cuando hay movimiento)
@@ -48,6 +50,8 @@ const statusKey = (gid) => `memberwatch:status:${gid}`;
 const snapKey = (gid) => `memberwatch:snap:${gid}`;
 
 // Estado en memoria de esta instancia
+const busyGuilds = new Set(); // servidores con gente en cola (de la bienvenida o del antirraid)
+const roleMemo = new Map(); // guildId → última lista completa descargada
 const snapshots = new Map(); // guildId → { at, members: Map(id → joined_at) }
 const lastStatus = new Map(); // guildId → estado (para el panel)
 let lastTick = 0;
@@ -65,6 +69,12 @@ function needsWatch(cfg) {
     || logs.wants(cfg, 'members')
     || require('./guard').wantsJoins(cfg)
   );
+}
+
+/** Roles de alguien según la última lista (de hace menos de 2 min) o null si no se sabe. */
+function rolesOf(gid, uid) {
+  const m = roleMemo.get(gid);
+  return m && Date.now() - m.at < 2 * 60_000 ? m.members.get(uid)?.roles || null : null;
 }
 
 /** Descarga todos los miembros por REST. Devuelve un Map id → datos de Discord. */
@@ -102,11 +112,87 @@ async function persistStatus(guildIds) {
   lastPersist = now;
 }
 
+// ───────────────────────── Cola de entradas ─────────────────────────
+const queueKey = (gid) => `mw:queue:${gid}`;
+
+/** Cambia la cola con un bloqueo corto, por si hay dos instancias a la vez. */
+async function editQueue(gid, fn) {
+  const lock = `mw:queuelock:${gid}`;
+  let mine = false;
+  for (let i = 0; i < 30 && !mine; i++) {
+    mine = await db.lock(lock, 5000);
+    if (!mine) await new Promise((r) => { setTimeout(r, 100); });
+  }
+  try {
+    const list = (await db.kvGet(queueKey(gid)))?.list || [];
+    const next = fn(list);
+    if (next.length) await db.kvSet(queueKey(gid), { list: next }, QUEUE_MS);
+    else if (list.length) await db.kvDel(queueKey(gid));
+    return next;
+  } finally {
+    if (mine) await db.kvDel(lock).catch(() => {});
+  }
+}
+const hasQueue = async (gid) => !!(await db.kvGet(queueKey(gid)).catch(() => null)) || require('./guard').raidPending(gid);
+
+async function queueAdd(gid, items) {
+  if (!items.length) return;
+  await editQueue(gid, (list) => {
+    const seen = new Set(list.map((x) => `${x.id}:${x.j}`));
+    const ids = new Set(list.map((x) => x.id));
+    return [...list, ...items.filter((x) => (x.j ? !seen.has(`${x.id}:${x.j}`) : !ids.has(x.id)))];
+  });
+}
+
+/**
+ * Atiende la cola por orden: lista negra y roles a todos, y luego la bienvenida (en grupo si son muchos).
+ * Discord solo deja unos pocos cambios de rol por segundo: lo que no dé tiempo sigue en la próxima revisión.
+ */
+async function drainQueue(client, gid, { current, skip, hydrateGuild, deadline }) {
+  const all = (await db.kvGet(queueKey(gid)).catch(() => null))?.list || [];
+  if (!all.length) return { done: 0, pending: 0 };
+  // Solo una instancia atiende la cola cada vez
+  if (!(await db.lock(`mw:work:${gid}`, 58_000))) return { done: 0, pending: all.length };
+  const finished = new Set();
+  const passed = [];
+  try {
+    const guild = await hydrateGuild(gid, { force: true });
+    if (!guild) return { done: 0, pending: all.length };
+    guild.memberCount = current.size;
+    const many = all.length > GROUP_FROM;
+    for (const x of all) {
+      if (Date.now() > deadline) break;
+      const k = `${x.id}:${x.j}`;
+      const raw = current.get(x.id);
+      // Se ha ido, ha vuelto a entrar (tiene otra entrada en la cola) o es del raid
+      if (!raw || (x.j && (raw.joined_at || '') !== x.j) || skip.has(x.id)) { finished.add(k); continue; }
+      if (await db.lock(`mw:in:${gid}:${x.id}:${raw.joined_at || ''}`, CLAIM_MS)) {
+        const member = guild.members._add(raw);
+        const okay = await welcome.admit(member).catch((e) => { console.error('[entrada]', e?.message || e); return false; });
+        if (!many) {
+          await logs.onJoin(client, gid, raw).catch(() => {});
+          if (okay) await welcome.greet(member).catch((e) => console.error('[entrada]', e?.message || e));
+        }
+        passed.push({ raw, okay });
+      }
+      finished.add(k);
+    }
+    if (many && passed.length) {
+      await logs.onJoinMany(client, gid, passed.map((p) => p.raw)).catch(() => {});
+      await welcome.greetMany(guild, passed.filter((p) => p.okay).map((p) => p.raw.user.id)).catch((e) => console.error('[entrada]', e?.message || e));
+    }
+  } finally {
+    await db.kvDel(`mw:work:${gid}`).catch(() => {});
+  }
+  const rest = await editQueue(gid, (list) => list.filter((x) => !finished.has(`${x.id}:${x.j}`)));
+  return { done: passed.filter((p) => p.okay).length, pending: rest.length };
+}
+
 /**
  * Revisa un servidor. Devuelve un resumen { joined, left, ... } o { baseline } o { skipped: motivo }.
  * Solo usa la base de datos si alguien ha entrado o salido.
  */
-async function watchGuild(client, guildId, { hydrateGuild, now = Date.now() } = {}) {
+async function watchGuild(client, guildId, { hydrateGuild, now = Date.now(), deadline = Date.now() + BUDGET_MS } = {}) {
   let current;
   try {
     current = await fetchMembers(client, guildId);
@@ -120,6 +206,7 @@ async function watchGuild(client, guildId, { hydrateGuild, now = Date.now() } = 
     return { skipped: 'lista-vacia' };
   }
 
+  roleMemo.set(guildId, { at: now, members: current });
   const ids = new Map([...current].map(([id, m]) => [id, m.joined_at || '']));
   // Lista anterior: la de la memoria si es reciente; si no (instancia nueva), la guardada en la base de datos
   let prev = snapshots.get(guildId);
@@ -141,7 +228,9 @@ async function watchGuild(client, guildId, { hydrateGuild, now = Date.now() } = 
     .map((m) => m.user.id);
   const left = prev ? [...prev.members.keys()].filter((id) => !current.has(id)) : [];
   const saveSnap = () => { keep(); return db.kvSet(snapKey(guildId), { at: now, m: Object.fromEntries(ids) }, 7 * 86_400_000).catch(() => {}); };
-  if (!joined.length && !left.length) {
+  // Queda gente en cola de una revisión anterior (una instancia nueva lo mira en la base de datos)
+  const waiting = busyGuilds.has(guildId) || (prevFrom === 'base de datos' && await hasQueue(guildId));
+  if (!joined.length && !left.length && !waiting) {
     if (!prev) {
       // Primera lista (no había ninguna): se guarda para poder detectar salidas desde otra instancia
       await saveSnap();
@@ -172,19 +261,19 @@ async function watchGuild(client, guildId, { hydrateGuild, now = Date.now() } = 
     .sort((a, b) => Date.parse(a.joined_at || 0) - Date.parse(b.joined_at || 0));
   // Seguridad (antirraid, edad de la cuenta): a quien se expulsa no se le da la bienvenida
   const guard = require('./guard');
+  // Se apuntan antes de nada: aunque la revisión se corte a medias, nadie se queda sin su rol
+  await queueAdd(guildId, allRecent.map((m) => ({ id: m.user.id, j: m.joined_at || '' })));
   const kicked = guard.wantsJoins(cfg)
-    ? await guard.onJoins(client, guildId, cfg, allRecent, { now, allMembers: current }).catch((e) => { console.error('[seguridad] entradas', e?.message || e); return new Set(); })
+    ? await guard.onJoins(client, guildId, cfg, allRecent, { now, allMembers: current, deadline }).catch((e) => { console.error('[seguridad] entradas', e?.message || e); return new Set(); })
     : new Set();
-  const recent = allRecent.filter((m) => !kicked.has(m.user.id)).slice(-MAX_JOINS_PER_TICK);
+  const raidOut = await guard.raidOut(guildId);
+  if (left.length) for (let i = left.length - 1; i >= 0; i--) if (raidOut.has(left[i])) left.splice(i, 1); // a los del raid no se les despide
 
   let welcomed = 0;
   let farewelled = 0;
   const leftUsers = new Map();
   // Registros de entradas y salidas (cada una se apunta una sola vez aunque haya dos instancias)
   if (logs.wants(cfg, 'members')) {
-    for (const raw of recent) {
-      if (await db.lock(`log:in:${guildId}:${raw.user.id}:${raw.joined_at || ''}`, CLAIM_MS)) await logs.onJoin(client, guildId, raw).catch(() => {});
-    }
     if (!massLeave) {
       for (const id of left.slice(0, MAX_LEAVES_PER_TICK)) {
         if (!(await db.lock(`log:out:${guildId}:${id}:${prev.members.get(id) || ''}`, CLAIM_MS))) continue;
@@ -195,17 +284,12 @@ async function watchGuild(client, guildId, { hydrateGuild, now = Date.now() } = 
       }
     }
   }
-  if (recent.length || (left.length && !massLeave)) {
+  const drained = await drainQueue(client, guildId, { current, skip: new Set([...kicked, ...raidOut]), hydrateGuild, deadline });
+  welcomed = drained.done;
+  if (left.length && !massLeave) {
     const guild = await hydrateGuild(guildId, { force: true });
     if (!guild) return { skipped: 'sin-servidor' };
     guild.memberCount = current.size;
-
-    for (const raw of recent) {
-      // Reclamo: si otra instancia ya lo ha saludado, no se repite
-      if (!(await db.lock(`mw:in:${guildId}:${raw.user.id}:${raw.joined_at || ''}`, CLAIM_MS))) continue;
-      const member = guild.members._add(raw);
-      await welcome.onMemberJoin(member).then(() => { welcomed++; }).catch((e) => console.error('[entrada]', e?.message || e));
-    }
 
     if (!massLeave) {
       for (const id of left.slice(0, MAX_LEAVES_PER_TICK)) {
@@ -217,10 +301,11 @@ async function watchGuild(client, guildId, { hydrateGuild, now = Date.now() } = 
       }
     }
   }
-  remember(guildId, { ok: true, members: current.size, joined: joined.length, left: left.length, welcomed, farewelled, massLeave, prevFrom });
+  if (drained.pending || await guard.raidPending(guildId)) busyGuilds.add(guildId); else busyGuilds.delete(guildId);
+  remember(guildId, { ok: true, members: current.size, pending: drained.pending || undefined, joined: joined.length, left: left.length, welcomed, farewelled, massLeave, prevFrom });
   await saveSnap();
   await persistStatus([guildId]);
-  return { joined: welcomed, left: farewelled, members: current.size, massLeave, event: true };
+  return { joined: welcomed, left: farewelled, members: current.size, massLeave, event: true, ...(drained.pending ? { pending: drained.pending } : {}) };
 }
 
 /**
@@ -233,9 +318,10 @@ async function watchAll(client, { listBotGuilds, hydrateGuild, runTasks, maxGuil
   lastTick = now;
 
   if (now - guildList.at > 10 * 60_000 || !guildList.list.length) guildList = { at: now, list: await listBotGuilds() };
+  const deadline = Date.now() + BUDGET_MS; // entre todos los servidores
   const out = {};
   for (const g of guildList.list.slice(0, maxGuilds)) {
-    out[g.id] = await watchGuild(client, g.id, { hydrateGuild, now }).catch((e) => {
+    out[g.id] = await watchGuild(client, g.id, { hydrateGuild, now, deadline }).catch((e) => {
       console.error('[vigía miembros]', g.id, e?.message || e);
       return { skipped: 'error' };
     });
@@ -272,6 +358,8 @@ async function watchStatus(guildId) {
 
 /** Solo para pruebas: olvida lo que hay en memoria (como si Vercel arrancara una instancia nueva). */
 function _reset() {
+  busyGuilds.clear();
+  roleMemo.clear();
   snapshots.clear();
   lastStatus.clear();
   lastTick = 0;
@@ -280,4 +368,4 @@ function _reset() {
   guildList = { at: 0, list: [] };
 }
 
-module.exports = { watchGuild, watchAll, watchStatus, needsWatch, persistStatus, companionAlive, HEARTBEAT_KEY, _reset };
+module.exports = { queueAdd, rolesOf, watchGuild, watchAll, watchStatus, needsWatch, persistStatus, companionAlive, HEARTBEAT_KEY, _reset };

@@ -441,7 +441,7 @@ const modules = [
     icon: '🔐',
     group: 'Moderación',
     description: 'Protege el servidor de gente que quiera destrozarlo: borrar canales o roles en masa, banear a todos, meter bots, darse administrador, raids de cuentas o abusar de los comandos. Solo el dueño y las personas de confianza pueden cambiar esta sección.',
-    actions: [{ id: 'create-lockdown-channel', label: '📢 Crear el canal de avisos de cierre' }, { id: 'test-lockdown-notice', label: '👁️ Enviar vista previa del aviso' }],
+    actions: [{ id: 'moving-on', label: '🚚 Modo mudanza (24 h)' }, { id: 'moving-off', label: 'Terminar mudanza' }, { id: 'create-lockdown-channel', label: '📢 Crear el canal de avisos de cierre' }, { id: 'test-lockdown-notice', label: '👁️ Enviar vista previa del aviso' }],
     fields: [
       { key: 'enabled', type: 'boolean', label: 'Activada', default: true },
       { key: 'alertChannel', type: 'channel', label: 'Canal de alertas de seguridad', default: null, section: '⚙️ General', help: 'Si no eliges ninguno, se usa el canal de moderación de Registros o el de la automoderación. Recomendado: un canal privado del staff.' },
@@ -651,6 +651,25 @@ const modules = [
       { key: 'exemptRoles', type: 'roles', label: 'Otros roles a los que no se sanciona (su mensaje se borra igual)', default: [] },
       { key: 'logChannel', type: 'channel', label: 'Canal de avisos', default: null, help: 'Vacío = el canal de alertas de Seguridad o el de moderación de Registros.' },
       { key: 'color', type: 'color', label: 'Color del aviso', default: '#F5C518' },
+    ],
+  },
+
+  // ───────────────────────── AVISOS DE VOZ ─────────────────────────
+  {
+    key: 'voice',
+    name: 'Avisos de voz',
+    icon: '🔊',
+    group: 'Moderación',
+    description: 'Un canal donde el bot avisa de quién entra en los canales de voz. Los avisos llegan en uno o dos minutos.',
+    actions: [{ id: 'create-voice-channel', label: '🔊 Crear el canal de avisos' }, { id: 'check-voice', label: '📡 Comprobar ahora' }],
+    fields: [
+      { key: 'enabled', type: 'boolean', label: 'Activado', default: true },
+      { key: 'channel', type: 'channel', label: 'Canal donde llegan los avisos', default: null, help: 'Vacío = no se avisa. Puedes crearlo con el botón de arriba (solo lo ve el staff).' },
+      { key: 'joins', type: 'boolean', label: '🟢 Avisar cuando alguien entra en un canal de voz', default: true },
+      { key: 'moves', type: 'boolean', label: '🔀 Avisar cuando alguien se cambia de canal de voz', default: true },
+      { key: 'leaves', type: 'boolean', label: '🔴 Avisar también cuando alguien sale', default: false },
+      { key: 'ignoreChannels', type: 'channels', label: 'Canales de voz de los que no se avisa', default: [], channelTypes: [2, 13] },
+      { key: 'color', type: 'color', label: 'Color de los avisos', default: '#22C55E' },
     ],
   },
 

@@ -344,6 +344,22 @@ async function onJoin(client, guildId, raw) {
   return send(client, guildId, [joinItem(raw)], cfg);
 }
 
+/** Muchas entradas a la vez: una sola tarjeta con la lista (y las cuentas nuevas marcadas). */
+async function onJoinMany(client, guildId, raws) {
+  const cfg = getConfig(guildId);
+  if (!wants(cfg, 'members') || !raws.length) return 0;
+  const items = [];
+  for (let i = 0; i < raws.length; i += 40) {
+    const part = raws.slice(i, i + 40);
+    const young = part.filter((r) => Date.now() - accountAge(r.user.id) < 7 * 86_400_000).length;
+    items.push({ cat: 'members', embed: card({ color: COLORS.join, title: `📥 Han entrado ${part.length}`, lines: [
+      part.map((r) => `${user(r.user.id)}${Date.now() - accountAge(r.user.id) < 7 * 86_400_000 ? ' ⚠️' : ''}`).join(' · '),
+      young ? `⚠️ **${young}** con cuenta de menos de 7 días` : null,
+    ], at: Date.now() }) });
+  }
+  return send(client, guildId, items, cfg);
+}
+
 async function onLeave(client, guildId, u, joinedAt) {
   const cfg = getConfig(guildId);
   if (!wants(cfg, 'members')) return 0;
@@ -409,5 +425,5 @@ function automodItem(title, lines, offender) {
 
 module.exports = {
   COLORS, isOn, wants, destination, send, describe, allowed, card, automodItem,
-  joinItem, leaveItem, onJoin, onLeave, onCommand, onPanelChange, optionsText, snowflakeTime,
+  joinItem, leaveItem, onJoin, onJoinMany, onLeave, onCommand, onPanelChange, optionsText, snowflakeTime,
 };

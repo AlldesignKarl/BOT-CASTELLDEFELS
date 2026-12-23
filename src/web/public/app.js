@@ -169,7 +169,7 @@
   const MOD_ART = {
     general: ['gear', '148,163,184'], botProfile: ['mask', '168,85,247'], channelLook: ['mask', '168,85,247'], commands: ['perm', '56,189,248'],
     welcome: ['rocket', '255,122,26'], goodbye: ['closed', '244,63,94'], birthdays: ['cake', '236,72,153'], verification: ['verify', '34,197,94'], rules: ['rules', '255,176,32'],
-    sanctions: ['scales', '255,176,32'], bans: ['ban', '244,63,94'], blacklist: ['ban', '244,63,94'], automod: ['robot', '56,189,248'], logs: ['scan', '34,197,94'], security: ['verify', '34,197,94'],
+    sanctions: ['scales', '255,176,32'], bans: ['ban', '244,63,94'], blacklist: ['ban', '244,63,94'], automod: ['robot', '56,189,248'], logs: ['scan', '34,197,94'], voice: ['announce', '34,197,94'], security: ['verify', '34,197,94'],
     ai: ['robot', '168,85,247'], reports: ['siren', '244,63,94'], roleRequests: ['mask', '168,85,247'], tickets: ['tickets', '56,189,248'], donations: ['donations', '56,189,248'], requests: ['gear', '148,163,184'],
     server: ['open', '34,197,94'], schedule: ['schedule', '56,189,248'], shield: ['threat', '244,63,94'], honeypot: ['trap', '255,176,32'], polls: ['poll', '168,85,247'], announcements: ['announce', '255,122,26'], suggestions: ['suggestions', '255,176,32'], giveaways: ['giveaway', '236,72,153'],
     staffTeams: ['staff', '168,85,247'], staffRatings: ['star', '255,176,32'], promotions: ['staff', '168,85,247'], inactivity: ['hourglass', '148,163,184'], shifts: ['shifts', '56,189,248'],
@@ -1482,6 +1482,7 @@
         row('ℹ️', key === 'logs' ? 'Los registros están desactivados' : key === 'security' ? 'La seguridad está desactivada' : 'La automoderación está desactivada', 'Actívala arriba a la derecha y pulsa «Guardar cambios».', false);
       } else if (key === 'security' && st.security) {
         const sec = st.security;
+        if (sec.movingUntil) row('🚚', `Modo mudanza activo hasta las ${new Date(sec.movingUntil).toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' })}`, 'Puede entrar mucha gente de golpe. Solo cuentan como raid las cuentas de menos de 7 días.');
         if (sec.lockdownUntil) row('🚨', `Cierre por raid activo hasta las ${new Date(sec.lockdownUntil).toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' })}`, 'A quien entra ahora se le aplica la medida del antirraid.', false);
         row(sec.alertChannel ? '📍' : '⚠️', sec.alertChannel ? `Las alertas se publican en ${chName(sec.alertChannel)}` : 'Falta elegir el canal de alertas', sec.alertChannel ? null : 'Elige un canal abajo (o el de moderación en Registros) y guarda.', !!sec.alertChannel);
         if (sec.missing.length) row('🔑', 'Al bot le faltan permisos', `Dale al rol del bot: ${sec.missing.join(', ')} (o Administrador).`, false);
