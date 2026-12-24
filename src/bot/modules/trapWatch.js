@@ -11,7 +11,7 @@
  *  - Si la cola falla no pasa nada: sigue la revisión de cada minuto.
  */
 const TOPIC = 'canal-trampa';
-const EVERY_S = 15;
+const EVERY_S = 20;
 const AHEAD_S = 75; // el aviso de «cada minuto» a veces llega tarde: se deja cubierto un poco más
 const RETENTION_S = 120;
 const STATS_KV = 'trap:stats';
@@ -25,7 +25,7 @@ let sender = null; // solo para pruebas
 
 /**
  * Deja programadas las próximas miradas. `ids` son los servidores con canal trampa.
- * Van a horas fijas (cada 15 s del reloj) y con clave: si dos copias del bot programan lo mismo, sale una sola vez.
+ * Van a horas fijas (cada 20 s del reloj) y con clave: si dos copias del bot programan lo mismo, sale una sola vez.
  */
 async function schedule(ids, botId, { now = Date.now() } = {}) {
   if (!sender && !process.env.VERCEL) return { skipped: 'solo en Vercel' };
