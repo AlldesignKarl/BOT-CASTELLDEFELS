@@ -2437,15 +2437,18 @@
         h('div', h('span.dc-name', botLook().name), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 20:00')),
         mode === 'card' && !get(p.image) ? h('div', { style: 'max-width:520px;display:grid' }, cardPh()) : embed,
         extras)));
-    // Bienvenida: debajo, el mensaje que llega por privado
-    if (mod.key === 'welcome' && c.dmEnabled) {
-      box.append(h('div.dc-split', c.enabled === false ? '✉️ Por privado · no se manda: la bienvenida está desactivada' : '✉️ Por privado'), h('div.dc-msg',
+    // Bienvenida y verificación: debajo, el mensaje que llega por privado
+    const asked = mod.key === 'verification' && c.captcha === 'questions';
+    const priv = mod.key === 'welcome' ? c.dmEnabled && { title: c.dmTitle, text: c.dmMessage, color }
+      : mod.key === 'verification' && (asked || c.dmVerified !== false) && { title: asked ? '✅ Solicitud aceptada' : c.dmTitle, text: asked ? c.acceptMessage : c.dmMessage, color: '#22C55E' };
+    if (priv) {
+      box.append(h('div.dc-split', c.enabled === false ? (mod.key === 'welcome' ? '✉️ Por privado · no se manda: la bienvenida está desactivada' : '✉️ Por privado · no se manda: la verificación está desactivada') : '✉️ Por privado'), h('div.dc-msg',
         imgOr(state.me.bot.avatar, '🤖'),
         h('div', { style: 'min-width:0;flex:1' },
           h('div', h('span.dc-name', state.me.bot.name), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 20:00')),
-          h('div.dc-embed', { style: `border-left-color:${color}` },
-            c.dmTitle ? h('div.t', { html: md(c.dmTitle) }) : null,
-            h('div.d', { html: md(c.dmMessage || '') }),
+          h('div.dc-embed', { style: `border-left-color:${priv.color}` },
+            priv.title ? h('div.t', { html: md(priv.title) }) : null,
+            h('div.d', { html: md(priv.text || '') }),
             c.dmAnimation !== false ? h('img.img', { src: '/banner/astrix.gif', alt: 'Animación de ASTRIX' }) : null,
             G.config.general.footerText ? h('div.f', G.config.general.footerText) : null),
           h('div.dc-buttons', h('span.dc-button.grey', '🏠 Ir al servidor')))));

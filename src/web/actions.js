@@ -68,6 +68,15 @@ const ACTIONS = {
     const on = getConfig(guild.id).welcome;
     return { message: on.enabled && on.dmEnabled ? 'Mira tus privados: te acaba de escribir el bot.' : 'Mira tus privados: te acaba de escribir el bot. Ojo: el mensaje privado está apagado, actívalo y guarda para que le llegue a la gente.' };
   },
+  'test-verify-dm': async ({ guild, userId }) => {
+    const { member } = await actor(guild, userId);
+    if (!member) throw new Error('Tienes que estar en el servidor para enviar la prueba.');
+    const cfg = getConfig(guild.id);
+    const ok = await require('../bot/utils/helpers').dm(member.user, verification.buildDm(member, guild, cfg));
+    if (!ok) throw new Error('No te ha podido llegar: tienes los mensajes privados cerrados. En Discord: clic derecho en el servidor → Ajustes de privacidad → Mensajes directos.');
+    const on = cfg.verification;
+    return { message: on.enabled && (on.dmVerified || on.captcha === 'questions') ? 'Mira tus privados: te acaba de escribir el bot.' : 'Mira tus privados: te acaba de escribir el bot. Ojo: el mensaje privado está apagado, actívalo y guarda para que le llegue a la gente.' };
+  },
   'test-birthday': async ({ guild, userId }) => {
     const { member } = await actor(guild, userId);
     if (!member) throw new Error('Tienes que estar en el servidor para enviar la prueba.');

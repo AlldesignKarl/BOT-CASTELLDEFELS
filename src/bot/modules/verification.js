@@ -93,6 +93,28 @@ async function logVerification(guild, text, color) {
   await sendLog(guild, cfg.verification.logChannel, { embeds: [makeEmbed(cfg, { title: '🛡️ Verificación', description: text, color, footer: false })] });
 }
 
+/** Privado para quien se acaba de verificar (con preguntas, el de solicitud aceptada). */
+function buildDm(member, guild, cfg) {
+  const c = cfg.verification;
+  const vars = userVars(member, guild, cfg);
+  const asked = c.captcha === 'questions';
+  return require('./welcome').animatedDm(guild, cfg, {
+    title: asked ? '✅ Solicitud aceptada' : fill(c.dmTitle, vars),
+    description: fill(asked ? c.acceptMessage : c.dmMessage, vars),
+    color: '#22C55E',
+    animation: c.dmAnimation,
+  });
+}
+
+/** Lo manda una sola vez por persona y día. En plena mudanza no: Discord marca como spam a los bots que mandan muchos seguidos. */
+async function dmVerified(member, guild, cfg) {
+  const c = cfg.verification;
+  if (c.dmVerified === false || !c.dmMessage) return false;
+  if (await require('./guard').movingUntil(guild.id)) return false;
+  if (!(await db.lock(`verifydm:${guild.id}:${member.id}`, 24 * 3_600_000))) return false;
+  return dm(member.user, buildDm(member, guild, cfg));
+}
+
 async function completeVerification(interaction, cfg) {
   const c = cfg.verification;
   const member = interaction.member;
@@ -111,7 +133,10 @@ async function completeVerification(interaction, cfg) {
     console.error('[verificacion]', errors.join(' | '));
     return reply.warning(interaction, `Has superado el captcha, pero hubo un problema al darte el rol. Avisa al staff.\n\`${errors[0]}\``);
   }
-  return reply.success(interaction, fill(c.successMessage, vars));
+  const done = await reply.success(interaction, fill(c.successMessage, vars));
+  // El privado va después, sin hacer esperar a quien se verifica
+  require('../../web/keepalive')(dmVerified(member, interaction.guild, cfg).catch((e) => console.error('[verificacion] privado', e?.message)));
+  return done;
 }
 
 function isVerified(member, cfg) {
@@ -459,7 +484,7 @@ async function handleQuestions(interaction, action, args, ctx = {}) {
           await setRole(guild, member, c.unverifiedRole, false, 'Verificación completada'),
           await setRole(guild, member, c.pendingRole, false, 'Solicitud revisada'),
         ]) if (e) errors.push(e);
-        if (user) await dm(user, { embeds: [makeEmbed(cfg, { title: '✅ Solicitud aceptada', description: fill(c.acceptMessage, vars), color: '#22C55E', thumbnail: guild.iconURL({ size: 128 }) })] });
+        if (user) await dm(user, buildDm(member, guild, { ...cfg, verification: { ...c, captcha: 'questions' } }));
         await logVerification(guild, `✅ Solicitud de <@${target}> **aceptada** por <@${interaction.user.id}>.`, '#22C55E');
       }
     } else {
@@ -493,4 +518,4 @@ async function handleQuestions(interaction, action, args, ctx = {}) {
   return null;
 }
 
-module.exports = { publishPanel, panelPayload, verifyImage, components: { verify: handle, vq: handleQuestions }, handleQuestions, MessageFlags };
+module.exports = { publishPanel, panelPayload, verifyImage, buildDm, dmVerified, components: { verify: handle, vq: handleQuestions }, handleQuestions, MessageFlags };

@@ -78,17 +78,11 @@ function animationImage() {
   return gif ? { url: 'attachment://astrix.gif', file: new AttachmentBuilder(gif, { name: 'astrix.gif' }) } : null;
 }
 
-/** Mensaje privado de bienvenida. */
-function buildDm(member) {
-  const { guild } = member;
-  const cfg = getConfig(guild.id);
-  const c = cfg.welcome;
-  const vars = userVars(member, guild, cfg);
-  const gif = c.dmAnimation !== false ? glitchGif() : null;
+/** Mensaje privado con la animación del logo debajo y el botón para ir al servidor. */
+function animatedDm(guild, cfg, { title, description, color, animation: on = true }) {
+  const gif = on !== false ? glitchGif() : null;
   const embed = makeEmbed(cfg, {
-    title: fill(c.dmTitle, vars),
-    description: fill(c.dmMessage, vars),
-    color: c.color,
+    title, description, color,
     thumbnail: guild.iconURL?.({ extension: 'png', size: 256 }) || null,
     image: gif ? 'attachment://astrix.gif' : null,
   });
@@ -97,6 +91,15 @@ function buildDm(member) {
     files: gif ? [new AttachmentBuilder(gif, { name: 'astrix.gif' })] : [],
     components: [row(linkButton(`https://discord.com/channels/${guild.id}`, 'Ir al servidor', '🏠'))],
   };
+}
+
+/** Mensaje privado de bienvenida. */
+function buildDm(member) {
+  const { guild } = member;
+  const cfg = getConfig(guild.id);
+  const c = cfg.welcome;
+  const vars = userVars(member, guild, cfg);
+  return animatedDm(guild, cfg, { title: fill(c.dmTitle, vars), description: fill(c.dmMessage, vars), color: c.color, animation: c.dmAnimation });
 }
 
 /** Lista negra y roles de entrada. Devuelve false si no puede pasar. */
@@ -200,4 +203,4 @@ async function sendTest(guild, member, kind) {
   return channel;
 }
 
-module.exports = { dmReport, buildDm, glitchGif, animationImage, buildMemberMessage, admit, greet, greetMany, onMemberJoin, onMemberLeave, sendTest, sendLog };
+module.exports = { dmReport, animatedDm, buildDm, glitchGif, animationImage, buildMemberMessage, admit, greet, greetMany, onMemberJoin, onMemberLeave, sendTest, sendLog };
