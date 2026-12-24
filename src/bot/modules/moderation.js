@@ -114,8 +114,18 @@ function publicSanctionEmbed(guild, cfg, s, { userName, staffName, avatar } = {}
   };
 }
 
-/** Banner de ASTRIX Security para el aviso público (baneo, sanción automática o sanción del staff). */
+/** Animación del logo, si es la imagen elegida para las sanciones: { url, file?, rest? }. */
+function sanctionAnimation(cfg) {
+  if (cfg.sanctions?.imageStyle === 'aviso') return null;
+  const welcome = require('./welcome');
+  const anim = welcome.animationImage();
+  return anim?.file ? { ...anim, rest: { name: 'astrix.gif', data: welcome.glitchGif() } } : anim;
+}
+
+/** Imagen del aviso público: la animación o la de ASTRIX Security (baneo, sanción automática o sanción del staff). */
 async function publicBanner(cfg, s) {
+  const anim = sanctionAnimation(cfg);
+  if (anim) return anim;
   const { securityAttachment } = require('../utils/securityCard');
   if (s.type === 'ban') return securityAttachment('ban', { sub: s.type_name || 'Expulsado del servidor', accent: /^#[0-9a-f]{6}$/i.test(cfg.bans.color || '') ? cfg.bans.color : undefined });
   if (s.category === 'automatica') return securityAttachment('autoSanction', { sub: s.type_name || 'Aplicada por el sistema de seguridad' });
@@ -135,7 +145,7 @@ async function postPublic(guild, cfg, record, { user, moderator }) {
   if (banner) embed.image = { url: banner.url };
   await require('../utils/emojis').ensure(guild.client);
   require('../utils/emojis').swap(embed);
-  return ch.send({ embeds: [embed], files: banner ? [banner.file] : [], allowedMentions: { parse: [] } }).then(() => true).catch(() => false);
+  return ch.send({ embeds: [embed], files: banner?.file ? [banner.file] : [], allowedMentions: { parse: [] } }).then(() => true).catch(() => false);
 }
 
 const AUTO_KINDS = {
@@ -167,7 +177,7 @@ async function recordAuto(client, gid, cfg, { userId, userName, avatar, kind, re
       if (banner) embed.image = { url: banner.url };
       await require('../utils/emojis').ensure(client);
       require('../utils/emojis').swap(embed);
-      await client.rest.post(require('discord.js').Routes.channelMessages(cfg.sanctions.publicChannel), { body: { embeds: [embed], allowed_mentions: { parse: [] } }, files: banner ? [banner.rest] : undefined }).catch(() => {});
+      await client.rest.post(require('discord.js').Routes.channelMessages(cfg.sanctions.publicChannel), { body: { embeds: [embed], allowed_mentions: { parse: [] } }, files: banner?.rest ? [banner.rest] : undefined }).catch(() => {});
     }
     return record;
   } catch (err) {
@@ -284,14 +294,16 @@ function sanctionsInfoPayload(guild) {
   const cfg = getConfig(guild.id);
   const c = cfg.sanctions;
   const vars = userVars(null, guild, cfg);
+  const anim = c.infoImage ? null : sanctionAnimation(cfg);
   return {
     embeds: [makeEmbed(cfg, {
       title: fill(c.infoTitle, vars),
       description: fill(c.infoContent, vars),
       color: c.infoColor,
-      image: c.infoImage,
+      image: c.infoImage || anim?.url,
       thumbnail: guild.iconURL({ size: 256 }),
     })],
+    files: anim?.file ? [anim.file] : [],
   };
 }
 

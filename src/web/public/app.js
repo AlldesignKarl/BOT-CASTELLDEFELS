@@ -2343,6 +2343,8 @@
       im.addEventListener('error', () => im.remove());
       embed.append(im);
     }
+    // Sanciones sin imagen propia: la animación del logo
+    if (p.autoImage === 'sanctions' && !img && c.imageStyle !== 'aviso') embed.append(h('img.img', { src: '/banner/astrix.gif', alt: 'Animación de ASTRIX' }));
     // Votación de apertura sin imagen propia: la imagen decorada que pone el bot
     if (p.autoImage === 'vote' && !img && c.voteAutoImage !== false) {
       const qs = new URLSearchParams({ color: c.voteColor || '', logo: c.voteLogoUrl || '', title: c.voteTitle || '', required: c.voteRequired || '', duration: c.voteDurationMinutes || '', auto: c.voteAutoOpen === false ? '0' : '1', style: c.voteCardStyle || 'foto', bg: c.voteCardBackground || '' });

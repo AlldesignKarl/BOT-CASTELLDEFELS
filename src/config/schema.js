@@ -347,11 +347,19 @@ const modules = [
     description: 'Sanciones normales y administrativas, con roles, aislamientos, duración y registro.',
     variables: ['{server}'],
     actions: [{ id: 'publish-sanctions-info', label: 'Publicar información de sanciones' }],
-    preview: { title: 'infoTitle', description: 'infoContent', color: 'infoColor', image: 'infoImage' },
+    preview: { title: 'infoTitle', description: 'infoContent', color: 'infoColor', image: 'infoImage', autoImage: 'sanctions' },
     fields: [
       { key: 'allowedRoles', type: 'roles', label: 'Roles que pueden sancionar (vacío = staff)', default: [] },
       { key: 'logChannel', type: 'channel', label: 'Canal de registro de sanciones', default: null },
       { key: 'publicChannel', type: 'channel', label: 'Canal público de sanciones (opcional)', default: null, help: 'Cada sanción (también las automáticas del bot y los baneos) se anuncia aquí: usuario, tipo, motivo, notas, si es apelable, staff y fecha.' },
+      {
+        key: 'imageStyle', type: 'select', label: 'Imagen de abajo en los avisos y en el panel informativo', default: 'astrix',
+        help: 'En los avisos del canal público (también los baneos) y en la información de sanciones, si no le has puesto una imagen propia.',
+        options: [
+          { value: 'astrix', label: '🎬 Animación: el logo de ASTRIX que se pixela y se recompone' },
+          { value: 'aviso', label: 'Imagen de seguridad según el tipo (baneo, sanción o automática)' },
+        ],
+      },
       { key: 'publicTitle', type: 'string', label: 'Canal público · Título del aviso', default: 'Nueva sanción — {server}', max: 120 },
       { key: 'publicShowStaff', type: 'boolean', label: 'Canal público · Enseñar quién la puso', default: true },
       { key: 'publicBanAppealable', type: 'boolean', label: 'Canal público · Los baneos salen como «Apelable: Sí»', default: true },
