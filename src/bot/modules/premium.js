@@ -66,7 +66,8 @@ const CACHE_MS = 5 * 60_000;
 /** { active, until (null = para siempre), plan, since } */
 async function status(guildId, { fresh = false } = {}) {
   const c = cache.get(guildId);
-  if (!fresh && c && Date.now() - c.at < CACHE_MS) return c.value;
+  // El bot 24 h se entera de los cambios por el panel: no pregunta cada 5 min (la base de datos no dormiría)
+  if (!fresh && c && Date.now() - c.at < (require('./link').linked() ? 60 * 60_000 : CACHE_MS)) return c.value;
   const raw = await getState(guildId, 'premium').catch(() => null);
   const value = describe(raw);
   cache.set(guildId, { at: Date.now(), value });
@@ -98,11 +99,13 @@ async function grant(guildId, { days, lifetime = false, plan = 'Premium', by = n
   const value = { until, plan, since: raw?.since && describe(raw).active ? raw.since : Date.now(), by };
   await setState(guildId, 'premium', value);
   cache.delete(guildId);
+  await require('./link').changed(guildId).catch(() => {});
   return describe(value);
 }
 async function revoke(guildId) {
   await setState(guildId, 'premium', null);
   cache.delete(guildId);
+  await require('./link').changed(guildId).catch(() => {});
 }
 
 // ───────────────────────── Códigos ─────────────────────────
@@ -263,5 +266,6 @@ module.exports = {
   PREMIUM_MODULES, PERKS, LIFETIME,
   ownerIds, isOwner, ownerSummary, status, cached, isPremium, grant, revoke, rememberServer, announce, announceChannel,
   createCodes, listCodes, deleteCode, redeem, listServers, shop, setShop, lockedText, normalize,
+  drop: (guildId) => cache.delete(guildId),
   _reset() { cache.clear(); ownerMemo = { at: 0, ids: [] }; },
 };

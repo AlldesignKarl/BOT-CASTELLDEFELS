@@ -416,6 +416,7 @@ function params(list) {
 
 let backend = null; // { query(text, values) → {rows, count}, transaction(fn), close() }
 let ready = null;
+let lastUse = 0; // última consulta (para no despertar la base de datos sin motivo)
 
 async function createBackend() {
   if (kind === 'postgres') {
@@ -512,6 +513,7 @@ const db = {
   kind,
   dataDir,
   ...api(async (text, values) => {
+    lastUse = Date.now();
     await init();
     return backend.query(text, values);
   }),
@@ -521,6 +523,9 @@ const db = {
     return backend.transaction((q) => fn(api(q)));
   },
   init,
+  lastUse: () => lastUse,
+  /** Lo de después de `at` no cuenta como uso (revisiones propias, que se harían solas una y otra vez). */
+  forgetUse(at) { lastUse = Math.min(lastUse, at); },
   async close() {
     const b = backend;
     backend = null;

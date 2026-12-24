@@ -14,14 +14,41 @@ const staff = require('./modules/staff');
 const tickets = require('./modules/tickets');
 const logs = require('./modules/logs');
 const modWatch = require('./modules/modWatch');
+const link = require('./modules/link');
+const db = require('../database');
+
+/** Versión del código (para verla en el panel). */
+function version() {
+  if (process.env.ASTRIX_VERSION) return process.env.ASTRIX_VERSION;
+  try { return require('child_process').execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: __dirname, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { return null; }
+}
 
 function startScheduler(client) {
-  // Latido: avisa a Vercel de que la pieza 24/7 está encendida (así no se duplican bienvenidas)
-  const { HEARTBEAT_KEY } = require('./modules/memberWatch');
-  const beat = () => require('../database').kvSet(HEARTBEAT_KEY, Date.now(), 5 * 60_000).catch(() => {});
+  // Aviso a Vercel cada minuto: mientras llegue, allí no se hacen las revisiones (ver modules/link.js)
+  const v = version();
+  const info = () => ({ v, guilds: client.guilds.cache.size, ping: Math.max(0, Math.round(client.ws.ping)), mem: Math.round(process.memoryUsage().rss / 1048576), up: Math.round(process.uptime()) });
+  const beat = () => link.beat(info());
   setInterval(beat, 60_000);
   beat();
-  const tick = () => core.runScheduledTasks(client).catch((err) => console.error('[tareas]', err?.message || err));
+  let stopping = false;
+  for (const sig of ['SIGTERM', 'SIGINT']) {
+    process.once(sig, async () => {
+      if (stopping) return;
+      stopping = true;
+      await link.beat(info(), { stop: true });
+      process.exit(0);
+    });
+  }
+  // Tareas programadas (sorteos, sanciones que terminan…): cada 30 s mientras la base de datos se esté usando;
+  // si está dormida, cada 20 min, para no gastar sus horas gratis
+  let tasksAt = 0;
+  const tick = async () => {
+    const before = db.lastUse();
+    if (Date.now() - before > 3 * 60_000 && Date.now() - tasksAt < 20 * 60_000) return;
+    tasksAt = Date.now();
+    await core.runScheduledTasks(client).catch((err) => console.error('[tareas]', err?.message || err));
+    db.forgetUse(before);
+  };
   setInterval(tick, 30_000);
   setTimeout(tick, 5_000);
   // Registros y automoderación: registro de auditoría y flood cada minuto
@@ -44,13 +71,6 @@ function startScheduler(client) {
       await staff.refreshStaffTeams(guild).catch(() => {});
     }
   }, 30 * 60_000);
-  // Mantiene "despierto" el panel de Vercel para que los comandos respondan más rápido
-  const panel = process.env.DASHBOARD_URL;
-  if (panel && /^https:\/\//.test(panel)) {
-    const ping = () => fetch(`${panel.replace(/\/+$/, '')}/api/health`).catch(() => {});
-    setInterval(ping, 4 * 60_000);
-    ping();
-  }
 }
 
 async function startBot() {
@@ -72,11 +92,12 @@ async function startBot() {
       ],
       partials: [Partials.GuildMember, Partials.User, Partials.Channel, Partials.Message],
       allowedMentions: { parse: ['users', 'roles'], repliedUser: false },
+      ...(process.env.DISCORD_API_URL ? { rest: { api: process.env.DISCORD_API_URL } } : {}), // solo para pruebas
     });
     require('./modules/channelLook').install(client);
     require('./utils/emojis').install(client);
 
-    const withConfig = (guildId, label, fn) => loadConfig(guildId, 5000).then(fn).catch((e) => console.error(`[${label}]`, e?.message || e));
+    const withConfig = (guildId, label, fn) => loadConfig(guildId, link.cfgTtl()).then(fn).catch((e) => console.error(`[${label}]`, e?.message || e));
 
     client.once(Events.ClientReady, async (c) => {
       console.log(`✅ Conectado como ${c.user.tag} en ${c.guilds.cache.size} servidor(es)`);
@@ -126,7 +147,7 @@ async function startBot() {
     // Al instante: canal trampa, escudo antirraid y moderación con IA (en Vercel esto va cada minuto)
     client.on(Events.MessageCreate, (m) => {
       if (!m.guildId || m.author?.id === client.user?.id) return;
-      loadConfig(m.guildId, 5000).then((cfg) => require('./modules/instant').onMessage(client, m, cfg))
+      loadConfig(m.guildId, link.cfgTtl()).then((cfg) => require('./modules/instant').onMessage(client, m, cfg))
         .catch((e) => console.error('[al instante]', e?.message || e));
     });
     client.on(Events.Error, (e) => console.error('[discord]', e));

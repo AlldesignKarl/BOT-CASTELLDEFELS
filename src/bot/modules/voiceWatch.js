@@ -265,12 +265,8 @@ async function run(client, { listBotGuilds, force = false }) {
   return { mode: res.mode, changes: res.changes.length, sent, ...(error ? { error } : {}) };
 }
 
-let companion = { at: 0, on: false };
-async function companionOn() {
-  // La pieza 24/7 avisa al instante; se mira como mucho cada hora para no despertar la base de datos
-  if (Date.now() - companion.at > 60 * 60_000) companion = { at: Date.now(), on: await require('./memberWatch').companionAlive().catch(() => false) };
-  return companion.on;
-}
+/** El bot 24 h avisa al instante: aquí no hace falta conectarse. */
+const companionOn = () => require('./link').alive().catch(() => false);
 
 /** Revisión de cada minuto. Nunca lanza errores. */
 function tick(client, opts) {
@@ -315,6 +311,6 @@ async function createChannel(client, guild, cfg) {
   });
 }
 
-function _reset() { mem = null; last = null; places.clear(); running = null; companion = { at: 0, on: false }; }
+function _reset() { mem = null; last = null; places.clear(); running = null; }
 
 module.exports = { tick, announce, onVoiceState, createChannel, inVoice, wants, change, status: () => last, _reset };

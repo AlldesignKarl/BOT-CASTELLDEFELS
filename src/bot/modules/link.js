@@ -1,0 +1,119 @@
+/**
+ * Enlace entre Vercel (panel y comandos) y el bot encendido 24 horas (en un servidor propio, p. ej. Oracle Cloud).
+ *
+ *  - Cada minuto el bot 24 h avisa a Vercel («sigo aquí») con una firma sacada del token, que tienen los dos.
+ *  - Mientras avise, Vercel no hace sus revisiones de cada minuto. Si deja de avisar, Vercel las retoma solo.
+ *  - En la respuesta, Vercel le dice qué servidores han cambiado su configuración en el panel.
+ *
+ * El aviso se guarda en la caché de Vercel y no en la base de datos: si se escribiera cada minuto, la gratuita
+ * no dormiría nunca y se acabarían sus horas del mes.
+ */
+const crypto = require('crypto');
+const db = require('../../database');
+
+const HEARTBEAT_KEY = 'companion:heartbeat'; // copia en la base de datos, de vez en cuando
+const STATE = 'estado';
+const CHANGES = 'cambios';
+const ALIVE_MS = 150_000;
+const DB_CHECK_MS = 10 * 60_000;
+const DB_BEAT_MS = 30 * 60_000;
+const HOUR = 3_600_000;
+
+let self = false; // ¿este proceso es el bot 24 h?
+let lastSeen = 0; // Vercel: última vez que avisó
+let dbSeen = { at: 0, beat: 0 };
+const out = { okAt: 0, since: 0, shared: null, dbAt: 0, error: null };
+
+const cache = () => require('@vercel/functions').getCache({ namespace: 'astrix-24h' });
+const key = () => crypto.createHmac('sha256', String(process.env.DISCORD_TOKEN || '')).update('astrix-24h').digest();
+const sign = (text) => crypto.createHmac('sha256', key()).update(text).digest('hex');
+const equal = (a, b) => { const x = Buffer.from(String(a || '')); const y = Buffer.from(String(b || '')); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+
+// ───────────────────────── En Vercel ─────────────────────────
+/** Recibe el aviso del bot 24 h. `text` es el cuerpo tal cual (va firmado). null si la firma no vale. */
+async function receive(text, signature) {
+  if (!process.env.DISCORD_TOKEN || !equal(signature, sign(text))) return null;
+  let b;
+  try { b = JSON.parse(text); } catch { return null; }
+  const now = Date.now();
+  if (!(Math.abs(now - Number(b.at)) < 2 * 60_000)) return { ok: false, error: 'reloj', now };
+  const before = await cache().get(STATE).catch(() => null);
+  const running = before && !before.stop && now - before.at < ALIVE_MS;
+  const state = { at: now, stop: !!b.stop, since: running ? before.since : now, info: b.info || null };
+  await cache().set(STATE, state, { ttl: 7 * 86_400 }).catch(() => {});
+  lastSeen = now;
+  const [back, changes] = await Promise.all([cache().get(STATE).catch(() => null), cache().get(CHANGES).catch(() => null)]);
+  const since = Number(b.since) || 0;
+  return { ok: true, now, shared: back?.at === now, changes: Object.entries(changes || {}).filter(([, t]) => t > since - 5000).map(([gid]) => gid) };
+}
+
+/** ¿Está encendido el bot 24 h? Una lectura de la caché; la base de datos, solo si la caché no sabe nada y como mucho cada 10 min. */
+async function alive() {
+  if (self) return true;
+  const s = await state();
+  if (s) return !s.stop && Date.now() - s.at < ALIVE_MS;
+  const near = Date.now() - dbSeen.beat < 3 * 60_000;
+  if (Date.now() - dbSeen.at > (near ? 60_000 : DB_CHECK_MS)) dbSeen = { at: Date.now(), beat: Number(await db.kvGet(HEARTBEAT_KEY).catch(() => 0)) || 0 };
+  if (dbSeen.beat) lastSeen = Math.max(lastSeen, dbSeen.beat);
+  return Date.now() - dbSeen.beat < 3 * 60_000;
+}
+async function state() {
+  const s = await cache().get(STATE).catch(() => null);
+  if (s?.at) lastSeen = Math.max(lastSeen, s.at);
+  return s;
+}
+
+/** Un servidor ha cambiado algo en el panel: el bot 24 h lo sabrá en su próximo aviso. */
+async function changed(guildId) {
+  if (!process.env.VERCEL) return;
+  const now = Date.now();
+  const all = (await cache().get(CHANGES).catch(() => null)) || {};
+  const keep = Object.fromEntries(Object.entries(all).filter(([, t]) => now - t < HOUR));
+  await cache().set(CHANGES, { ...keep, [guildId]: now }, { ttl: 2 * 3600 }).catch(() => {});
+}
+
+// ───────────────────────── En el bot 24 h ─────────────────────────
+const panel = () => { const u = String(process.env.DASHBOARD_URL || '').replace(/\/+$/, ''); return /^https:\/\//.test(u) || process.env.ASTRIX_TEST_PANEL ? u : null; };
+
+/** Avisa a Vercel. Nunca lanza errores. */
+async function beat(info = {}, { stop = false } = {}) {
+  self = true;
+  const now = Date.now();
+  const url = panel();
+  if (url) {
+    try {
+      const text = JSON.stringify({ at: now, stop, since: out.since, info });
+      const r = await fetch(`${url}/api/companion/beat`, {
+        method: 'POST', body: text, headers: { 'Content-Type': 'text/plain', 'X-Astrix-Signature': sign(text) }, signal: AbortSignal.timeout(stop ? 4000 : 15_000),
+      });
+      const d = await r.json().catch(() => null);
+      if (!r.ok || !d?.ok) throw new Error(d?.error || `el panel responde ${r.status}`);
+      Object.assign(out, { okAt: now, since: d.now, shared: !!d.shared, error: null });
+      for (const gid of d.changes || []) {
+        require('../../config').invalidate(gid);
+        require('./premium').drop(gid);
+      }
+    } catch (err) {
+      if (out.error !== err.message) console.error('[enlace con el panel]', err.message);
+      out.error = err.message;
+    }
+  }
+  // Copia en la base de datos: cada media hora si el panel se entera por la caché; si no, cada minuto
+  if (stop) await db.kvDel(HEARTBEAT_KEY).catch(() => {});
+  else if (!linked() || !out.shared || now - out.dbAt > DB_BEAT_MS) {
+    out.dbAt = now;
+    await db.kvSet(HEARTBEAT_KEY, now, 40 * 60_000).catch(() => {});
+  }
+  return out;
+}
+/** ¿Se entera este proceso de los cambios del panel? */
+const linked = () => self && Date.now() - out.okAt < 3 * 60_000 && !!out.shared;
+/** Cuánto vale la configuración en memoria: con el enlace, 1 hora (los cambios llegan solos); sin él, unos segundos. */
+const cfgTtl = () => (linked() ? HOUR : 5000);
+
+module.exports = {
+  HEARTBEAT_KEY, receive, alive, state, changed, beat, linked, cfgTtl, sign,
+  isSelf: () => self,
+  seenAt: () => lastSeen,
+  _reset() { self = false; lastSeen = 0; dbSeen = { at: 0, beat: 0 }; Object.assign(out, { okAt: 0, since: 0, shared: null, dbAt: 0, error: null }); },
+};

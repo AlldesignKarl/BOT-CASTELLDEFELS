@@ -258,6 +258,12 @@ function getConfig(guildId) {
   return build({});
 }
 
+/** Olvida lo que hay en memoria: la próxima vez se lee de la base de datos (mientras, getConfig da lo último). */
+function invalidate(guildId) {
+  const hit = cache.get(guildId);
+  if (hit) hit.at = 0;
+}
+
 /** Guarda un módulo completo (validado). */
 async function setModule(guildId, moduleKey, data) {
   const clean = sanitizeModule(moduleKey, data);
@@ -267,6 +273,7 @@ async function setModule(guildId, moduleKey, data) {
     ON CONFLICT(guild_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`, guildId, JSON.stringify(stored), Date.now());
   const cfg = build(stored);
   cache.set(guildId, { cfg, at: Date.now() });
+  await require('../bot/modules/link').changed(guildId).catch(() => {}); // el bot 24 h lo recarga
   // Aspecto del bot por canal: se actualiza el índice canal → nombre/logo
   if (moduleKey === 'channelLook' || moduleKey === 'honeypot') await require('../bot/modules/channelLook').reindex(guildId, cfg).catch((e) => console.error('[aspecto]', e?.message));
   return cfg[moduleKey];
@@ -334,6 +341,7 @@ module.exports = {
   moduleMap,
   getConfig,
   loadConfig,
+  invalidate,
   setModule,
   patchModule,
   sanitizeModule,

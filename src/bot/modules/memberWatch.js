@@ -43,7 +43,7 @@ const CLAIM_MS = 7 * 86_400_000;
 const PERSIST_EVERY_MS = 60 * 60_000; // estado para el panel: como mucho una vez por hora (o cuando hay movimiento)
 const TASKS_EVERY_MS = 60 * 60_000; // tareas programadas (sorteos, sanciones...): una vez por hora
 const ACTIVE_WINDOW_MS = 75 * 60_000;
-const HEARTBEAT_KEY = 'companion:heartbeat';
+const link = require('./link');
 
 const SNAP_MAX_AGE_MS = 30 * 60_000; // lista guardada en la base de datos: válida para despedidas 30 min
 const statusKey = (gid) => `memberwatch:status:${gid}`;
@@ -90,11 +90,8 @@ async function fetchMembers(client, guildId) {
   return out;
 }
 
-/** La pieza 24/7 escribe un latido cada minuto; si está viva, ella se encarga de las entradas y salidas. */
-async function companionAlive() {
-  const t = await db.kvGet(HEARTBEAT_KEY).catch(() => null);
-  return !!t && Date.now() - Number(t) < 3 * 60_000;
-}
+/** Si el bot 24 h está encendido, él se encarga de las entradas y salidas. */
+const companionAlive = () => link.alive().catch(() => false);
 
 function remember(guildId, status) {
   const s = { ...status, at: Date.now() };
@@ -192,7 +189,7 @@ async function drainQueue(client, gid, { current, skip, hydrateGuild, deadline }
  * Revisa un servidor. Devuelve un resumen { joined, left, ... } o { baseline } o { skipped: motivo }.
  * Solo usa la base de datos si alguien ha entrado o salido.
  */
-async function watchGuild(client, guildId, { hydrateGuild, now = Date.now(), deadline = Date.now() + BUDGET_MS } = {}) {
+async function watchGuild(client, guildId, { hydrateGuild, now = Date.now(), handledUntil = 0, deadline = Date.now() + BUDGET_MS } = {}) {
   let current;
   try {
     current = await fetchMembers(client, guildId);
@@ -219,12 +216,14 @@ async function watchGuild(client, guildId, { hydrateGuild, now = Date.now(), dea
       prevFrom = 'base de datos';
     }
   }
+  // Hasta «handledUntil» se encargaba el bot 24 h: una lista de antes no sirve para decir quién se ha ido
+  if (prev && prev.at < handledUntil) prev = null;
   // La lista nueva se da por buena solo cuando ya se ha atendido a quien entró o salió
   const keep = () => snapshots.set(guildId, { at: now, members: ids });
 
   // Entradas: quien entró hace menos de 10 min y no estaba en la lista anterior (o no hay lista)
   const joined = [...current.values()]
-    .filter((m) => m.joined_at && now - Date.parse(m.joined_at) < RECENT_JOIN_MS && !(prev && prev.members.has(m.user.id)))
+    .filter((m) => m.joined_at && now - Date.parse(m.joined_at) < RECENT_JOIN_MS && Date.parse(m.joined_at) > handledUntil && !(prev && prev.members.has(m.user.id)))
     .map((m) => m.user.id);
   const left = prev ? [...prev.members.keys()].filter((id) => !current.has(id)) : [];
   const saveSnap = () => { keep(); return db.kvSet(snapKey(guildId), { at: now, m: Object.fromEntries(ids) }, 7 * 86_400_000).catch(() => {}); };
@@ -312,7 +311,7 @@ async function watchGuild(client, guildId, { hydrateGuild, now = Date.now(), dea
  * Revisión de todos los servidores (la llama /api/cron cada minuto).
  * `runTasks` se ejecuta como mucho una vez por hora para no despertar la base de datos a cada rato.
  */
-async function watchAll(client, { listBotGuilds, hydrateGuild, runTasks, maxGuilds = 25 } = {}) {
+async function watchAll(client, { listBotGuilds, hydrateGuild, runTasks, handledUntil = 0, maxGuilds = 25 } = {}) {
   const now = Date.now();
   const frequent = lastTick && now - lastTick < STALE_MS; // ¿hay un aviso cada minuto de verdad?
   lastTick = now;
@@ -321,7 +320,7 @@ async function watchAll(client, { listBotGuilds, hydrateGuild, runTasks, maxGuil
   const deadline = Date.now() + BUDGET_MS; // entre todos los servidores
   const out = {};
   for (const g of guildList.list.slice(0, maxGuilds)) {
-    out[g.id] = await watchGuild(client, g.id, { hydrateGuild, now, deadline }).catch((e) => {
+    out[g.id] = await watchGuild(client, g.id, { hydrateGuild, now, deadline, handledUntil }).catch((e) => {
       console.error('[vigía miembros]', g.id, e?.message || e);
       return { skipped: 'error' };
     });
@@ -340,16 +339,16 @@ async function watchAll(client, { listBotGuilds, hydrateGuild, runTasks, maxGuil
 
 /** Estado para el panel: ¿llega el aviso cada minuto? ¿funciona en este servidor? */
 async function watchStatus(guildId) {
-  const [last, stored, hb] = await Promise.all([
+  const [last, stored, companion] = await Promise.all([
     db.kvGet('memberwatch:last').catch(() => null),
     guildId ? db.kvGet(statusKey(guildId)).catch(() => null) : null,
-    db.kvGet(HEARTBEAT_KEY).catch(() => null),
+    companionAlive(),
   ]);
   const memo = guildId ? lastStatus.get(guildId) : null;
   const tick = Math.max(Number(last) || 0, lastTick && Date.now() - lastTick < STALE_MS ? lastTick : 0);
   const guild = memo && (!stored || memo.at >= stored.at) ? memo : stored;
   return {
-    companion: !!hb && Date.now() - Number(hb) < 3 * 60_000,
+    companion,
     lastTick: tick || null,
     active: !!tick && Date.now() - tick < ACTIVE_WINDOW_MS,
     guild,
@@ -368,4 +367,4 @@ function _reset() {
   guildList = { at: 0, list: [] };
 }
 
-module.exports = { queueAdd, rolesOf, watchGuild, watchAll, watchStatus, needsWatch, persistStatus, companionAlive, HEARTBEAT_KEY, _reset };
+module.exports = { queueAdd, rolesOf, watchGuild, watchAll, watchStatus, needsWatch, persistStatus, companionAlive, _reset };

@@ -925,6 +925,7 @@
     });
     main.lastChild.replaceWith(h('div',
       heroBox('creator', tile('👑', 'Configuración', 'lg'), h('div.grow', h('h2', 'Creador · ASTRIX Premium'), h('p', 'Solo tú ves esta página. Cobra como quieras (PayPal, Ko-fi, Bizum…) y entrega un código: el servidor lo canjea y Premium se activa solo.'))),
+      serverCard(),
       cronCard(),
       h('div.grid2',
         h('div',
@@ -955,6 +956,39 @@
             d.servers.length ? d.servers.map((x) => h('div.code-row', h('b.grow', x.name || x.guildId), h(`span.badge${x.active ? '.ok' : ''}`, x.active ? (x.lifetime ? 'Para siempre' : `Hasta ${new Date(x.until).toLocaleDateString(LOC())}`) : 'Caducado'))) : h('p.muted', 'Ningún servidor todavía.'))))));
     const list = h('div.code-list', d.codes.map(codeRow));
     main.querySelectorAll('.grid2 .card')[1].append(list);
+  }
+
+  // Tarjeta del creador: el bot encendido 24 horas en un servidor propio
+  function serverCard() {
+    const card = h('div.card.cron-card.server-card', h('div.card-head', tile('🖥️', 'Configuración', 'sm'), h('div.grow', h('h3', 'Bot encendido 24 horas'), h('p', 'En un servidor propio gratis (Oracle Cloud): todo al instante y casi sin gastar Vercel'))), h('div.loader', h('div.spinner'), 'Comprobando…'));
+    let timer = null;
+    const mins = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'hace un momento' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`; };
+    const draw = (d, script) => {
+      const body = [];
+      const line = (icon, title, text, ok = true) => body.push(h('div.mw-line', { class: ok ? 'ok' : 'bad' }, h('span.mw-ico', icon), h('div.grow', h('b', title), text ? h('div.help', text) : null)));
+      const i = d.state?.info || {};
+      if (d.on) line('🟢', 'Encendido', [`Desde ${mins(d.state?.since || Date.now())}`, i.guilds ? `${i.guilds} servidores` : null, i.mem ? `${i.mem} MB` : null, i.v ? `versión ${i.v}` : null].filter(Boolean).join(' · '));
+      else if (d.state) line('🔴', 'Apagado', `Último aviso ${mins(d.state.at)}. Mientras tanto, Vercel hace las revisiones como siempre.`, false);
+      else line('⚪', 'Sin instalar', 'Ahora las revisiones las hace Vercel.');
+      if (d.install && !d.on) line(d.install.error ? '⚠️' : '⏳', `Instalación: ${d.install.step}`, d.install.error || mins(d.install.stepAt), !d.install.error);
+      const make = h('button.btn.primary', { onclick: (e) => busy(e.currentTarget, async () => {
+        try { const r = await api('POST', '/creator/server/code'); draw({ ...d, install: null, pending: { expires: r.expires } }, r.script); } catch (err) { toast(err.message, 'error'); }
+      }) }, script || d.pending ? '🔁 Crear otro código' : '🔑 Crear código de instalación');
+      const parts = [];
+      if (script) {
+        const box = h('textarea.input.code-script', { readonly: true, rows: 7, spellcheck: 'false', onclick: (e) => e.currentTarget.select() });
+        box.value = script;
+        parts.push(h('div.field', h('label', 'Pega esto en Oracle, en «Initialization script»'), box, h('div.help', 'No se lo pases a nadie: quien lo tenga puede coger el control del bot. Vale una sola vez y caduca en 3 horas.')),
+          h('div.prem-links', h('button.btn', { onclick: async () => { try { await navigator.clipboard.writeText(script); toast('Copiado', 'ok'); } catch { box.select(); } } }, '📋 Copiar')));
+      } else if (d.pending) parts.push(h('p.muted', 'Hay un código creado sin usar. Si lo has perdido, crea otro: el anterior deja de valer.'));
+      const cancel = d.pending ? h('button.btn.ghost', { onclick: (e) => busy(e.currentTarget, async () => { try { await api('DELETE', '/creator/server/code'); toast('Código anulado', 'ok'); await load(); } catch (err) { toast(err.message, 'error'); } }) }, 'Anular código') : null;
+      card.replaceChildren(card.firstChild, h('div.mw-lines', body), ...parts, h('div.prem-links', make, cancel));
+      clearTimeout(timer);
+      if ((script || d.pending || d.install) && !d.on) timer = setTimeout(async () => { if (!card.isConnected) return; try { const n = await api('GET', '/creator/server'); draw(n, n.pending ? script : null); } catch { /* se reintenta al volver a entrar */ } }, 15_000);
+    };
+    const load = async () => { try { draw(await api('GET', '/creator/server')); } catch (err) { card.lastChild.replaceWith(h('p.muted', err.message)); } };
+    load();
+    return card;
   }
 
   // Tarjeta del creador: aviso de cada minuto con cron-job.org (el bot crea la tarea con la API)

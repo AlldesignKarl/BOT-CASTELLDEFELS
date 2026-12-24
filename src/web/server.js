@@ -201,6 +201,8 @@ function createApp() {
   const cronJob = require('../bot/modules/cronJob');
   const modWatch = require('../bot/modules/modWatch');
   const trapWatch = require('../bot/modules/trapWatch');
+  const link = require('../bot/modules/link');
+  const pairing = require('../bot/modules/pairing');
   const automod = require('../bot/modules/automod');
   const logs = require('../bot/modules/logs');
   const { handleRequest } = require('../discord/interactions');
@@ -253,6 +255,31 @@ function createApp() {
         keepAlive(core.maybeRunScheduledTasks(guild.client).catch((e) => console.error('[tareas]', e.message)));
       },
     });
+  });
+
+  // ───────── Bot 24 horas (servidor propio) ─────────
+  app.post('/api/companion/beat', rateLimit({ windowMs: 60_000, limit: 30 }), express.text({ type: '*/*', limit: '4kb' }), async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const r = await link.receive(typeof req.body === 'string' ? req.body : '', req.get('x-astrix-signature'));
+    return r ? res.status(r.ok ? 200 : 400).json(r) : res.status(401).json({ error: 'Firma no válida' });
+  });
+  // El instalador cambia el código de un solo uso (lo crea el creador en el panel) por su configuración
+  const codeOf = (req) => (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  app.post('/api/companion/claim', rateLimit({ windowMs: 10 * 60_000, limit: 10 }), async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      const env = await pairing.claim(codeOf(req), { base: publicBaseUrl(req), ip: req.ip });
+      if (!env) return res.status(403).type('text').send('El código no vale, ha caducado o ya se ha usado.');
+      console.log(`[bot 24 h] código de instalación usado desde ${req.ip}`);
+      return res.type('text').send(env);
+    } catch (err) {
+      console.error('[bot 24 h]', err?.message || err);
+      return res.status(500).type('text').send('Error');
+    }
+  });
+  app.post('/api/companion/report', rateLimit({ windowMs: 10 * 60_000, limit: 40 }), express.json({ limit: '4kb' }), async (req, res) => {
+    const ok = await pairing.report(codeOf(req), req.body || {}).catch(() => false);
+    res.status(ok ? 200 : 403).json({ ok });
   });
 
   app.use(helmet({
@@ -345,6 +372,11 @@ function createApp() {
     if (/vercel-cron/i.test(req.get('user-agent') || '') && mainOrigin()) await require('../bot/modules/cronJob').selfCheck(`${mainOrigin()}/api/cron`).catch(() => {});
     const started = Date.now();
     const cpu0 = process.cpuUsage();
+    // El bot 24 h está encendido y ya lo hace todo al instante: aquí no se gasta nada
+    if (await link.alive().catch(() => false)) {
+      modWatch.forget();
+      return res.json({ ok: true, companion: true });
+    }
     try {
       const client = discord.getRestClient();
       const trapOpts = { listBotGuilds: discord.listBotGuilds, getGuild: (id) => discord.hydrateGuild(id) };
@@ -367,6 +399,7 @@ function createApp() {
             listBotGuilds: discord.listBotGuilds,
             hydrateGuild: discord.hydrateGuild,
             runTasks: () => core.runScheduledTasks(client),
+            handledUntil: link.seenAt(),
           }),
           // Registros y automoderación (registro de auditoría y flood)
           trapFirst.then(() => modWatch.tickAll(client, { ...trapOpts, trap: false }))
@@ -469,7 +502,9 @@ function createApp() {
     };
     const creators = setup.token ? await premiumMod.ownerSummary(discord.getRestClient()).catch(() => null) : null;
     const trap = await trapWatch.report().catch(() => null);
-    res.json({ ok: true, setup, creators, cron, trap, site: { main: mainOrigin(), login: await authBase(req).catch(() => null), ...(fixed ? { fixed } : {}) } });
+    const st = await link.state().catch(() => null);
+    const bot24h = { on: await link.alive().catch(() => false), lastBeat: iso(st?.at) };
+    res.json({ ok: true, setup, creators, cron, trap, bot24h, site: { main: mainOrigin(), login: await authBase(req).catch(() => null), ...(fixed ? { fixed } : {}) } });
   });
 
   app.use(session({
@@ -1032,6 +1067,22 @@ function createApp() {
     } catch (err) {
       res.status(400).json({ error: err.message });
     }
+  });
+  // Bot encendido 24 horas en un servidor propio (Oracle Cloud…)
+  api.get('/creator/server', creatorOnly, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const [on, state, pair] = await Promise.all([link.alive().catch(() => false), link.state(), pairing.status()]);
+    res.json({ on, state: state ? { at: state.at, since: state.since, stop: state.stop, info: state.info } : null, ...pair, version: String(process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 7) || null });
+  });
+  api.post('/creator/server/code', writeLimit, creatorOnly, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const { code, expires } = await pairing.create(req.session.user.id);
+    console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) creó un código para instalar el bot 24 h`);
+    res.json({ ok: true, expires, script: pairing.script(code, publicBaseUrl(req)) });
+  });
+  api.delete('/creator/server/code', writeLimit, creatorOnly, async (req, res) => {
+    await pairing.cancel();
+    res.json({ ok: true });
   });
   api.delete('/creator/cron', writeLimit, creatorOnly, async (req, res) => {
     await cronJob.forget();
