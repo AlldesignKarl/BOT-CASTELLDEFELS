@@ -4,6 +4,16 @@
     "api/index.js": {
       "maxDuration": 60,
       "includeFiles": "{assets/**,src/web/public/**,node_modules/@electric-sql/pglite/dist/*.wasm,node_modules/@electric-sql/pglite/dist/*.data}"
+    },
+    "api/trap.js": {
+      "maxDuration": 60,
+      "includeFiles": "assets/**",
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "canal-trampa"
+        }
+      ]
     }
   },
   "rewrites": [

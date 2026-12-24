@@ -200,6 +200,7 @@ function createApp() {
   const memberWatch = require('../bot/modules/memberWatch');
   const cronJob = require('../bot/modules/cronJob');
   const modWatch = require('../bot/modules/modWatch');
+  const trapWatch = require('../bot/modules/trapWatch');
   const automod = require('../bot/modules/automod');
   const logs = require('../bot/modules/logs');
   const { handleRequest } = require('../discord/interactions');
@@ -349,6 +350,8 @@ function createApp() {
       // Los canales trampa van lo primero y en paralelo (es lo más urgente), sin esperar a nada más
       const trapFirst = modWatch.trapAll(client, trapOpts).catch((e) => { console.error('[canal trampa]', e?.message || e); return {}; });
       await discord.ensureUser();
+      // Y se dejan programadas las siguientes miradas, cada pocos segundos, hasta el próximo aviso
+      const looksP = trapFirst.then((r) => trapWatch.schedule(Object.keys(r), discord.getRestClient().user?.id)).catch((e) => ({ ok: false, error: e?.message }));
       // En una revisión normal no se toca la base de datos (para que la gratuita pueda dormir):
       // las tareas programadas van como mucho una vez por hora y los miembros se comparan en memoria.
       const work = (async () => {
@@ -374,6 +377,7 @@ function createApp() {
         const voice = await voiceP;
         // Si la revisión ha tardado, otra pasada rápida por los canales trampa antes de acabar
         const trap = Date.now() - started > 12_000 ? await modWatch.trapAll(client, trapOpts).catch(() => ({})) : await trapFirst;
+        await looksP;
         return { ran: members.tasks, members, moderation, voice, erlc: erlcRes, trap, avatar: await avatarP, profile: await profileP };
       })();
       // Responde como mucho en 20 s (los avisos externos cortan a los 30 s) y sigue trabajando en segundo plano
@@ -462,7 +466,8 @@ function createApp() {
       job: j ? { enabled: j.enabled, lastExecution: iso(j.lastExecution), lastStatus: j.lastStatus, checkedAt: iso(j.at), revivedAt: iso(j.revivedAt), failed: j.error } : null,
     };
     const creators = setup.token ? await premiumMod.ownerSummary(discord.getRestClient()).catch(() => null) : null;
-    res.json({ ok: true, setup, creators, cron, site: { main: mainOrigin(), login: await authBase(req).catch(() => null), ...(fixed ? { fixed } : {}) } });
+    const trap = await trapWatch.report().catch(() => null);
+    res.json({ ok: true, setup, creators, cron, trap, site: { main: mainOrigin(), login: await authBase(req).catch(() => null), ...(fixed ? { fixed } : {}) } });
   });
 
   app.use(session({

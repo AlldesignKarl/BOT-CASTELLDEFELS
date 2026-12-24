@@ -1,0 +1,118 @@
+/**
+ * Canal trampa entre minuto y minuto.
+ *
+ * En Vercel el bot no está siempre conectado: el aviso externo lo despierta una vez por minuto y, si alguien
+ * escribía justo después, tardaba casi un minuto en caer. Mantener la función encendida gastaría el plan gratuito
+ * en unos días, así que cada minuto se dejan unos mensajes con retraso en la cola de Vercel: cada uno despierta un
+ * instante a api/trap.js, que mira si hay algo nuevo en los canales trampa y se vuelve a dormir.
+ *
+ *  - Mirar es una petición a Discord por canal, sin base de datos y sin cargar el resto del bot.
+ *  - Solo si hay algo nuevo se carga el bot y actúa `honeypot.poll`, igual que en la revisión de cada minuto.
+ *  - Si la cola falla no pasa nada: sigue la revisión de cada minuto.
+ */
+const TOPIC = 'canal-trampa';
+const EVERY_S = 10;
+const DELAYS = [10, 20, 30, 40, 50];
+const RETENTION_S = 120;
+const MIN_GAP_MS = 45_000; // si llaman a /api/cron más de una vez por minuto, no se duplican los mensajes
+const STATS_KV = 'trap:stats';
+const STATS_EVERY_MS = 60 * 60_000;
+
+let lastSent = 0;
+let status = { at: null, ok: null, error: null };
+let sender = null; // solo para pruebas
+
+/** Deja programadas las revisiones del próximo minuto. `ids` son los servidores con canal trampa. */
+async function schedule(ids, botId, { now = Date.now() } = {}) {
+  if (!sender && !process.env.VERCEL) return { skipped: 'solo en Vercel' };
+  const honeypot = require('./honeypot');
+  const targets = [];
+  for (const gid of ids) {
+    const st = honeypot.cursorOf(gid);
+    if (st?.channel) targets.push({ g: gid, c: st.channel, l: st.last || '0' });
+  }
+  if (!targets.length) return { skipped: 'ningún canal trampa' };
+  if (now - lastSent < MIN_GAP_MS) return { skipped: 'ya programado' };
+  lastSent = now;
+  const messages = DELAYS.map((s) => ({ payload: { b: botId || null, t: targets, at: now + s * 1000 }, delaySeconds: s, retentionSeconds: RETENTION_S }));
+  try {
+    if (!sender) {
+      const { QueueClient } = require('@vercel/queue');
+      const q = new QueueClient();
+      sender = (list) => q.sendBatch(TOPIC, list);
+    }
+    const res = await sender(messages);
+    const bad = (res || []).find((r) => r.status === 'failed');
+    status = { at: now, ok: !bad, error: bad ? String(bad.error?.message || bad.error || 'rechazado').slice(0, 160) : null };
+  } catch (err) {
+    status = { at: now, ok: false, error: String(err?.message || err).slice(0, 160) };
+  }
+  if (!status.ok) console.error('[canal trampa] cola', status.error);
+  return { sent: messages.length, targets: targets.length, ...status };
+}
+
+const seen = new Map(); // canal → último mensaje revisado por esta función
+const newer = (a, b) => { try { return BigInt(a || 0) > BigInt(b || 0); } catch { return false; } };
+const apiBase = () => `${(process.env.DISCORD_API_URL || 'https://discord.com/api').replace(/\/+$/, '')}/v10`;
+
+const run = { ticks: 0, hits: 0, late: 0, cpu0: null, savedAt: 0 };
+
+/** Una mirada rápida (la llama api/trap.js con cada mensaje de la cola). Nunca lanza: un fallo no debe repetir el mensaje. */
+async function look(msg) {
+  const out = {};
+  if (!run.cpu0) run.cpu0 = process.cpuUsage();
+  run.ticks += 1;
+  if (msg?.at) run.late += Math.max(0, Date.now() - msg.at);
+  await Promise.all((msg?.t || []).map(async ({ g, c, l }) => {
+    try {
+      if (!seen.has(c) || newer(l, seen.get(c))) seen.set(c, l);
+      const r = await fetch(`${apiBase()}/channels/${c}`, { headers: { Authorization: `Bot ${process.env.DISCORD_TOKEN}` }, signal: AbortSignal.timeout(8000) });
+      if (!r.ok) { await r.body?.cancel(); out[g] = { skipped: r.status }; return; }
+      const ch = await r.json();
+      if (!newer(ch.last_message_id, seen.get(c))) { out[g] = { news: 0 }; return; }
+      run.hits += 1;
+      out[g] = await act(g, c, l, ch, msg.b);
+      seen.set(c, require('./honeypot').cursorOf(g)?.last || ch.last_message_id);
+    } catch (err) {
+      console.error('[canal trampa] mirada', g, err?.message || err);
+      out[g] = { skipped: 'error' };
+    }
+  }));
+  await saveStats().catch(() => {});
+  return out;
+}
+
+/** Hay algo nuevo: ahora sí se carga el bot, con la configuración recién leída. */
+async function act(gid, channel, last, ch, botId) {
+  const discord = require('../../discord/client');
+  const honeypot = require('./honeypot');
+  const cfg = await require('../../config').loadConfig(gid, 0);
+  if (!cfg.honeypot?.enabled || cfg.honeypot.channel !== channel) return { skipped: 'ha cambiado' };
+  honeypot.prime(gid, channel, last);
+  return honeypot.poll(discord.getRestClient(), gid, cfg, { getGuild: (id) => discord.hydrateGuild(id), ch, botId });
+}
+
+/** Lo que gasta de verdad (al principio y luego una vez por hora), para vigilar que cabe en el plan gratuito. */
+async function saveStats() {
+  if (run.ticks < 4 || Date.now() - run.savedAt < STATS_EVERY_MS) return;
+  run.savedAt = Date.now();
+  const cpu = process.cpuUsage(run.cpu0);
+  await require('../../database').kvSet(STATS_KV, {
+    at: Date.now(), ticks: run.ticks, hits: run.hits,
+    cpuMsPerLook: Math.round((cpu.user + cpu.system) / 100 / run.ticks) / 10,
+    lateMs: Math.round(run.late / run.ticks),
+  });
+}
+
+/** Para /api/health: ¿funciona la cola? ¿cuánto gasta cada mirada? */
+async function report() {
+  const looks = await require('../../database').kvGet(STATS_KV).catch(() => null);
+  return { everySeconds: EVERY_S, queue: status.at ? { ok: status.ok, at: new Date(status.at).toISOString(), error: status.error || undefined } : null, looks: looks ? { ...looks, at: new Date(looks.at).toISOString() } : null };
+}
+
+function _reset(fake = null) {
+  sender = fake; lastSent = 0; seen.clear(); status = { at: null, ok: null, error: null };
+  Object.assign(run, { ticks: 0, hits: 0, late: 0, cpu0: null, savedAt: 0 });
+}
+
+module.exports = { schedule, look, report, TOPIC, EVERY_S, _reset };

@@ -4,8 +4,9 @@
  * aquí, se borra su mensaje y se le banea (o expulsa / aísla). Solo se libran el dueño y los administradores
  * (a ellos se les borra el mensaje igualmente).
  *
- * Lo revisa el vigía de cada minuto (modWatch). Como el resto del vigía, en una revisión sin novedades no
- * toca la base de datos: el cursor va en memoria y solo se guarda cuando hay mensajes nuevos.
+ * Lo revisan el vigía de cada minuto (modWatch) y, entre minuto y minuto, trapWatch cada pocos segundos.
+ * En una revisión sin novedades no se toca la base de datos: el cursor va en memoria y solo se guarda
+ * cuando hay mensajes nuevos. Con novedades, lo primero es borrar y sancionar; avisos y registros van después.
  */
 const { Routes, PermissionFlagsBits, ChannelType } = require('discord.js');
 const db = require('../../database');
@@ -24,6 +25,8 @@ const STAFF_PERMS = PermissionFlagsBits.Administrator | PermissionFlagsBits.Mana
   | PermissionFlagsBits.BanMembers | PermissionFlagsBits.KickMembers | PermissionFlagsBits.ModerateMembers;
 const TIMEOUT_MS = 7 * 86_400_000;
 const NOTE_MS = 5 * 60_000; // lo que dura el aviso del bot en el canal trampa
+const DM_WAIT_MS = 800; // lo que se espera al privado antes de banear (después del baneo ya no le llegaría)
+const LOCK_WAIT_MS = 1500; // si la base de datos está dormida, no se retrasa la sanción por ella
 
 const cursors = new Map(); // guildId → { channel, last }
 const big = (id) => { try { return BigInt(id || 0); } catch { return 0n; } };
@@ -158,18 +161,46 @@ async function sendDm(client, uid, payload) {
   }
 }
 
+/** Espera a `p` como mucho `ms`; si tarda más o falla, sigue con `fallback`. */
+function within(p, ms, fallback) {
+  let t;
+  return Promise.race([Promise.resolve(p).catch(() => fallback), new Promise((r) => { t = setTimeout(() => r(fallback), ms); })]).finally(() => clearTimeout(t));
+}
+
+const sentAt = (id) => Number((big(id) >> 22n) + 1420070400000n);
+
+/** Dueño y roles del servidor en una sola petición (para saber quién es administrador antes de sancionar). */
+async function authority(client, gid, getGuild) {
+  const raw = await client.rest.get(Routes.guild(gid)).catch(() => null);
+  if (raw?.owner_id && raw.roles?.length) return { ownerId: raw.owner_id, guildRoles: new Map(raw.roles.map((r) => [r.id, r])), name: raw.name };
+  const guild = getGuild ? await getGuild(gid).catch(() => null) : null;
+  return { ownerId: guild?.ownerId || raw?.owner_id || null, guildRoles: await rolesMap(client, gid, guild), name: guild?.name || raw?.name };
+}
+
+/** Guarda el cursor. Otra función puede haber dejado avisos en el canal: se juntan para borrarlos luego. */
+async function saveCursor(gid, st, now) {
+  const saved = await db.kvGet(kvKey(gid)).catch(() => null);
+  if (saved?.channel === st.channel) {
+    const mine = new Set((st.notes || []).map((x) => x.id));
+    const others = (saved.notes || []).filter((x) => !mine.has(x.id) && now - x.at <= NOTE_MS);
+    if (others.length) st.notes = [...others, ...(st.notes || [])].slice(-20);
+    if (big(saved.last) > big(st.last)) st.last = saved.last;
+  }
+  await db.kvSet(kvKey(gid), st).catch(() => {});
+}
+
 /** Aplica la sanción configurada. */
 async function punish(client, gid, cfg, uid, serverName) {
   const h = cfg.honeypot;
   const reason = { reason: 'Canal trampa: escribió en el canal señuelo (posible bot de raid o cuenta robada)' };
   const delSecs = Math.min(604800, Math.max(0, Number(h.deleteHours) || 0) * 3600);
   if (h.dmUser) {
-    await sendDm(client, uid, { embeds: [{
+    await within(sendDm(client, uid, { embeds: [{
       title: `⛔ Sanción automática en ${serverName}`.slice(0, 256),
       description: 'Has escrito en el **canal trampa**, un canal en el que estaba prohibido escribir. Se usa para frenar bots de raid y cuentas robadas.\n\n'
         + 'Si tu cuenta ha sido robada, cambia tu contraseña y activa la verificación en dos pasos. Si crees que es un error, contacta con el staff.',
       color: 0xED4245,
-    }] });
+    }] }), DM_WAIT_MS, false);
   }
   try {
     if (h.action === 'kick') await client.rest.delete(Routes.guildMember(gid, uid), reason);
@@ -220,15 +251,14 @@ async function notice(client, gid, channelId, st, user, res, now) {
 }
 
 /**
- * Revisión de cada minuto. Devuelve un resumen (para el panel y las pruebas).
- * `getGuild` carga el servidor (dueño y roles) solo si hay alguien que sancionar.
+ * Una revisión. Devuelve un resumen (para el panel y las pruebas).
+ * `getGuild` carga el servidor solo si hay alguien que sancionar. `ch` es el canal, si ya se ha pedido.
  */
-async function poll(client, gid, cfg, { getGuild, now = Date.now() } = {}) {
+async function poll(client, gid, cfg, { getGuild, now = Date.now(), ch = null, botId: knownBot = null } = {}) {
   const h = cfg.honeypot;
   if (!h?.enabled || !h.channel) return { skipped: 'desactivado' };
-  let ch;
   try {
-    ch = await client.rest.get(Routes.channel(h.channel));
+    if (ch?.id !== h.channel) ch = await client.rest.get(Routes.channel(h.channel));
   } catch (err) {
     return { skipped: 'sin acceso al canal' };
   }
@@ -260,19 +290,18 @@ async function poll(client, gid, cfg, { getGuild, now = Date.now() } = {}) {
   }
   const last = msgs.reduce((m, x) => (big(x.id) > big(m) ? x.id : m), st.last);
   st.last = last;
-  await db.kvSet(kvKey(gid), st).catch(() => {});
+  // Se guarda a la vez que se actúa: la base de datos (que puede estar dormida) no retrasa el baneo
+  const saving = saveCursor(gid, st, now);
 
   // Todo lo que se escriba en el canal trampa se borra (persona, bot o webhook), menos lo del propio ASTRIX
-  const botId = client.user?.id || (await client.rest.get(Routes.user('@me')).catch(() => null))?.id || null;
+  const botId = client.user?.id || knownBot || (await client.rest.get(Routes.user('@me')).catch(() => null))?.id || null;
   const look = require('./channelLook');
   const toWipe = [];
+  const hooks = [];
   const byUser = new Map();
   for (const m of msgs) {
     if (!m.author || m.pinned || m.author.id === botId) continue;
-    if (m.webhook_id) {
-      if (!(await look.isOwnWebhook(h.channel, m.webhook_id).catch(() => false))) toWipe.push(m.id);
-      continue; // un webhook no se puede banear: se borra su mensaje y ya
-    }
+    if (m.webhook_id) { hooks.push(m); continue; } // un webhook no se puede banear: se borra su mensaje y ya
     toWipe.push(m.id);
     // Quién lo ha escrito: en un comando (/…) de otro bot, quien lo usó; los avisos del sistema
     // (por ejemplo «X se ha unido») se borran pero no cuentan como escribir
@@ -282,25 +311,46 @@ async function poll(client, gid, cfg, { getGuild, now = Date.now() } = {}) {
     if (!byUser.has(who.id)) byUser.set(who.id, { user: who, msgs: [] });
     byUser.get(who.id).msgs.push(m);
   }
-  const wiped = toWipe.length ? await wipe(client, h.channel, toWipe) : 0;
-  if (!byUser.size) return { news: msgs.length, punished: 0, wiped };
+  const wiping = Promise.all([
+    toWipe.length ? wipe(client, h.channel, toWipe) : 0,
+    (async () => {
+      const ids = [];
+      for (const m of hooks) if (!(await look.isOwnWebhook(h.channel, m.webhook_id).catch(() => false))) ids.push(m.id);
+      return ids.length ? wipe(client, h.channel, ids) : 0;
+    })(),
+  ]).then(([a, b]) => a + b);
+  if (!byUser.size) {
+    const wiped = await wiping;
+    await saving;
+    return { news: msgs.length, punished: 0, wiped };
+  }
 
-  const guild = getGuild ? await getGuild(gid).catch(() => null) : null;
-  const ownerId = guild?.ownerId || (await client.rest.get(Routes.guild(gid)).catch(() => null))?.owner_id || null;
-  const guildRoles = await rolesMap(client, gid, guild);
-  const serverName = cfg.general.serverName || guild?.name || 'el servidor';
-  const results = [];
-  for (const [uid, { user, msgs: list }] of byUser) {
-    const member = await client.rest.get(Routes.guildMember(gid, uid)).catch(() => null);
+  // Lo primero: sancionar a todos a la vez, mientras se borran los mensajes
+  const authP = authority(client, gid, getGuild);
+  const judged = await Promise.all([...byUser].map(async ([uid, { user, msgs: list }]) => {
+    // El cerrojo evita avisos repetidos si dos revisiones coinciden
+    const free = (key, ms) => within(db.lock(key, ms), LOCK_WAIT_MS, true);
+    const freeP = free(`hp:${gid}:${uid}`, 10 * 60_000);
+    const [auth, member] = await Promise.all([authP, client.rest.get(Routes.guildMember(gid, uid)).catch(() => null)]);
     let res;
-    if (isExempt(cfg, uid, member?.roles || null, { ownerId, botId, guildRoles, guildId: gid })) {
-      if (!(await db.lock(`hp:x:${gid}:${uid}`, 60_000))) continue; // ya avisado hace nada
-      res = { ok: false, exempt: true, text: uid === ownerId ? '👑 Es el dueño: mensaje borrado, sin sanción' : '🛡️ Es administrador: mensaje borrado, sin sanción' };
+    if (isExempt(cfg, uid, member?.roles || null, { ownerId: auth.ownerId, botId, guildRoles: auth.guildRoles, guildId: gid })) {
+      if (!(await free(`hp:x:${gid}:${uid}`, 60_000))) return null; // ya avisado hace nada
+      res = { ok: false, exempt: true, text: uid === auth.ownerId ? '👑 Es el dueño: mensaje borrado, sin sanción' : '🛡️ Es administrador: mensaje borrado, sin sanción' };
     } else {
-      if (!(await db.lock(`hp:${gid}:${uid}`, 10 * 60_000))) continue; // ya se está sancionando
+      if (!(await freeP)) return null; // ya se está sancionando
       // El baneo (y el softban) borra también lo que haya escrito en el resto del servidor
-      res = member ? await punish(client, gid, cfg, uid, serverName) : { ok: false, text: '🚪 Ya se había ido del servidor' };
+      res = member ? await punish(client, gid, cfg, uid, cfg.general.serverName || auth.name || 'el servidor') : { ok: false, text: '🚪 Ya se había ido del servidor' };
+      if (res.ok) res.secs = Math.max(0, (Date.now() - Math.min(...list.map((m) => sentAt(m.id)))) / 1000);
     }
+    return { uid, user, list, res };
+  }));
+  const wiped = await wiping;
+  await saving;
+
+  // Después: avisos, registros e historial
+  const guild = getGuild ? await getGuild(gid).catch(() => null) : null;
+  const results = [];
+  for (const { uid, user, list, res } of judged.filter(Boolean)) {
     results.push({ uid, ...res });
     await notice(client, gid, h.channel, st, user, res, now);
     if (res.ok) {
@@ -333,7 +383,7 @@ async function poll(client, gid, cfg, { getGuild, now = Date.now() } = {}) {
         { name: '📍 Canal', value: `<#${h.channel}>`, inline: true },
         { name: '📅 Cuenta creada', value: `<t:${created}:R>${young ? '\n⚠️ **Cuenta nueva**' : ''}`, inline: true },
         { name: '💥 Mensajes', value: `\`${list.length}\` borrado(s)`, inline: true },
-        { name: '⚖️ Medida', value: res.text, inline: true },
+        { name: '⚖️ Medida', value: `${res.text}${res.secs !== undefined && res.secs < 3600 ? `\n⏱️ en ${res.secs < 10 ? res.secs.toFixed(1).replace('.', ',') : Math.round(res.secs)} s` : ''}`, inline: true },
       ],
       color: BLACK,
       timestamp: new Date(now).toISOString(),
@@ -353,4 +403,13 @@ function forget(gid) {
   if (gid) cursors.delete(gid); else cursors.clear();
 }
 
-module.exports = { poll, warningPayload, publishWarning, createChannel, isExempt, forget, ACTION_TEXT };
+/** Por dónde va la revisión de un servidor (para trapWatch). */
+const cursorOf = (gid) => cursors.get(gid) || null;
+/** Punto de partida que manda la otra función: así no hace falta leerlo de la base de datos. */
+function prime(gid, channel, last) {
+  const st = cursors.get(gid);
+  if (st?.channel === channel) return;
+  cursors.set(gid, { channel, last: last || '0' });
+}
+
+module.exports = { poll, cursorOf, prime, warningPayload, publishWarning, createChannel, isExempt, forget, ACTION_TEXT };

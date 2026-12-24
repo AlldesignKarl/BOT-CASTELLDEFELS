@@ -634,7 +634,7 @@ const modules = [
     name: 'Canal trampa',
     icon: '🍯',
     group: 'Moderación',
-    description: 'Un canal señuelo donde nadie debe escribir. Los bots de raid y las cuentas robadas escriben en todos los canales: en cuanto alguien escribe aquí, el bot le banea (o expulsa) y borra sus mensajes. Revisa el canal cada minuto.',
+    description: 'Un canal señuelo donde nadie debe escribir. Los bots de raid y las cuentas robadas escriben en todos los canales: en cuanto alguien escribe aquí, el bot le banea (o expulsa) y borra sus mensajes. Revisa el canal cada pocos segundos.',
     actions: [{ id: 'create-honeypot', label: 'Crear el canal trampa' }, { id: 'publish-honeypot', label: 'Publicar el aviso en el canal' }],
     fields: [
       { key: 'enabled', type: 'boolean', label: 'Activado', default: false },
