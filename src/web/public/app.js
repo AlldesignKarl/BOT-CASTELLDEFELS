@@ -239,6 +239,8 @@
         return renderError(e.message);
       }
     }
+    // Dirección propia del panel: es la que se copia de la barra para compartir, y Discord la lee aparte de la portada
+    if (location.pathname === '/') history.replaceState(null, '', `/panel${location.search}${location.hash}`);
     // Al abrir la web sin elegir nada se ve el inicio («Tus servidores»). Solo si se abrió un enlace a un
     // servidor concreto antes de iniciar sesión, se vuelve a ese servidor.
     if (!parts.length && !state.openedOnce) {
@@ -280,7 +282,7 @@
       // Vuelta de «Dar acceso a todos los canales»: se dice si ha funcionado de verdad
       const qs = new URLSearchParams(location.search);
       if (qs.has('access')) {
-        history.replaceState(null, '', `/${location.hash}`);
+        history.replaceState(null, '', `/panel${location.hash}`);
         if (!state.guild.bot?.permissions?.limited) {
           setTimeout(() => toast('Listo: el bot ya ve todos los canales', 'ok'), 300);
         } else {
@@ -540,10 +542,10 @@
       } catch (e) { toast(e.message, 'error'); } finally { if (btn) btn.disabled = false; }
     };
     const addedId = new URLSearchParams(location.search).get('added');
-    if (addedId) history.replaceState(null, '', `/${location.hash}`);
+    if (addedId) history.replaceState(null, '', `/panel${location.hash}`);
     const added = addedId ? withBot.find((g) => g.id === addedId) : null;
     const gone = state.botGone || new URLSearchParams(location.search).get('botgone');
-    if (new URLSearchParams(location.search).has('botgone')) history.replaceState(null, '', `/${location.hash}`);
+    if (new URLSearchParams(location.search).has('botgone')) history.replaceState(null, '', `/panel${location.hash}`);
     state.botGone = null;
     const goneName = gone ? (guilds.find((g) => g.id === gone)?.name || 'ese servidor') : null;
     const section = (title, list) => (list.length ? [h('div.section-label', title, h('span', String(list.length))), h('div.guilds', list.map(guildCard))] : null);

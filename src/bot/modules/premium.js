@@ -216,7 +216,7 @@ async function announce(guild, channelId, { st, by = null } = {}) {
     if (buf) { files.push(new AttachmentBuilder(buf, { name: 'premium.jpg' })); embed.setImage('attachment://premium.jpg'); }
   } catch { /* sin imagen si falla */ }
   const url = panelUrl();
-  const msg = await ch.send({ embeds: [embed], files, components: url ? [row(linkButton(`${url}/#/g/${guild.id}/premium`, 'Ver ASTRIX Premium', '⭐'))] : [], allowedMentions: { parse: [] } });
+  const msg = await ch.send({ embeds: [embed], files, components: url ? [row(linkButton(`${url}/panel#/g/${guild.id}/premium`, 'Ver ASTRIX Premium', '⭐'))] : [], allowedMentions: { parse: [] } });
   await setState(guild.id, 'premiumAnnounce', ch.id).catch(() => {});
   return { channelId: ch.id, channelName: ch.name, messageId: msg.id };
 }
