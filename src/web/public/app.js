@@ -975,14 +975,16 @@
         try { const r = await api('POST', '/creator/server/code'); draw({ ...d, install: null, pending: { expires: r.expires } }, r.script); } catch (err) { toast(err.message, 'error'); }
       }) }, script || d.pending ? '🔁 Crear otro código' : '🔑 Crear código de instalación');
       const parts = [];
+      let copy = null;
       if (script) {
         const box = h('textarea.input.code-script', { readonly: true, rows: 7, spellcheck: 'false', onclick: (e) => e.currentTarget.select() });
         box.value = script;
         parts.push(h('div.field', h('label', 'Pega esto en Oracle, en «Initialization script»'), box, h('div.help', 'No se lo pases a nadie: quien lo tenga puede coger el control del bot. Vale una sola vez y caduca en 3 horas.')),
-          h('div.prem-links', h('button.btn', { onclick: async () => { try { await navigator.clipboard.writeText(script); toast('Copiado', 'ok'); } catch { box.select(); } } }, '📋 Copiar')));
+          );
+        copy = h('button.btn', { onclick: async () => { try { await navigator.clipboard.writeText(script); toast('Copiado', 'ok'); } catch { box.select(); } } }, '📋 Copiar');
       } else if (d.pending) parts.push(h('p.muted', 'Hay un código creado sin usar. Si lo has perdido, crea otro: el anterior deja de valer.'));
       const cancel = d.pending ? h('button.btn.ghost', { onclick: (e) => busy(e.currentTarget, async () => { try { await api('DELETE', '/creator/server/code'); toast('Código anulado', 'ok'); await load(); } catch (err) { toast(err.message, 'error'); } }) }, 'Anular código') : null;
-      card.replaceChildren(card.firstChild, h('div.mw-lines', body), ...parts, h('div.prem-links', make, cancel));
+      card.replaceChildren(card.firstChild, h('div.mw-lines', body), ...parts, h('div.prem-links', copy, make, cancel));
       clearTimeout(timer);
       if ((script || d.pending || d.install) && !d.on) timer = setTimeout(async () => { if (!card.isConnected) return; try { const n = await api('GET', '/creator/server'); draw(n, n.pending ? script : null); } catch { /* se reintenta al volver a entrar */ } }, 15_000);
     };

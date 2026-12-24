@@ -77,6 +77,13 @@ Discord no avisa a Vercel cuando alguien entra o sale, así que un servicio grat
 
 ## 🤝 Pieza 24/7 (al instante + autoroles) — opcional
 
+### Instalación automática (Oracle Cloud u otro servidor Linux)
+En el panel: **Creador · Premium → Bot encendido 24 horas → Crear código de instalación**. Da un texto que se pega al crear el servidor («Initialization script» / cloud-init) o se ejecuta como root. Instala Node, descarga el bot, lo deja encendido y lo pone al día solo cada 10 minutos (si una versión falla, vuelve a la anterior). El código vale una vez y caduca en 3 horas; las claves quedan en `/etc/astrix.env`, solo para root.
+
+Mientras el bot 24 h avise (cada minuto, `src/bot/modules/link.js`), Vercel no hace revisiones; si deja de avisar, las retoma solo en unos 3 minutos.
+
+### A mano
+
 Es el mismo código arrancado en modo compañero, conectado a la **misma base de datos**. Sirve cualquier equipo que esté siempre encendido (un PC, una Raspberry, un VPS o un hosting de bots de Discord que ejecute Node.js 20 o superior).
 
 1. Descarga el código y entra en la carpeta.

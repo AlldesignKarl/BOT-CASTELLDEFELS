@@ -21,6 +21,7 @@ const HOUR = 3_600_000;
 
 let self = false; // ¿este proceso es el bot 24 h?
 let lastSeen = 0; // Vercel: última vez que avisó
+let heard = 0; // última vez que avisó a esta copia (0 si dijo que se apagaba)
 let dbSeen = { at: 0, beat: 0 };
 const out = { okAt: 0, since: 0, shared: null, dbAt: 0, error: null };
 
@@ -42,6 +43,7 @@ async function receive(text, signature) {
   const state = { at: now, stop: !!b.stop, since: running ? before.since : now, info: b.info || null };
   await cache().set(STATE, state, { ttl: 7 * 86_400 }).catch(() => {});
   lastSeen = now;
+  heard = b.stop ? 0 : now;
   const [back, changes] = await Promise.all([cache().get(STATE).catch(() => null), cache().get(CHANGES).catch(() => null)]);
   const since = Number(b.since) || 0;
   return { ok: true, now, shared: back?.at === now, changes: Object.entries(changes || {}).filter(([, t]) => t > since - 5000).map(([gid]) => gid) };
@@ -52,8 +54,10 @@ async function alive() {
   if (self) return true;
   const s = await state();
   if (s) return !s.stop && Date.now() - s.at < ALIVE_MS;
-  const near = Date.now() - dbSeen.beat < 3 * 60_000;
-  if (Date.now() - dbSeen.at > (near ? 60_000 : DB_CHECK_MS)) dbSeen = { at: Date.now(), beat: Number(await db.kvGet(HEARTBEAT_KEY).catch(() => 0)) || 0 };
+  if (heard && Date.now() - heard < ALIVE_MS) return true; // la caché no funciona, pero ha avisado a esta misma copia
+  // Si nunca ha habido bot 24 h, se mira una vez por hora: la base de datos tiene que poder dormir
+  const age = Date.now() - dbSeen.beat;
+  if (Date.now() - dbSeen.at > (age < 3 * 60_000 ? 60_000 : age < HOUR ? DB_CHECK_MS : HOUR)) dbSeen = { at: Date.now(), beat: Number(await db.kvGet(HEARTBEAT_KEY).catch(() => 0)) || 0 };
   if (dbSeen.beat) lastSeen = Math.max(lastSeen, dbSeen.beat);
   return Date.now() - dbSeen.beat < 3 * 60_000;
 }
@@ -70,6 +74,13 @@ async function changed(guildId) {
   const all = (await cache().get(CHANGES).catch(() => null)) || {};
   const keep = Object.fromEntries(Object.entries(all).filter(([, t]) => now - t < HOUR));
   await cache().set(CHANGES, { ...keep, [guildId]: now }, { ttl: 2 * 3600 }).catch(() => {});
+}
+
+/** ¿Funciona la caché compartida? (para /api/health) */
+async function cacheOk() {
+  const t = Date.now();
+  await cache().set('prueba', t, { ttl: 300 }).catch(() => {});
+  return (await cache().get('prueba').catch(() => null)) === t;
 }
 
 // ───────────────────────── En el bot 24 h ─────────────────────────
@@ -112,8 +123,8 @@ const linked = () => self && Date.now() - out.okAt < 3 * 60_000 && !!out.shared;
 const cfgTtl = () => (linked() ? HOUR : 5000);
 
 module.exports = {
-  HEARTBEAT_KEY, receive, alive, state, changed, beat, linked, cfgTtl, sign,
+  HEARTBEAT_KEY, receive, alive, state, changed, cacheOk, beat, linked, cfgTtl, sign,
   isSelf: () => self,
   seenAt: () => lastSeen,
-  _reset() { self = false; lastSeen = 0; dbSeen = { at: 0, beat: 0 }; Object.assign(out, { okAt: 0, since: 0, shared: null, dbAt: 0, error: null }); },
+  _reset() { self = false; lastSeen = 0; heard = 0; dbSeen = { at: 0, beat: 0 }; Object.assign(out, { okAt: 0, since: 0, shared: null, dbAt: 0, error: null }); },
 };

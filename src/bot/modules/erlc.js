@@ -321,7 +321,11 @@ async function updateCounter(guild, cfg, s, m) {
 
 /** Una revisión de un servidor. */
 async function tickGuild(client, guildId, { hydrateGuild } = {}) {
-  const cfg = await loadConfig(guildId, 60_000);
+  // Apagado: la configuración se vuelve a mirar cada 30 min (si no, la base de datos no dormiría nunca).
+  // El bot 24 h se entera al momento de los cambios del panel.
+  const linked = require('./link').linked();
+  let cfg = await loadConfig(guildId, linked ? 3_600_000 : 30 * 60_000);
+  if (!linked && wants(cfg)) cfg = await loadConfig(guildId, 60_000);
   if (!wants(cfg)) return { skipped: 'off' };
   if (!(await premium.isPremium(guildId))) return { skipped: 'premium' };
   const guild = hydrateGuild ? await hydrateGuild(guildId) : client.guilds.cache.get(guildId);
