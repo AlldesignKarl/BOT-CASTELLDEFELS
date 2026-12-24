@@ -12,7 +12,9 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
-const { spawn } = require('child_process');
+const { Readable } = require('stream');
+const { pipeline } = require('stream/promises');
+const { spawn, execFileSync } = require('child_process');
 
 const REPO = process.env.ASTRIX_REPO || 'https://github.com/alldesignkarl/bot-castelldefels';
 const TARBALL = process.env.ASTRIX_TARBALL || 'https://codeload.github.com/alldesignkarl/bot-castelldefels/tar.gz/';
@@ -35,30 +37,49 @@ async function get(url, opts = {}) {
   return r;
 }
 
-/** Saca un .tar.gz de GitHub (quitando la primera carpeta). Nunca escribe fuera de `dir`. */
-function untar(gz, dir) {
-  const buf = zlib.gunzipSync(gz);
-  const text = (a, b) => { const s = buf.toString('utf8', a, b); const z = s.indexOf('\0'); return z < 0 ? s : s.slice(0, z); };
+/** Descarga un .tar.gz y lo deja descomprimido en el disco (en memoria no cabría). Devuelve su huella. */
+async function download(url, to) {
+  const r = await fetch(url, { signal: AbortSignal.timeout(300_000) });
+  if (!r.ok) { await r.body?.cancel(); throw new Error(`Respuesta ${r.status} de ${new URL(url).host}`); }
+  const sum = crypto.createHash('sha256');
+  await pipeline(Readable.fromWeb(r.body), async function* hash(src) { for await (const c of src) { sum.update(c); yield c; } }, zlib.createGunzip(), fs.createWriteStream(to));
+  return sum.digest('hex');
+}
+
+/** Saca un .tar quitando la primera carpeta. Nunca escribe fuera de `dir`. */
+function untar(tar, dir, want = () => true) {
+  const fd = fs.openSync(tar, 'r');
   const root = path.resolve(dir) + path.sep;
+  const head = Buffer.alloc(512);
+  const text = (b, from = 0, to = b.length) => { const t = b.toString('utf8', from, to); const z = t.indexOf('\0'); return z < 0 ? t : t.slice(0, z); };
+  const read = (at, size) => { const b = Buffer.alloc(size); fs.readSync(fd, b, 0, size, at); return b; };
   let long = null;
-  for (let at = 0; at + 512 <= buf.length && buf[at];) {
-    const size = parseInt(text(at + 124, at + 136).trim() || '0', 8);
-    const type = String.fromCharCode(buf[at + 156] || 48);
-    const prefix = text(at + 345, at + 500);
-    const from = at + 512;
-    if (type === 'x') long = /\d+ path=([^\n]+)\n/.exec(buf.toString('utf8', from, from + size))?.[1] || null;
-    else if (type !== 'g') {
-      const name = long || (prefix ? `${prefix}/` : '') + text(at, at + 100);
-      long = null;
-      const rel = name.split('/').slice(1).join('/');
-      const to = path.resolve(dir, rel);
-      if (rel && (to + path.sep).startsWith(root)) {
-        if (type === '5') fs.mkdirSync(to, { recursive: true });
-        else if (type === '0') { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, buf.subarray(from, from + size)); }
+  try {
+    for (let at = 0; fs.readSync(fd, head, 0, 512, at) === 512 && head[0];) {
+      const size = parseInt(text(head, 124, 136).trim() || '0', 8);
+      const type = String.fromCharCode(head[156] || 48);
+      const from = at + 512;
+      if (type === 'x') long = /\d+ path=([^\n]+)\n/.exec(read(from, size).toString('utf8'))?.[1] || null;
+      else if (type === 'L') long = text(read(from, size));
+      else if (type !== 'g') {
+        const prefix = text(head, 345, 500);
+        const name = long || (prefix ? `${prefix}/` : '') + text(head, 0, 100);
+        long = null;
+        const rel = name.split('/').slice(1).join('/');
+        const to = path.resolve(dir, rel);
+        if (rel && (to + path.sep).startsWith(root) && want(rel)) {
+          if (type === '5') fs.mkdirSync(to, { recursive: true });
+          else if (type === '0') {
+            fs.mkdirSync(path.dirname(to), { recursive: true });
+            const out = fs.openSync(to, 'w', parseInt(text(head, 100, 108).trim() || '644', 8) & 0o755);
+            for (let k = 0; k < size; k += 1 << 20) fs.writeSync(out, read(from + k, Math.min(1 << 20, size - k)));
+            fs.closeSync(out);
+          }
+        }
       }
+      at = from + Math.ceil(size / 512) * 512;
     }
-    at = from + Math.ceil(size / 512) * 512;
-  }
+  } finally { fs.closeSync(fd); }
 }
 
 function readEnv(file) {
@@ -81,6 +102,8 @@ module.exports = async function start({ url, code, dir = process.cwd() }) {
   let now = 'empezando';
   const step = async (s) => { now = s; say(`${s}…`); await report(s); };
 
+  let node = process.execPath;
+  let nodeMajor = Number(process.versions.node.split('.')[0]);
   let child = null;
   let closing = false;
   const stop = () => new Promise((ok) => {
@@ -96,7 +119,7 @@ module.exports = async function start({ url, code, dir = process.cwd() }) {
   /** Enciende una versión. Se resuelve con true si llega a conectar con Discord. */
   let fails = 0;
   const run = (sha) => new Promise((ok) => {
-    const c = spawn(process.execPath, ['--max-old-space-size=320', 'src/index.js', '--companion'], {
+    const c = spawn(node, ['--max-old-space-size=320', 'src/index.js', '--companion'], {
       cwd: file(`v-${sha}`), env: { ...process.env, ...readEnv(ENV), NODE_ENV: 'production', ASTRIX_VERSION: sha.slice(0, 7) }, stdio: ['ignore', 'pipe', 'pipe'],
     });
     child = c;
@@ -131,16 +154,18 @@ module.exports = async function start({ url, code, dir = process.cwd() }) {
   const prepare = async (sha) => {
     const to = file(`v-${sha}`);
     if (!fs.existsSync(path.join(to, 'package-lock.json'))) {
-      const gz = Buffer.from(await (await again(() => get(TARBALL + sha))).arrayBuffer());
+      const tar = file('bot.tar');
+      await again(() => download(TARBALL + sha, tar));
       const tmp = file('nuevo');
       fs.rmSync(tmp, { recursive: true, force: true });
       fs.mkdirSync(tmp);
-      untar(gz, tmp);
+      untar(tar, tmp);
+      fs.rmSync(tar, { force: true });
       fs.rmSync(to, { recursive: true, force: true });
       fs.renameSync(tmp, to);
     }
     const lock = fs.readFileSync(path.join(to, 'package-lock.json'));
-    const mods = file(`m-${crypto.createHash('sha256').update(lock).update(process.versions.modules).digest('hex').slice(0, 16)}`);
+    const mods = file(`m-${crypto.createHash('sha256').update(lock).update(String(nodeMajor)).digest('hex').slice(0, 16)}`);
     if (!fs.existsSync(path.join(mods, 'listo'))) {
       await step('instalando el bot');
       if (child) await stop(); // con poca memoria no caben las dos cosas; mientras, Vercel se encarga
@@ -157,8 +182,9 @@ module.exports = async function start({ url, code, dir = process.cwd() }) {
     for (const f of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(from, f), path.join(mods, f));
     const cache = file('npm');
     const args = ['ci', '--omit=dev', '--no-audit', '--no-fund', '--loglevel=error', `--cache=${cache}`, '--maxsockets=4'];
-    const cli = path.join(path.dirname(process.execPath), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
-    const c = fs.existsSync(cli) ? spawn(process.execPath, [cli, ...args], { cwd: mods }) : spawn('npm', args, { cwd: mods });
+    const cli = path.join(path.dirname(node), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
+    const opts = { cwd: mods, env: { ...process.env, PATH: `${path.dirname(node)}${path.delimiter}${process.env.PATH || ''}` } };
+    const c = fs.existsSync(cli) ? spawn(node, [cli, ...args], opts) : spawn('npm', args, opts);
     let err = '';
     c.stderr.on('data', (d) => { err = (err + d).slice(-300); });
     c.stdout.resume();
@@ -171,13 +197,35 @@ module.exports = async function start({ url, code, dir = process.cwd() }) {
   const clean = (keep) => { for (const f of fs.readdirSync(home)) if (/^[vm]-/.test(f) && !keep.includes(f)) fs.rmSync(file(f), { recursive: true, force: true }); };
   const read = (n) => { try { return fs.readFileSync(file(n), 'utf8').trim(); } catch { return null; } };
 
+  /** El sitio trae un Node viejo: se descarga el 22 de nodejs.org (comprobando su huella) solo para el bot. */
+  const ownNode = async () => {
+    const to = file('node');
+    const bin = path.join(to, 'bin', 'node');
+    const works = () => { try { return /^v22\./.test(execFileSync(bin, ['-v'], { timeout: 20_000 }).toString()); } catch { return false; } };
+    try {
+      if (!works()) {
+        await step('descargando Node.js 22');
+        const dist = process.env.ASTRIX_NODE || 'https://nodejs.org/dist/latest-v22.x/';
+        const [, sum, name] = new RegExp(`^([0-9a-f]{64})  (node-v22\\S*-linux-${process.arch}\\.tar\\.gz)$`, 'm').exec(await (await again(() => get(`${dist}SHASUMS256.txt`))).text());
+        const tar = file('node.tar');
+        await again(async () => { if (await download(dist + name, tar) !== sum) throw new Error('Node.js ha llegado dañado'); }, 3);
+        fs.rmSync(to, { recursive: true, force: true });
+        untar(tar, to, (f) => f === 'bin/node' || f.startsWith('lib/node_modules/npm/'));
+        fs.rmSync(tar, { force: true });
+        if (!works()) throw new Error('no funciona en este servidor');
+      }
+      node = bin;
+      nodeMajor = 22;
+    } catch (err) {
+      if (nodeMajor >= 20) return; // con el que hay también va
+      await report('descargando Node.js 22', `${err.message}. Este servidor usa Node ${process.versions.node}: elige Node.js 22 en sus ajustes y vuelve a encenderlo.`);
+      throw Object.assign(new Error(`No se ha podido poner Node.js 22 (${err.message}). Elígelo en los ajustes del servidor.`), { told: true });
+    }
+  };
   let busy = true;
   let sha = null;
   try {
-    if (Number(process.versions.node.split('.')[0]) < 20) {
-      await report('comprobando Node.js', `Este servidor usa Node ${process.versions.node}. Elige Node.js 22 en sus ajustes y vuelve a encenderlo.`);
-      throw Object.assign(new Error('Hace falta Node.js 20 o superior (mejor 22). Cámbialo en los ajustes del servidor.'), { told: true });
-    }
+    if (nodeMajor < 22) await ownNode();
     if (!done) {
       say('Pidiendo la configuración al panel…');
       const conf = await again(() => get(`${url}/api/companion/claim`, { method: 'POST', headers: auth }).then((r) => r.text()).catch((e) => { if (e.status === 403) Object.assign(e, { final: true, told: true, message: 'El código no vale, ha caducado o ya se ha usado. Crea otro en el panel y cambia este archivo.' }); throw e; }));

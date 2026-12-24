@@ -78,7 +78,7 @@ Discord no avisa a Vercel cuando alguien entra o sale, así que un servicio grat
 ## 🤝 Pieza 24/7 (al instante + autoroles) — opcional
 
 ### En un hosting de bots (Wispbyte, FadeHost, Pterodactyl…)
-En el panel: **Creador · Premium → Bot encendido 24 horas → Crear código de instalación → Descargar index.js**. Se sube ese archivo a un servidor de Node.js 22 (archivo de arranque `index.js`) y se enciende. Descarga `src/web/public/arranque.js`, que instala el bot en `astrix/`, lo reinicia si se cae y lo pone al día cada 10 minutos (si una versión no conecta, vuelve a la anterior). Necesita unos 400 MB de disco y 512 MB de memoria (al instalar usa unos 300; encendido, unos 210).
+En el panel: **Creador · Premium → Bot encendido 24 horas → Crear código de instalación → Descargar index.js**. Se sube ese archivo a un servidor de Node.js (archivo de arranque `index.js`; si la versión es vieja, se descarga la 22 él solo) y se enciende. Descarga `src/web/public/arranque.js`, que instala el bot en `astrix/`, lo reinicia si se cae y lo pone al día cada 10 minutos (si una versión no conecta, vuelve a la anterior). Necesita unos 600 MB de disco y 512 MB de memoria (al instalar usa unos 300; encendido, unos 210).
 
 ### En un servidor Linux propio
 El mismo botón da también un texto que se pega al crear el servidor («Initialization script» / cloud-init) o se ejecuta como root. Instala Node, descarga el bot, lo deja encendido y lo pone al día solo cada 10 minutos (si una versión falla, vuelve a la anterior). El código vale una vez y caduca en 3 horas; las claves quedan en `/etc/astrix.env`, solo para root.
