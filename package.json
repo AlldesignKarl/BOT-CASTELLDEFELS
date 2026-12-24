@@ -24,6 +24,7 @@
     "express-rate-limit": "^8.7.6",
     "express-session": "^1.19.0",
     "helmet": "^9.0.0",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "undici": "6.29.2"
   }
 }

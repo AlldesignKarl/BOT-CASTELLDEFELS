@@ -11,19 +11,24 @@
  *  - Si la cola falla no pasa nada: sigue la revisión de cada minuto.
  */
 const TOPIC = 'canal-trampa';
-const EVERY_S = 10;
-const DELAYS = [10, 20, 30, 40, 50];
+const EVERY_S = 15;
+const AHEAD_S = 75; // el aviso de «cada minuto» a veces llega tarde: se deja cubierto un poco más
 const RETENTION_S = 120;
-const MIN_GAP_MS = 45_000; // si llaman a /api/cron más de una vez por minuto, no se duplican los mensajes
 const STATS_KV = 'trap:stats';
 const STATS_EVERY_MS = 60 * 60_000;
 
-let lastSent = 0;
+let covered = 0; // hasta cuándo hay miradas programadas
 let status = { at: null, ok: null, error: null };
+const main = { runs: 0, cpu0: null }; // gasto de la revisión de cada minuto (con el panel incluido)
 let sender = null; // solo para pruebas
 
-/** Deja programadas las revisiones del próximo minuto. `ids` son los servidores con canal trampa. */
+/**
+ * Deja programadas las próximas miradas. `ids` son los servidores con canal trampa.
+ * Van a horas fijas (cada 15 s del reloj) y con clave: si dos copias del bot programan lo mismo, sale una sola vez.
+ */
 async function schedule(ids, botId, { now = Date.now() } = {}) {
+  main.runs += 1;
+  if (main.runs === 2) main.cpu0 = process.cpuUsage(); // sin contar el arranque
   if (!sender && !process.env.VERCEL) return { skipped: 'solo en Vercel' };
   const honeypot = require('./honeypot');
   const targets = [];
@@ -32,9 +37,13 @@ async function schedule(ids, botId, { now = Date.now() } = {}) {
     if (st?.channel) targets.push({ g: gid, c: st.channel, l: st.last || '0' });
   }
   if (!targets.length) return { skipped: 'ningún canal trampa' };
-  if (now - lastSent < MIN_GAP_MS) return { skipped: 'ya programado' };
-  lastSent = now;
-  const messages = DELAYS.map((s) => ({ payload: { b: botId || null, t: targets, at: now + s * 1000 }, delaySeconds: s, retentionSeconds: RETENTION_S }));
+  const step = EVERY_S * 1000;
+  const messages = [];
+  for (let at = Math.ceil(Math.max(now + 4000, covered + 1) / step) * step; at <= now + AHEAD_S * 1000; at += step) {
+    messages.push({ payload: { b: botId || null, t: targets, at }, delaySeconds: Math.round((at - now) / 1000), retentionSeconds: RETENTION_S, idempotencyKey: `${TOPIC}:${at / step}` });
+  }
+  if (!messages.length) return { skipped: 'ya programado' };
+  covered = messages[messages.length - 1].payload.at;
   try {
     if (!sender) {
       const { QueueClient } = require('@vercel/queue');
@@ -47,6 +56,7 @@ async function schedule(ids, botId, { now = Date.now() } = {}) {
   } catch (err) {
     status = { at: now, ok: false, error: String(err?.message || err).slice(0, 160) };
   }
+  if (!status.ok) covered = 0; // se vuelve a intentar en el próximo aviso
   if (!status.ok) console.error('[canal trampa] cola', status.error);
   return { sent: messages.length, targets: targets.length, ...status };
 }
@@ -66,7 +76,8 @@ async function look(msg) {
   await Promise.all((msg?.t || []).map(async ({ g, c, l }) => {
     try {
       if (!seen.has(c) || newer(l, seen.get(c))) seen.set(c, l);
-      const r = await fetch(`${apiBase()}/channels/${c}`, { headers: { Authorization: `Bot ${process.env.DISCORD_TOKEN}` }, signal: AbortSignal.timeout(8000) });
+      const ask = () => fetch(`${apiBase()}/channels/${c}`, { headers: { Authorization: `Bot ${process.env.DISCORD_TOKEN}` }, signal: AbortSignal.timeout(6000) });
+      const r = await ask().catch(ask); // si la conexión guardada ya estaba cerrada, se abre otra
       if (!r.ok) { await r.body?.cancel(); out[g] = { skipped: r.status }; return; }
       const ch = await r.json();
       if (!newer(ch.last_message_id, seen.get(c))) { out[g] = { news: 0 }; return; }
@@ -109,11 +120,12 @@ async function saveStats() {
 /** Para /api/health: ¿funciona la cola? ¿cuánto gasta cada mirada? */
 async function report() {
   const looks = await require('../../database').kvGet(STATS_KV).catch(() => null);
-  return { everySeconds: EVERY_S, queue: status.at ? { ok: status.ok, at: new Date(status.at).toISOString(), error: status.error || undefined } : null, looks: looks ? { ...looks, at: new Date(looks.at).toISOString() } : null };
+  const c = main.runs > 2 ? process.cpuUsage(main.cpu0) : null;
+  return { minuteCpuMs: c ? { runs: main.runs - 2, avg: Math.round((c.user + c.system) / 1000 / (main.runs - 2)) } : null, everySeconds: EVERY_S, queue: status.at ? { ok: status.ok, at: new Date(status.at).toISOString(), error: status.error || undefined } : null, looks: looks ? { ...looks, at: new Date(looks.at).toISOString() } : null };
 }
 
 function _reset(fake = null) {
-  sender = fake; lastSent = 0; seen.clear(); status = { at: null, ok: null, error: null };
+  sender = fake; covered = 0; seen.clear(); status = { at: null, ok: null, error: null };
   Object.assign(run, { ticks: 0, hits: 0, late: 0, cpu0: null, savedAt: 0, savedTicks: 0 });
 }
 
