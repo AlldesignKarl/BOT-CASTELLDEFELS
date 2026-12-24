@@ -1756,7 +1756,7 @@ function createApp() {
   const sendIndex = (req, res) => {
     res.set('Cache-Control', 'no-cache'); // la página siempre se comprueba: así carga la versión nueva al momento
     const base = require('../bot/utils/storedImages').publicBase() || '';
-    res.type('html').send(indexHtml.replace('content="/banner/portada.jpg"', `content="${base}/banner/portada.jpg"`));
+    res.type('html').send(indexHtml.replace('content="/banner/astrix.gif"', `content="${base}/banner/astrix.gif"`));
   };
   // Animación del privado de bienvenida (vista previa del panel)
   app.get('/banner/astrix.gif', (_req, res) => {
