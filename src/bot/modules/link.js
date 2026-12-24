@@ -1,5 +1,5 @@
 /**
- * Enlace entre Vercel (panel y comandos) y el bot encendido 24 horas (en un servidor propio, p. ej. Oracle Cloud).
+ * Enlace entre Vercel (panel y comandos) y el bot encendido 24 horas (en un hosting de bots como Wispbyte o en un servidor propio).
  *
  *  - Cada minuto el bot 24 h avisa a Vercel («sigo aquí») con una firma sacada del token, que tienen los dos.
  *  - Mientras avise, Vercel no hace sus revisiones de cada minuto. Si deja de avisar, Vercel las retoma solo.

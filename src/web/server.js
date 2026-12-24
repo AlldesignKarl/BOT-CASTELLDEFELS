@@ -1074,7 +1074,7 @@ function createApp() {
       res.status(400).json({ error: err.message });
     }
   });
-  // Bot encendido 24 horas en un servidor propio (Oracle Cloud…)
+  // Bot encendido 24 horas en un hosting de bots (Wispbyte…) o en un servidor propio
   api.get('/creator/server', creatorOnly, async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const [on, state, pair] = await Promise.all([link.alive().catch(() => false), link.state(), pairing.status()]);
@@ -1084,7 +1084,8 @@ function createApp() {
     res.set('Cache-Control', 'no-store');
     const { code, expires } = await pairing.create(req.session.user.id);
     console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) creó un código para instalar el bot 24 h`);
-    res.json({ ok: true, expires, script: pairing.script(code, publicBaseUrl(req)) });
+    const base = publicBaseUrl(req);
+    res.json({ ok: true, expires, file: pairing.hostFile(code, base), script: pairing.script(code, base) });
   });
   api.delete('/creator/server/code', writeLimit, creatorOnly, async (req, res) => {
     await pairing.cancel();

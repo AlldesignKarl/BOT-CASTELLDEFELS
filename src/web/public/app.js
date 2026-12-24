@@ -960,7 +960,7 @@
 
   // Tarjeta del creador: el bot encendido 24 horas en un servidor propio
   function serverCard() {
-    const card = h('div.card.cron-card.server-card', h('div.card-head', tile('🖥️', 'Configuración', 'sm'), h('div.grow', h('h3', 'Bot encendido 24 horas'), h('p', 'En un servidor propio gratis (Oracle Cloud): todo al instante y casi sin gastar Vercel'))), h('div.loader', h('div.spinner'), 'Comprobando…'));
+    const card = h('div.card.cron-card.server-card', h('div.card-head', tile('🖥️', 'Configuración', 'sm'), h('div.grow', h('h3', 'Bot encendido 24 horas'), h('p', 'En un hosting de bots gratis (Wispbyte): todo al instante y casi sin gastar Vercel'))), h('div.loader', h('div.spinner'), 'Comprobando…'));
     let timer = null;
     const mins = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'hace un momento' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`; };
     const draw = (d, script) => {
@@ -972,19 +972,24 @@
       else line('⚪', 'Sin instalar', 'Ahora las revisiones las hace Vercel.');
       if (d.install && !d.on) line(d.install.error ? '⚠️' : '⏳', `Instalación: ${d.install.step}`, d.install.error || mins(d.install.stepAt), !d.install.error);
       const make = h('button.btn.primary', { onclick: (e) => busy(e.currentTarget, async () => {
-        try { const r = await api('POST', '/creator/server/code'); draw({ ...d, install: null, pending: { expires: r.expires } }, r.script); } catch (err) { toast(err.message, 'error'); }
+        try { const r = await api('POST', '/creator/server/code'); draw({ ...d, install: null, pending: { expires: r.expires } }, r); } catch (err) { toast(err.message, 'error'); }
       }) }, script || d.pending ? '🔁 Crear otro código' : '🔑 Crear código de instalación');
       const parts = [];
       let copy = null;
       if (script) {
-        const box = h('textarea.input.code-script', { readonly: true, rows: 7, spellcheck: 'false', onclick: (e) => e.currentTarget.select() });
-        box.value = script;
-        parts.push(h('div.field', h('label', 'Pega esto en Oracle, en «Initialization script»'), box, h('div.help', 'No se lo pases a nadie: quien lo tenga puede coger el control del bot. Vale una sola vez y caduca en 3 horas.')),
-          );
-        copy = h('button.btn', { onclick: async () => { try { await navigator.clipboard.writeText(script); toast('Copiado', 'ok'); } catch { box.select(); } } }, '📋 Copiar');
+        const area = (text, rows) => { const b = h('textarea.input.code-script', { readonly: true, rows, spellcheck: 'false', onclick: (e) => e.currentTarget.select() }); b.value = text; return b; };
+        const copier = (b) => h('button.btn', { onclick: async () => { try { await navigator.clipboard.writeText(b.value); toast('Copiado', 'ok'); } catch { b.select(); } } }, '📋 Copiar');
+        const box = area(script.file, 7);
+        parts.push(h('div.field', h('label', 'Sube este archivo «index.js» a tu servidor de Wispbyte y enciéndelo'), box, h('div.help', 'No se lo pases a nadie: quien lo tenga puede coger el control del bot. Vale una sola vez y caduca en 3 horas.')));
+        const linux = area(script.script, 6);
+        parts.push(h('details.field', h('summary', '¿Tienes un servidor Linux propio?'), h('div.help', 'Ejecuta esto como root, o pégalo en «Initialization script» al crearlo.'), linux, copier(linux)));
+        copy = [h('button.btn', { onclick: () => {
+          const a = h('a', { href: URL.createObjectURL(new Blob([script.file], { type: 'text/javascript' })), download: 'index.js' });
+          document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+        } }, '⬇️ Descargar index.js'), copier(box)];
       } else if (d.pending) parts.push(h('p.muted', 'Hay un código creado sin usar. Si lo has perdido, crea otro: el anterior deja de valer.'));
       const cancel = d.pending ? h('button.btn.ghost', { onclick: (e) => busy(e.currentTarget, async () => { try { await api('DELETE', '/creator/server/code'); toast('Código anulado', 'ok'); await load(); } catch (err) { toast(err.message, 'error'); } }) }, 'Anular código') : null;
-      card.replaceChildren(card.firstChild, h('div.mw-lines', body), ...parts, h('div.prem-links', copy, make, cancel));
+      card.replaceChildren(card.firstChild, h('div.mw-lines', body), ...parts, h('div.prem-links', ...(copy || []), make, cancel));
       clearTimeout(timer);
       if ((script || d.pending || d.install) && !d.on) timer = setTimeout(async () => { if (!card.isConnected) return; try { const n = await api('GET', '/creator/server'); draw(n, n.pending ? script : null); } catch { /* se reintenta al volver a entrar */ } }, 15_000);
     };

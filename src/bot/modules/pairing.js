@@ -54,7 +54,24 @@ async function status() {
   return { pending: p ? { at: p.at, expires: p.at + TTL } : null, install: l ? { at: l.at, ip: l.ip, step: l.step, error: l.error || null, stepAt: l.stepAt || l.at } : null };
 }
 
-/** Lo que se pega en Oracle al crear el servidor («Initialization script»). */
+/** El «index.js» que se sube a un hosting de bots (Wispbyte, FadeHost…). Descarga el arranque del panel y lo ejecuta. */
+const hostFile = (code, base) => `// ASTRIX encendido 24 horas. No enseñes este archivo a nadie: el código vale una sola vez.
+const url = '${base}';
+const code = '${code}';
+const fs = require('fs');
+(async () => {
+  try {
+    const r = await fetch(url + '/arranque.js');
+    if (!r.ok) throw new Error('Respuesta ' + r.status);
+    fs.writeFileSync('./arranque.js', await r.text());
+  } catch (e) {
+    if (!fs.existsSync('./arranque.js')) { console.log('No se puede conectar con el panel:', e.message); process.exit(1); }
+  }
+  await require('./arranque.js')({ url, code });
+})();
+`;
+
+/** Lo que se ejecuta como root (o se pega en «Initialization script») en un servidor Linux propio. */
 const script = (code, base) => `#!/bin/bash
 # Instala ASTRIX encendido 24 horas. El código solo vale una vez.
 export ASTRIX_URL='${base}' ASTRIX_CODE='${code}'
@@ -62,4 +79,4 @@ for i in $(seq 1 30); do curl -fsSL "$ASTRIX_URL/instalar.sh" -o /root/instalar.
 bash /root/instalar.sh
 `;
 
-module.exports = { create, cancel, claim, report, status, script };
+module.exports = { create, cancel, claim, report, status, script, hostFile };
