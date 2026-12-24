@@ -344,6 +344,7 @@ function createApp() {
     // El cron diario de Vercel comprueba que la tarea de cada minuto siga encendida
     if (/vercel-cron/i.test(req.get('user-agent') || '') && mainOrigin()) await require('../bot/modules/cronJob').selfCheck(`${mainOrigin()}/api/cron`).catch(() => {});
     const started = Date.now();
+    const cpu0 = process.cpuUsage();
     try {
       const client = discord.getRestClient();
       const trapOpts = { listBotGuilds: discord.listBotGuilds, getGuild: (id) => discord.hydrateGuild(id) };
@@ -378,6 +379,7 @@ function createApp() {
         // Si la revisión ha tardado, otra pasada rápida por los canales trampa antes de acabar
         const trap = Date.now() - started > 12_000 ? await modWatch.trapAll(client, trapOpts).catch(() => ({})) : await trapFirst;
         await looksP;
+        await trapWatch.minuteDone(cpu0).catch(() => {});
         return { ran: members.tasks, members, moderation, voice, erlc: erlcRes, trap, avatar: await avatarP, profile: await profileP };
       })();
       // Responde como mucho en 20 s (los avisos externos cortan a los 30 s) y sigue trabajando en segundo plano
@@ -1161,12 +1163,8 @@ function createApp() {
     res.json({ ...st, cronUrl: `${publicBaseUrl(req)}/api/cron`, hasSecret: !!process.env.CRON_SECRET, vercel: !!process.env.VERCEL });
   });
   api.post('/guilds/:guildId/memberwatch/run', writeLimit, guildAccess, async (req, res) => {
-    const started = Date.now();
     try {
       const client = discord.getRestClient();
-      const trapOpts = { listBotGuilds: discord.listBotGuilds, getGuild: (id) => discord.hydrateGuild(id) };
-      // Los canales trampa van lo primero y en paralelo (es lo más urgente), sin esperar a nada más
-      const trapFirst = modWatch.trapAll(client, trapOpts).catch((e) => { console.error('[canal trampa]', e?.message || e); return {}; });
       await discord.ensureUser();
       const r = await memberWatch.watchGuild(client, req.guild.id, { hydrateGuild: discord.hydrateGuild });
       await memberWatch.persistStatus([req.guild.id]);
@@ -1643,12 +1641,8 @@ function createApp() {
     res.json({ users: out });
   });
   api.post('/guilds/:guildId/modwatch/run', writeLimit, guildAccess, async (req, res) => {
-    const started = Date.now();
     try {
       const client = discord.getRestClient();
-      const trapOpts = { listBotGuilds: discord.listBotGuilds, getGuild: (id) => discord.hydrateGuild(id) };
-      // Los canales trampa van lo primero y en paralelo (es lo más urgente), sin esperar a nada más
-      const trapFirst = modWatch.trapAll(client, trapOpts).catch((e) => { console.error('[canal trampa]', e?.message || e); return {}; });
       await discord.ensureUser();
       const r = await modWatch.tickGuild(client, req.guild.id, { getGuild: (id) => discord.hydrateGuild(id) });
       res.json({ ok: true, result: r, watch: modWatch.status(req.guild.id) });

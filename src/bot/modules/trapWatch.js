@@ -19,7 +19,8 @@ const STATS_EVERY_MS = 60 * 60_000;
 
 let covered = 0; // hasta cuándo hay miradas programadas
 let status = { at: null, ok: null, error: null };
-const main = { runs: 0, cpu0: null }; // gasto de la revisión de cada minuto (con el panel incluido)
+const main = { runs: 0, cpu: 0, first: null, savedAt: 0 }; // gasto de la revisión de cada minuto
+const MINUTE_KV = 'cron:cpu';
 let sender = null; // solo para pruebas
 
 /**
@@ -27,8 +28,6 @@ let sender = null; // solo para pruebas
  * Van a horas fijas (cada 15 s del reloj) y con clave: si dos copias del bot programan lo mismo, sale una sola vez.
  */
 async function schedule(ids, botId, { now = Date.now() } = {}) {
-  main.runs += 1;
-  if (main.runs === 2) main.cpu0 = process.cpuUsage(); // sin contar el arranque
   if (!sender && !process.env.VERCEL) return { skipped: 'solo en Vercel' };
   const honeypot = require('./honeypot');
   const targets = [];
@@ -120,8 +119,20 @@ async function saveStats() {
 /** Para /api/health: ¿funciona la cola? ¿cuánto gasta cada mirada? */
 async function report() {
   const looks = await require('../../database').kvGet(STATS_KV).catch(() => null);
-  const c = main.runs > 2 ? process.cpuUsage(main.cpu0) : null;
-  return { minuteCpuMs: c ? { runs: main.runs - 2, avg: Math.round((c.user + c.system) / 1000 / (main.runs - 2)) } : null, everySeconds: EVERY_S, queue: status.at ? { ok: status.ok, at: new Date(status.at).toISOString(), error: status.error || undefined } : null, looks: looks ? { ...looks, at: new Date(looks.at).toISOString() } : null };
+  const minute = await require('../../database').kvGet(MINUTE_KV).catch(() => null);
+  return { minuteCpu: minute, everySeconds: EVERY_S, queue: status.at ? { ok: status.ok, at: new Date(status.at).toISOString(), error: status.error || undefined } : null, looks: looks ? { ...looks, at: new Date(looks.at).toISOString() } : null };
+}
+
+/** Apunta la CPU de una revisión de cada minuto (la primera de cada copia va aparte: lleva el arranque). */
+async function minuteDone(before) {
+  const d = process.cpuUsage(before);
+  const ms = Math.round((d.user + d.system) / 1000);
+  if (main.first === null) { main.first = { ms, bootMs: Math.round((before.user + before.system) / 1000) }; return; }
+  main.runs += 1;
+  main.cpu += ms;
+  if (![4, 12].includes(main.runs) && (main.runs < 12 || Date.now() - main.savedAt < STATS_EVERY_MS)) return;
+  main.savedAt = Date.now();
+  await require('../../database').kvSet(MINUTE_KV, { at: new Date().toISOString(), runs: main.runs, avgMs: Math.round(main.cpu / main.runs), first: main.first });
 }
 
 function _reset(fake = null) {
@@ -129,4 +140,4 @@ function _reset(fake = null) {
   Object.assign(run, { ticks: 0, hits: 0, late: 0, cpu0: null, savedAt: 0, savedTicks: 0 });
 }
 
-module.exports = { schedule, look, report, TOPIC, EVERY_S, _reset };
+module.exports = { schedule, look, report, minuteDone, TOPIC, EVERY_S, _reset };
