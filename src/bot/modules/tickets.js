@@ -155,7 +155,7 @@ function ticketPanelImage(guild, cfg, over = {}) {
     subtitle: c.panelImageSubtitle,
     logoUrl: cfg.general?.logoUrl || guild.iconURL?.({ extension: 'png', size: 256 }) || null,
     background: c.panelImageBackground || null,
-    style: c.panelImageStyle,
+    style: c.panelImageStyle === 'castillo' ? 'real' : c.panelImageStyle,
     titleStyle: c.panelImageTitleStyle,
     silhouette: c.panelImageSilhouette !== false,
   });
@@ -165,6 +165,10 @@ function ticketPanelImage(guild, cfg, over = {}) {
 async function panelImage(guild, cfg, title) {
   const c = cfg.tickets;
   if (c.panelImage) return { url: c.panelImage };
+  if (c.panelImageStyle === 'astrix') {
+    const anim = require('./welcome').animationImage();
+    if (anim) return anim;
+  }
   const buf = c.panelImageStyle === 'clasico'
     ? await bannerImage({
       kind: 'tickets', title, subtitle: 'Elige una categoría y abre tu ticket', accent: c.panelColor,

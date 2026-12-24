@@ -135,9 +135,10 @@ const modules = [
       { key: 'thumbnail', type: 'boolean', label: 'Mostrar avatar en miniatura', default: true },
       { key: 'image', type: 'url', label: 'Imagen fija (sustituye a la imagen generada)', default: '' },
       {
-        key: 'cardStyle', type: 'select', label: 'Diseño de la imagen generada', default: 'foto',
+        key: 'cardStyle', type: 'select', label: 'Imagen de abajo', default: 'astrix', help: 'La animación va siempre debajo del mensaje. El fondo, el título y el subtítulo de más abajo solo se usan con las otras dos.',
         options: [
-          { value: 'foto', label: 'Foto de fondo con el avatar en el centro' },
+          { value: 'astrix', label: '🎬 Animación: el logo de ASTRIX que se pixela y se recompone' },
+          { value: 'avatar', label: 'Foto de fondo con el avatar en el centro' },
           { value: 'pase', label: 'Pase de acceso (diseño anterior)' },
         ],
       },
@@ -179,9 +180,10 @@ const modules = [
       { key: 'thumbnail', type: 'boolean', label: 'Mostrar avatar en miniatura', default: true },
       { key: 'image', type: 'url', label: 'Imagen fija (sustituye a la imagen generada)', default: '' },
       {
-        key: 'cardStyle', type: 'select', label: 'Diseño de la imagen generada', default: 'foto',
+        key: 'cardStyle', type: 'select', label: 'Imagen de abajo', default: 'astrix', help: 'La animación va siempre debajo del mensaje. El fondo, el título y el subtítulo de más abajo solo se usan con las otras dos.',
         options: [
-          { value: 'foto', label: 'Foto de fondo con el avatar en el centro' },
+          { value: 'astrix', label: '🎬 Animación: el logo de ASTRIX que se pixela y se recompone' },
+          { value: 'avatar', label: 'Foto de fondo con el avatar en el centro' },
           { value: 'pase', label: 'Pase de acceso (diseño anterior)' },
         ],
       },
@@ -896,11 +898,14 @@ const modules = [
       { key: 'panelRules', section: '✏️ Panel y diseño', type: 'text', label: 'Normas (se muestran como cita, una por línea)', default: 'Puedes tener como máximo **{max}** ticket(s) abierto(s) a la vez.\nExplica tu asunto con detalle desde el primer mensaje: agiliza la respuesta.\nUn miembro del staff **reclamará** tu ticket y será quien te atienda.\nAl cerrarse se guarda un **transcript** de toda la conversación.', max: 1200, help: '{max} = tickets abiertos máximos por usuario.' },
       { key: 'panelNotes', section: '✏️ Panel y diseño', type: 'text', label: 'Avisos (texto pequeño al final, uno por línea)', default: '⏰ El staff atiende por orden de llegada, ten paciencia y no hagas spam.\n🚫 Abrir tickets sin motivo o troll puede conllevar sanción.\n🔒 Tu ticket solo lo veis tú y el equipo autorizado.', max: 800 },
       { key: 'panelColor', section: '✏️ Panel y diseño', type: 'color', label: 'Color', default: '#5865F2' },
-      { key: 'panelImage', section: '✏️ Panel y diseño', type: 'url', label: 'Imagen del panel', default: '', help: 'Sube tu imagen o pega un enlace. Si lo dejas vacío, el bot genera una con el nombre y el logo del servidor.' },
+      { key: 'panelImage', section: '✏️ Panel y diseño', type: 'url', label: 'Imagen del panel', default: '', help: 'Sube tu imagen o pega un enlace. Si lo dejas vacío, sale la que elijas aquí debajo.' },
       {
-        key: 'panelImageStyle', section: '✏️ Panel y diseño', type: 'select', label: 'Imagen generada (si no pones una propia)', default: 'real',
+        key: 'panelImageStyle', section: '✏️ Panel y diseño', type: 'select', label: 'Imagen que pone el bot (si no pones una propia)', default: 'astrix',
+        help: 'La letra, el texto y la foto de fondo de más abajo solo se usan con las imágenes de Castelldefels.',
         options: [
-          { value: 'real', label: 'Castelldefels de verdad: el castillo en silueta negra sobre cielo azul' },
+          { value: 'astrix', label: '🎬 Animación: el logo de ASTRIX que se pixela y se recompone' },
+          // Antes se llamaba «real» y era la de serie: quien la tenga guardada pasa a la animación
+          { value: 'castillo', label: 'Castelldefels de verdad: el castillo en silueta negra sobre cielo azul' },
           { value: 'playa', label: 'Castelldefels dibujado: castillo, playa, palmeras y luna' },
           { value: 'foto', label: 'La foto azul de noche del servidor de fondo' },
           { value: 'clasico', label: 'Cabecera sencilla (diseño anterior)' },

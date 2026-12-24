@@ -2221,8 +2221,9 @@
         im.addEventListener('error', () => im.replaceWith(h('div.card-ph.dc-media', { html: '🖼️ No se puede cargar la imagen' })));
         return im;
       }
+      if (!c.panelImageStyle || c.panelImageStyle === 'astrix') return h('img.dc-media.anim', { src: '/banner/astrix.gif', alt: 'Animación de ASTRIX' });
       if (c.panelImageStyle !== 'clasico') {
-        const qs = new URLSearchParams({ sub: c.panelImageSubtitle ?? '', bg: c.panelImageBackground || '', style: c.panelImageStyle || 'real', font: c.panelImageTitleStyle || 'cursiva', sil: c.panelImageSilhouette === false ? '0' : '1' });
+        const qs = new URLSearchParams({ sub: c.panelImageSubtitle ?? '', bg: c.panelImageBackground || '', style: c.panelImageStyle, font: c.panelImageTitleStyle || 'cursiva', sil: c.panelImageSilhouette === false ? '0' : '1' });
         const im = h('img.dc-media', { src: `/api/guilds/${G.guild.id}/ticket-panel-image.png?${qs}`, alt: 'Imagen del panel de tickets' });
         im.addEventListener('error', () => im.replaceWith(h('div.card-ph.dc-media', { html: '🖼️ Imagen generada' })));
         return im;
@@ -2328,9 +2329,12 @@
       if (c.notes) embed.append(h('div.d', { html: md(c.notes) }));
     }
     if (p.thumbnail && c[p.thumbnail]) embed.append(imgOr(G.guild.icon || state.me.bot.avatar, '🏰', 'img.thumb'));
-    const mode = p.card ? c[p.card] : null;
+    // Con la animación del logo la imagen va siempre debajo del mensaje (igual que el bot)
+    const anim = p.card && c[p.card] !== 'embed' && c.cardStyle === 'astrix' && !get(p.image);
+    const mode = p.card ? (anim ? 'anim' : c[p.card]) : null;
     const cardPh = () => h('div.card-ph', { html: `🖼️ Imagen generada<small>${md(c.cardTitle || '')}</small>` });
-    if (mode && mode.includes('card')) embed.append(cardPh());
+    if (anim) embed.append(h('img.img', { src: '/banner/astrix.gif', alt: 'Animación de ASTRIX' }));
+    if (mode && mode.includes('card') && !get(p.image)) embed.append(cardPh());
     const img = get(p.image);
     // Verificación sin imagen propia: la imagen decorada con el logo, tal cual la genera el bot
     if (p.autoImage === 'verify' && !img && c.autoImage !== false) {
@@ -2386,7 +2390,7 @@
       imgOr(botLook().avatar, '🤖'),
       h('div', { style: 'min-width:0;flex:1' },
         h('div', h('span.dc-name', botLook().name), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 20:00')),
-        mode === 'card' ? h('div', { style: 'max-width:520px;display:grid' }, cardPh()) : embed,
+        mode === 'card' && !get(p.image) ? h('div', { style: 'max-width:520px;display:grid' }, cardPh()) : embed,
         extras)));
     // Bienvenida: debajo, el mensaje que llega por privado
     if (mod.key === 'welcome' && c.dmEnabled) {

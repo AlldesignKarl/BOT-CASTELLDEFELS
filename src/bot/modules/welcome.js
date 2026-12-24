@@ -5,6 +5,7 @@ const { getConfig } = require('../../config');
 const { makeEmbed, fill, userVars } = require('../utils/embeds');
 const { getTextChannel, dm, sendLog, row, linkButton } = require('../utils/helpers');
 const { memberCard, withBanner } = require('../utils/premium');
+const { publicBase } = require('../utils/storedImages');
 const { botCanManageRole } = require('../utils/permissions');
 const moderation = require('./moderation');
 
@@ -17,7 +18,12 @@ async function buildMemberMessage(member, kind) {
   const files = [];
   let image = c.image || null;
 
-  if (c.mode !== 'embed' && !c.image) {
+  // Animación del logo: siempre debajo del mensaje, que es donde se ve quién entra o sale
+  const anim = c.mode !== 'embed' && !c.image && c.cardStyle === 'astrix' ? animationImage() : null;
+  if (anim) {
+    image = anim.url;
+    if (anim.file) files.push(anim.file);
+  } else if (c.mode !== 'embed' && !c.image) {
     const buf = await memberCard({
       kind,
       avatarUrl: user.displayAvatarURL({ extension: 'png', size: 256 }),
@@ -25,7 +31,7 @@ async function buildMemberMessage(member, kind) {
       name: vars['user.name'],
       subtitle: fill(c.cardSubtitle, vars),
       background: c.cardBackground,
-      style: c.cardStyle,
+      style: c.cardStyle === 'pase' ? 'pase' : 'foto',
       accent: c.color,
       serverName: vars.server || member.guild.name,
       serverIcon: member.guild.iconURL?.({ extension: 'png', size: 256 }),
@@ -42,7 +48,7 @@ async function buildMemberMessage(member, kind) {
 
   const content = kind === 'welcome' && c.mention ? `<@${user.id}>` : undefined;
 
-  if (c.mode === 'card' && files.length) {
+  if (c.mode === 'card' && files.length && !anim) {
     return { content, files, allowedMentions: { users: [user.id] } };
   }
   const embed = makeEmbed(cfg, {
@@ -62,6 +68,14 @@ function glitchGif() {
     try { animation = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'assets', 'anim', 'astrix-glitch.gif')); } catch { animation = null; }
   }
   return animation;
+}
+
+/** La animación para un mensaje: { url, file? }. Por enlace fijo; sin web pública (bot en local), adjunta. */
+function animationImage() {
+  const base = publicBase();
+  if (base) return { url: `${base}/banner/astrix.gif` };
+  const gif = glitchGif();
+  return gif ? { url: 'attachment://astrix.gif', file: new AttachmentBuilder(gif, { name: 'astrix.gif' }) } : null;
 }
 
 /** Mensaje privado de bienvenida. */
@@ -133,6 +147,7 @@ async function greetMany(guild, ids) {
   const channel = await getTextChannel(guild, c.channel);
   if (!channel) return 0;
   const vars = { ...userVars(null, guild, cfg), user: '**todos**', 'user.name': 'todos', 'user.tag': 'todos', 'user.id': '' };
+  const anim = c.mode !== 'embed' && !c.image && c.cardStyle === 'astrix' ? animationImage() : null;
   let sent = 0;
   for (let i = 0; i < ids.length; i += 80) {
     const part = ids.slice(i, i + 80);
@@ -140,10 +155,11 @@ async function greetMany(guild, ids) {
       title: `👋 ¡Bienvenidos! ${part.length === 1 ? 'Una persona nueva' : `${part.length} personas nuevas`}`,
       description: fill(c.message, vars),
       color: c.color,
-      image: c.image || null,
+      image: c.image || anim?.url || null,
     });
     const payload = { content: c.mention ? part.map((id) => `<@${id}>`).join(' ') : undefined, embeds: [embed], allowedMentions: { users: part } };
-    const full = c.mode === 'embed' ? payload : await withBanner(guild, payload, { kind: 'verify', eyebrow: 'Nuevos miembros', title: '¡Bienvenidos!', subtitle: `Ya somos ${guild.memberCount} personas` });
+    if (anim?.file) payload.files = [anim.file];
+    const full = c.mode === 'embed' || anim ? payload : await withBanner(guild, payload, { kind: 'verify', eyebrow: 'Nuevos miembros', title: '¡Bienvenidos!', subtitle: `Ya somos ${guild.memberCount} personas` });
     await channel.send(full).then(() => { sent += part.length; }).catch((e) => console.error('[bienvenida]', e?.message));
   }
   return sent;
@@ -169,4 +185,4 @@ async function sendTest(guild, member, kind) {
   return channel;
 }
 
-module.exports = { buildDm, glitchGif, buildMemberMessage, admit, greet, greetMany, onMemberJoin, onMemberLeave, sendTest, sendLog };
+module.exports = { buildDm, glitchGif, animationImage, buildMemberMessage, admit, greet, greetMany, onMemberJoin, onMemberLeave, sendTest, sendLog };

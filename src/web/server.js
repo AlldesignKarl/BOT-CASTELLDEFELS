@@ -1581,7 +1581,7 @@ function createApp() {
     const q = req.query;
     const over = {
       panelImageSubtitle: typeof q.sub === 'string' ? q.sub.slice(0, 60) : undefined,
-      panelImageStyle: ['foto', 'playa', 'real'].includes(q.style) ? q.style : undefined,
+      panelImageStyle: ['foto', 'playa', 'castillo'].includes(q.style) ? q.style : undefined,
       panelImageTitleStyle: q.font === 'cursiva' || q.font === 'moderna' ? q.font : undefined,
       panelImageSilhouette: q.sil === '0' ? false : q.sil === '1' ? true : undefined,
       panelImageBackground: typeof q.bg === 'string' ? (/^https:\/\/\S{4,500}$/.test(q.bg) ? q.bg : '') : undefined,

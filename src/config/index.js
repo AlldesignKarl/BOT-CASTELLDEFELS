@@ -168,6 +168,14 @@ function build(stored) {
       cfg[mod.key][f.key] = Object.prototype.hasOwnProperty.call(saved, f.key) ? saved[f.key] : defaults[f.key];
     }
   }
+  // Imágenes de serie de antes de la animación del logo («real» en tickets, «foto» en bienvenida y despedida):
+  // quien las tenga guardadas pasa a la animación. Si puso su propio fondo o solo manda la imagen, se queda con la suya.
+  if (cfg.tickets?.panelImageStyle === 'real') cfg.tickets.panelImageStyle = 'astrix';
+  for (const k of ['welcome', 'goodbye']) {
+    const c = cfg[k];
+    const saved = stored[k] || {};
+    if (c && (saved.cardStyle === 'foto' || !saved.cardStyle)) c.cardStyle = c.cardBackground || c.mode === 'card' ? 'avatar' : 'astrix';
+  }
   return cfg;
 }
 
