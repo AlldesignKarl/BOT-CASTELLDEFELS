@@ -509,7 +509,7 @@ function createApp() {
     const creators = setup.token ? await premiumMod.ownerSummary(discord.getRestClient()).catch(() => null) : null;
     const trap = await trapWatch.report().catch(() => null);
     const st = await link.state().catch(() => null);
-    const bot24h = { on: await link.alive().catch(() => false), lastBeat: iso(st?.at), cache: await link.cacheOk().catch(() => false) };
+    const bot24h = { on: await link.alive().catch(() => false), lastBeat: iso(st?.at), cache: await link.cacheOk().catch(() => false), version: st?.info?.v || null, dm: st?.info?.dm || null };
     res.json({ ok: true, setup, creators, cron, trap, bot24h, site: { main: mainOrigin(), login: await authBase(req).catch(() => null), ...(fixed ? { fixed } : {}) } });
   });
 

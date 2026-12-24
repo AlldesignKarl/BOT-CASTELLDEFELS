@@ -2439,7 +2439,7 @@
         extras)));
     // Bienvenida: debajo, el mensaje que llega por privado
     if (mod.key === 'welcome' && c.dmEnabled) {
-      box.append(h('div.dc-split', '✉️ Por privado'), h('div.dc-msg',
+      box.append(h('div.dc-split', c.enabled === false ? '✉️ Por privado · no se manda: la bienvenida está desactivada' : '✉️ Por privado'), h('div.dc-msg',
         imgOr(state.me.bot.avatar, '🤖'),
         h('div', { style: 'min-width:0;flex:1' },
           h('div', h('span.dc-name', state.me.bot.name), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 20:00')),

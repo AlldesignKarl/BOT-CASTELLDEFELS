@@ -258,6 +258,9 @@ function getConfig(guildId) {
   return build({});
 }
 
+/** Lo que haya en memoria, sin avisos (null si no se ha cargado). */
+const peek = (guildId) => cache.get(guildId)?.cfg || null;
+
 /** Olvida lo que hay en memoria: la próxima vez se lee de la base de datos (mientras, getConfig da lo último). */
 function invalidate(guildId) {
   const hit = cache.get(guildId);
@@ -340,6 +343,7 @@ module.exports = {
   modules,
   moduleMap,
   getConfig,
+  peek,
   loadConfig,
   invalidate,
   setModule,

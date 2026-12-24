@@ -26,7 +26,7 @@ function version() {
 function startScheduler(client) {
   // Aviso a Vercel cada minuto: mientras llegue, allí no se hacen las revisiones (ver modules/link.js)
   const v = version();
-  const info = () => ({ v, guilds: client.guilds.cache.size, ping: Math.max(0, Math.round(client.ws.ping)), mem: Math.round(process.memoryUsage().rss / 1048576), up: Math.round(process.uptime()) });
+  const info = () => ({ v, guilds: client.guilds.cache.size, ping: Math.max(0, Math.round(client.ws.ping)), mem: Math.round(process.memoryUsage().rss / 1048576), up: Math.round(process.uptime()), dm: welcome.dmReport([...client.guilds.cache.keys()]) });
   const beat = () => link.beat(info());
   setInterval(beat, 60_000);
   beat();
@@ -107,6 +107,7 @@ async function startBot() {
       if (!c.guilds.cache.size) console.log('ℹ️  El bot todavía no está en ningún servidor: abre el enlace de arriba y elige vuestro servidor.');
       c.user.setPresence({ activities: [{ name: process.env.BOT_STATUS || `${require('../brand').name} · servidores de rol`, type: ActivityType.Watching }], status: 'online' });
       for (const guild of c.guilds.cache.values()) {
+        await loadConfig(guild.id).catch((e) => console.error('[config]', e?.message));
         await core.registerCommands(c, guild.id).catch((e) => console.error(`[comandos] ${guild.name}:`, e.message));
         await guild.members.fetch().catch((e) => console.warn(`[miembros] ${guild.name}: ${e.message} (¿activaste el intent SERVER MEMBERS?)`));
       }
@@ -122,7 +123,8 @@ async function startBot() {
     // Si en el portal de Discord NO hay "Interactions Endpoint URL", los comandos llegan por aquí
     client.on(Events.InteractionCreate, (interaction) => core.dispatch(interaction));
 
-    client.on(Events.GuildMemberAdd, (m) => withConfig(m.guild.id, 'entrada', async () => {
+    // Al entrar alguien se usa la configuración recién guardada: la base de datos se consulta igualmente (lista negra)
+    client.on(Events.GuildMemberAdd, (m) => loadConfig(m.guild.id, 5000).then(async () => {
       // Seguridad (antirraid, edad de la cuenta): si se le expulsa, no hay bienvenida
       const guard = require('./modules/guard');
       const cfg = getConfig(m.guild.id);
@@ -134,7 +136,7 @@ async function startBot() {
       }
       await welcome.onMemberJoin(m);
       await logs.onJoin(client, m.guild.id, { user: m.user.toJSON ? { ...m.user.toJSON(), global_name: m.user.globalName } : m.user, joined_at: m.joinedAt?.toISOString() });
-    }));
+    }).catch((e) => console.error('[entrada]', e?.message || e)));
     client.on(Events.GuildMemberRemove, (m) => withConfig(m.guild.id, 'salida', async () => {
       await welcome.onMemberLeave(m);
       await logs.onLeave(client, m.guild.id, { id: m.user.id, username: m.user.username, global_name: m.user.globalName, avatar: m.user.avatar }, m.joinedAt?.toISOString() || null);

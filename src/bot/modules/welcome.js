@@ -3,7 +3,7 @@ const path = require('path');
 const { AttachmentBuilder } = require('discord.js');
 const { getConfig } = require('../../config');
 const { makeEmbed, fill, userVars } = require('../utils/embeds');
-const { getTextChannel, dm, sendLog, row, linkButton } = require('../utils/helpers');
+const { getTextChannel, sendLog, row, linkButton } = require('../utils/helpers');
 const { memberCard, withBanner } = require('../utils/premium');
 const { publicBase } = require('../utils/storedImages');
 const { botCanManageRole } = require('../utils/permissions');
@@ -129,7 +129,22 @@ async function greet(member) {
   }
 
   // 4) Mensaje privado
-  if (cfg.welcome.enabled && cfg.welcome.dmEnabled && cfg.welcome.dmMessage) await dm(member.user, buildDm(member));
+  if (cfg.welcome.enabled && cfg.welcome.dmEnabled && cfg.welcome.dmMessage) {
+    await member.user.send(buildDm(member)).then(() => { dmStats.sent++; dmStats.last = 'enviado'; }, (e) => {
+      dmStats.failed++;
+      dmStats.last = e?.code === 50007 ? 'privados cerrados' : `error ${e?.code || e?.status || e?.name || ''}`.trim();
+      if (e?.code !== 50007) console.error('[bienvenida] privado', e?.message);
+    });
+  }
+}
+
+// Cómo van los privados desde que se encendió este proceso (sin datos de nadie)
+const dmStats = { sent: 0, failed: 0, last: null };
+/** Resumen de los privados de bienvenida: en cuántos servidores están encendidos y si están saliendo. */
+function dmReport(guildIds) {
+  const { peek } = require('../../config');
+  const list = guildIds.map((id) => peek(id)?.welcome).filter(Boolean);
+  return { on: list.filter((c) => c.enabled && c.dmEnabled).length, moduleOff: list.filter((c) => !c.enabled && c.dmEnabled).length, known: list.length, ...dmStats };
 }
 
 async function onMemberJoin(member) {
@@ -185,4 +200,4 @@ async function sendTest(guild, member, kind) {
   return channel;
 }
 
-module.exports = { buildDm, glitchGif, animationImage, buildMemberMessage, admit, greet, greetMany, onMemberJoin, onMemberLeave, sendTest, sendLog };
+module.exports = { dmReport, buildDm, glitchGif, animationImage, buildMemberMessage, admit, greet, greetMany, onMemberJoin, onMemberLeave, sendTest, sendLog };
