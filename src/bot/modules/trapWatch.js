@@ -55,7 +55,7 @@ const seen = new Map(); // canal → último mensaje revisado por esta función
 const newer = (a, b) => { try { return BigInt(a || 0) > BigInt(b || 0); } catch { return false; } };
 const apiBase = () => `${(process.env.DISCORD_API_URL || 'https://discord.com/api').replace(/\/+$/, '')}/v10`;
 
-const run = { ticks: 0, hits: 0, late: 0, cpu0: null, savedAt: 0 };
+const run = { ticks: 0, hits: 0, late: 0, cpu0: null, savedAt: 0, savedTicks: 0 };
 
 /** Una mirada rápida (la llama api/trap.js con cada mensaje de la cola). Nunca lanza: un fallo no debe repetir el mensaje. */
 async function look(msg) {
@@ -92,16 +92,18 @@ async function act(gid, channel, last, ch, botId) {
   return honeypot.poll(discord.getRestClient(), gid, cfg, { getGuild: (id) => discord.hydrateGuild(id), ch, botId });
 }
 
-/** Lo que gasta de verdad (al principio y luego una vez por hora), para vigilar que cabe en el plan gratuito. */
+/**
+ * Lo que gasta de verdad cada mirada, para vigilar que cabe en el plan gratuito. Se guarda a las pocas miradas de
+ * arrancar y luego una vez por hora. `cpuMsPerLook` es la media desde la última vez: sin contar el arranque.
+ */
 async function saveStats() {
-  if (run.ticks < 4 || Date.now() - run.savedAt < STATS_EVERY_MS) return;
-  run.savedAt = Date.now();
+  const early = run.ticks === 4 || run.ticks === 16 || run.ticks === 40;
+  if (!early && (run.ticks < 40 || Date.now() - run.savedAt < STATS_EVERY_MS)) return;
+  const n = run.ticks - run.savedTicks;
   const cpu = process.cpuUsage(run.cpu0);
-  await require('../../database').kvSet(STATS_KV, {
-    at: Date.now(), ticks: run.ticks, hits: run.hits,
-    cpuMsPerLook: Math.round((cpu.user + cpu.system) / 100 / run.ticks) / 10,
-    lateMs: Math.round(run.late / run.ticks),
-  });
+  const stats = { at: Date.now(), ticks: run.ticks, hits: run.hits, cpuMsPerLook: Math.round((cpu.user + cpu.system) / 100 / n) / 10, lateMs: Math.round(run.late / n) };
+  await require('../../database').kvSet(STATS_KV, stats);
+  Object.assign(run, { savedAt: Date.now(), savedTicks: run.ticks, late: 0, cpu0: process.cpuUsage() });
 }
 
 /** Para /api/health: ¿funciona la cola? ¿cuánto gasta cada mirada? */
@@ -112,7 +114,7 @@ async function report() {
 
 function _reset(fake = null) {
   sender = fake; lastSent = 0; seen.clear(); status = { at: null, ok: null, error: null };
-  Object.assign(run, { ticks: 0, hits: 0, late: 0, cpu0: null, savedAt: 0 });
+  Object.assign(run, { ticks: 0, hits: 0, late: 0, cpu0: null, savedAt: 0, savedTicks: 0 });
 }
 
 module.exports = { schedule, look, report, TOPIC, EVERY_S, _reset };
