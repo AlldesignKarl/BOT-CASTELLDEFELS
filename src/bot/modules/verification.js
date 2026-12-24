@@ -51,8 +51,15 @@ async function publishPanel(guild, channelId) {
   if (!channel) throw new Error('No hay canal de verificación configurado o el bot no puede verlo.');
   const payload = panelPayload(guild);
   const c = cfg.verification;
-  // Imagen decorada con el logo, abajo del mensaje (si no se ha puesto una imagen propia)
+  // Abajo del mensaje (si no se ha puesto una imagen propia): la animación del logo o la imagen decorada
   if (!c.image && c.autoImage !== false) {
+    const anim = c.imageStyle === 'decorada' ? null : require('./welcome').animationImage();
+    if (anim) {
+      payload.embeds[0].setImage(anim.url);
+      if (anim.file) payload.files = [anim.file];
+      await channel.send(payload);
+      return channel;
+    }
     const buf = await verifyImage(guild, cfg).catch((e) => { console.error('[verificacion] imagen', e.message); return null; });
     if (buf) {
       const stored = await storeImage(guild.id, buf).catch(() => null);

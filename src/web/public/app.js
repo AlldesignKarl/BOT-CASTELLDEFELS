@@ -2377,8 +2377,10 @@
     if (anim) embed.append(h('img.img', { src: '/banner/astrix.gif', alt: 'Animación de ASTRIX' }));
     if (mode && mode.includes('card') && !get(p.image)) embed.append(cardPh());
     const img = get(p.image);
-    // Verificación sin imagen propia: la imagen decorada con el logo, tal cual la genera el bot
-    if (p.autoImage === 'verify' && !img && c.autoImage !== false) {
+    // Verificación sin imagen propia: la animación del logo o la imagen decorada, tal cual la genera el bot
+    if (p.autoImage === 'verify' && !img && c.autoImage !== false && c.imageStyle !== 'decorada') {
+      embed.append(h('img.img', { src: '/banner/astrix.gif', alt: 'Animación de ASTRIX' }));
+    } else if (p.autoImage === 'verify' && !img && c.autoImage !== false) {
       const qs = new URLSearchParams({ color: c.color || '', mode: c.captcha || 'image', logo: c.logoUrl || '', label: c.buttonLabel || '' });
       const im = h('img.img', { src: `/api/guilds/${G.guild.id}/verify-image.png?${qs}`, alt: 'Imagen de verificación' });
       im.addEventListener('error', () => im.remove());
