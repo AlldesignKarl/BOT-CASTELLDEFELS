@@ -186,6 +186,38 @@ async function recordAuto(client, gid, cfg, { userId, userName, avatar, kind, re
   }
 }
 
+/** Lo mismo para un ataque en masa: todas al historial de una vez y un solo aviso público. */
+async function recordMany(client, gid, cfg, { users, kind, reason, durationMs = 0, guild = null }) {
+  const k = AUTO_KINDS[kind];
+  if (!k || !users.length) return 0;
+  try {
+    const now = Date.now();
+    const botId = client.user?.id || 'bot';
+    for (let i = 0; i < users.length; i += 200) {
+      const part = users.slice(i, i + 200);
+      await db.run(`INSERT INTO sanctions (guild_id, user_id, moderator_id, type, type_name, category, action, reason, duration_ms, expires_at, active, created_at)
+        VALUES ${part.map(() => "(?, ?, ?, ?, ?, 'automatica', ?, ?, ?, ?, ?, ?)").join(', ')}`,
+      ...part.flatMap((uid) => [gid, uid, botId, k.type, k.name, k.action, reason, durationMs || null, durationMs ? now + durationMs : null, k.active, now]));
+    }
+    if (cfg.sanctions?.publicChannel && (k.type !== 'ban' || cfg.bans?.publicBans !== false)) {
+      const brand = require('../../brand');
+      const emojis = require('../utils/emojis');
+      const banner = await publicBanner(cfg, { type: k.type, type_name: k.name, action: k.action, guild_id: gid });
+      const embed = {
+        title: `⛔ ${users.length} sanciones automáticas`, color: 0xED4245,
+        description: `**${cfg.general.serverName || guild?.name || 'El servidor'}** ha frenado un ataque en masa.`,
+        fields: [{ name: '⚖️ Sanción', value: k.name, inline: true }, { name: '👥 Personas', value: String(users.length), inline: true }, { name: '📝 Motivo', value: reason }],
+        footer: { text: `🤖 ${brand.name} (automático)` }, timestamp: new Date(now).toISOString(),
+      };
+      if (banner) embed.image = { url: banner.url };
+      await emojis.ensure(client);
+      emojis.swap(embed);
+      await client.rest.post(require('discord.js').Routes.channelMessages(cfg.sanctions.publicChannel), { body: { embeds: [embed], allowed_mentions: { parse: [] } }, files: banner?.rest ? [banner.rest] : undefined });
+    }
+  } catch (err) { console.error('[sanciones] en masa', err?.message); }
+  return users.length;
+}
+
 /**
  * Aplica una sanción. Devuelve { record, warnings }.
  * target: { user, member }
@@ -461,7 +493,7 @@ async function enforceBlacklistOnJoin(member) {
 }
 
 module.exports = {
-  publicSanctionEmbed, postPublic, fullDate, recordAuto,
+  publicSanctionEmbed, postPublic, fullDate, recordAuto, recordMany,
   getType,
   canSanction,
   getSanction,

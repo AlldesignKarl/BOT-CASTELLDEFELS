@@ -9,10 +9,35 @@ const { PermissionFlagsBits: P } = require('discord.js');
 
 const MOD_BITS = P.Administrator | P.ManageGuild | P.ManageMessages | P.BanMembers | P.KickMembers | P.ModerateMembers;
 
+/**
+ * Canal trampa: una sola pasada a la vez por servidor. Si escriben muchos de golpe, la pasada en curso se los lleva a
+ * todos (el propio aviso ya dice cuál es el último mensaje, así que no se pregunta a Discord por el canal).
+ */
+const trapping = new Map(); // servidor → { last, busy }
+async function trap(client, gid, id, cfg) {
+  const s = trapping.get(gid) || { last: '0', busy: false };
+  trapping.set(gid, s);
+  if (BigInt(id) > BigInt(s.last)) s.last = id;
+  if (s.busy) return null;
+  s.busy = true;
+  const out = [];
+  try {
+    for (let done = '0'; done !== s.last;) {
+      done = s.last;
+      // Solo se espera a borrar y sancionar; los avisos y registros siguen por su cuenta
+      await new Promise((acted) => {
+        out.push(require('./honeypot').poll(client, gid, cfg, { getGuild: (g) => client.guilds.fetch(g), ch: { id: cfg.honeypot.channel, last_message_id: done }, onActed: acted })
+          .catch((e) => console.error('[canal trampa]', e?.message || e)).finally(acted));
+      });
+    }
+  } finally { s.busy = false; }
+  return (await Promise.all(out)).at(-1);
+}
+
 async function onMessage(client, msg, cfg) {
   const gid = msg.guildId;
   if (cfg.honeypot?.enabled && cfg.honeypot.channel === msg.channelId) {
-    return require('./honeypot').poll(client, gid, cfg, { getGuild: (id) => client.guilds.fetch(id) });
+    return trap(client, gid, msg.id, cfg);
   }
   if (!msg.author || msg.author.bot && !msg.webhookId) return null;
   const premium = await require('./premium').isPremium(gid).catch(() => false);

@@ -24,6 +24,7 @@ const ACTION_TEXT = {
 const STAFF_PERMS = PermissionFlagsBits.Administrator | PermissionFlagsBits.ManageGuild | PermissionFlagsBits.ManageMessages
   | PermissionFlagsBits.BanMembers | PermissionFlagsBits.KickMembers | PermissionFlagsBits.ModerateMembers;
 const TIMEOUT_MS = 7 * 86_400_000;
+const MASS_FROM = 8; // desde tantas personas a la vez se trata como un ataque en masa
 const NOTE_MS = 5 * 60_000; // lo que dura el aviso del bot en el canal trampa
 const DM_WAIT_MS = 800; // lo que se espera al privado antes de banear (después del baneo ya no le llegaría)
 const LOCK_WAIT_MS = 1500; // si la base de datos está dormida, no se retrasa la sanción por ella
@@ -230,64 +231,130 @@ async function alert(client, cfg, embed, banner = null, gid = null) {
 }
 
 /** Aviso corto en el propio canal trampa, para que se vea qué ha pasado (se borra solo a los pocos minutos). */
-async function notice(client, gid, channelId, st, user, res, now) {
-  const name = user.global_name || user.username;
-  const embed = res.ok
+async function notice(client, gid, channelId, st, user, res, now, custom = null) {
+  const name = user?.global_name || user?.username;
+  const embed = custom ? { ...custom } : res.ok
     ? { title: `⛔ ${name} ha caído en la trampa`, description: `<@${user.id}> ha escrito aquí y ha recibido la sanción automática: **${plain(res.text)}**.\nSu mensaje se ha borrado.` }
     : res.exempt
       ? { title: `🛡️ ${name} no recibe sanción`, description: `${plain(res.text)}.\nCualquier otra persona habría sido **baneada** al instante.` }
       : { title: `⚠️ No se ha podido sancionar a ${name}`, description: `Su mensaje se ha borrado, pero: ${plain(res.text)}.` };
   embed.color = BLACK;
-  embed.thumbnail = { url: avatarUrl(user) };
+  if (user) embed.thumbnail = { url: avatarUrl(user) };
   embed.footer = { text: `🛡️ ${brand.name} Security · este aviso se borra solo en unos minutos` };
   try {
     const m = await client.rest.post(Routes.channelMessages(channelId), { body: { embeds: [embed], allowed_mentions: { parse: [] } } });
     if (m?.id) {
       st.notes = [...(st.notes || []), { id: m.id, at: now }].slice(-20);
-      if (big(m.id) > big(st.last)) st.last = m.id;
+      // El cursor no salta hasta el aviso: alguien ha podido escribir justo antes
       await db.kvSet(kvKey(gid), st).catch(() => {});
     }
   } catch { /* sin permiso para escribir: queda la alerta y el registro */ }
 }
 
-/**
- * Una revisión. Devuelve un resumen (para el panel y las pruebas).
- * `getGuild` carga el servidor solo si hay alguien que sancionar. `ch` es el canal, si ya se ha pedido.
- */
-async function poll(client, gid, cfg, { getGuild, now = Date.now(), ch = null, botId: knownBot = null } = {}) {
+/** Ataque en masa: se banea de golpe (hasta 200 por petición), sin privados y sin preguntar por cada persona. */
+async function punishMany(client, gid, cfg, byUser, auth, botId) {
   const h = cfg.honeypot;
-  if (!h?.enabled || !h.channel) return { skipped: 'desactivado' };
-  try {
-    if (ch?.id !== h.channel) ch = await client.rest.get(Routes.channel(h.channel));
-  } catch (err) {
-    return { skipped: 'sin acceso al canal' };
-  }
-  let st = cursors.get(gid);
-  if (!st || st.channel !== h.channel) {
-    // Tras un reinicio se recupera el último cursor guardado (así no se escapa nadie que escribiera mientras tanto)
-    const saved = await db.kvGet(kvKey(gid)).catch(() => null);
-    st = saved?.channel === h.channel ? saved : { channel: h.channel, last: ch.last_message_id || '0' };
-    cursors.set(gid, st);
-    if (!saved || saved.channel !== h.channel) {
-      await db.kvSet(kvKey(gid), st).catch(() => {});
-      return { baseline: true };
+  const cached = client.httpMode ? null : client.guilds.cache.get(gid)?.members.cache;
+  const rolesOf = async (uid) => {
+    const m = cached?.get(uid);
+    if (m) return [...m.roles.cache.keys()];
+    return require('./memberWatch').rolesOf(gid, uid) || (await client.rest.get(Routes.guildMember(gid, uid)).catch(() => null))?.roles || null;
+  };
+  const out = [];
+  const guilty = [];
+  await Promise.all([...byUser].map(async ([uid, { user, msgs: list }]) => {
+    const roles = await rolesOf(uid);
+    if (isExempt(cfg, uid, roles, { ownerId: auth.ownerId, botId, guildRoles: auth.guildRoles, guildId: gid })) {
+      out.push({ uid, user, list, res: { ok: false, exempt: true, text: uid === auth.ownerId ? '👑 Es el dueño: mensaje borrado, sin sanción' : '🛡️ Es administrador: mensaje borrado, sin sanción' } });
+    } else {
+      // El cerrojo solo decide quién lo cuenta después: el baneo no espera a la base de datos
+      guilty.push({ uid, user, list, gone: !roles, free: within(db.lock(`hp:${gid}:${uid}`, 10 * 60_000), LOCK_WAIT_MS, true) });
     }
+  }));
+  const banned = new Set();
+  // A quien no se sabe qué roles tiene no se le banea aquí: podría ser un administrador
+  const sure = guilty.filter((x) => !x.gone).map((x) => x.uid);
+  if (sure.length && (!h.action || h.action === 'ban')) {
+    const secs = Math.min(604800, Math.max(0, Number(h.deleteHours) || 0) * 3600);
+    // Si el bot no puede usarlo (necesita «Gestionar servidor»), se banea de uno en uno
+    const r = await client.rest.post(Routes.guildBulkBan(gid), {
+      body: { user_ids: sure, delete_message_seconds: secs }, reason: 'Canal trampa: ataque en masa',
+    }).catch(() => null);
+    for (const id of r?.banned_users || []) banned.add(String(id));
   }
-  // Los avisos que el bot deja en el canal trampa se borran solos a los pocos minutos
-  if (st.notes?.length && st.notes.some((x) => now - x.at > NOTE_MS)) {
-    const old = st.notes.filter((x) => now - x.at > NOTE_MS);
-    st.notes = st.notes.filter((x) => now - x.at <= NOTE_MS);
-    await wipe(client, h.channel, old.map((x) => x.id));
-    await db.kvSet(kvKey(gid), st).catch(() => {});
-  }
-  if (!ch.last_message_id || big(ch.last_message_id) <= big(st.last)) return { news: 0 };
+  const quiet = { ...cfg, honeypot: { ...h, dmUser: false } };
+  await Promise.all(guilty.map(async (x) => {
+    if (!banned.has(x.uid) && !(await x.free)) return; // ya se está sancionando en otra revisión
+    const res = banned.has(x.uid) ? { ok: true, text: ACTION_TEXT.ban.done }
+      : x.gone ? { ok: false, text: '🚪 Ya se había ido del servidor' } : await punish(client, gid, quiet, x.uid, '');
+    if (res.ok) res.secs = Math.max(0, (Date.now() - Math.min(...x.list.map((m) => sentAt(m.id)))) / 1000);
+    if (await x.free) out.push({ uid: x.uid, user: x.user, list: x.list, res });
+  }));
+  return out;
+}
 
+/** Un solo aviso para todo el ataque (uno por persona bloquearía al bot durante minutos). */
+async function announceMany(client, gid, cfg, st, all, { getGuild, now }) {
+  const h = cfg.honeypot;
+  const ok = all.filter((x) => x.res.ok);
+  const exempt = all.filter((x) => x.res.exempt).length;
+  const failed = all.length - ok.length - exempt;
+  if (!ok.length && !failed) return { punished: 0, results: all.map(({ uid, res }) => ({ uid, ...res })), mass: true };
+  const why = all.find((x) => !x.res.ok && !x.res.exempt)?.res.text;
+  const results = all.map(({ uid, res }) => ({ uid, ...res }));
+  const secs = ok.length ? Math.max(...ok.map((x) => x.res.secs || 0)) : 0;
+  const act = ACTION_TEXT[h.action] || ACTION_TEXT.ban;
+  const count = `${ok.length} ${ok.length === 1 ? 'persona' : 'personas'}`;
+  for (const x of ok.slice(0, 10)) {
+    await require('./brain').signal(client, gid, cfg, { kind: 'trap', actor: x.uid, banned: !h.action || h.action === 'ban', detail: 'ataque en masa en el canal trampa' }, { now }).catch(() => null);
+  }
+  const guild = getGuild ? await getGuild(gid).catch(() => null) : null;
+  await require('./moderation').recordMany(client, gid, cfg, {
+    users: ok.map((x) => x.uid), guild, kind: h.action || 'ban', durationMs: h.action === 'timeout' ? TIMEOUT_MS : 0,
+    reason: 'Escribir en el canal trampa durante un ataque en masa',
+  });
+  const extra = [exempt ? `🛡️ Sin sanción por ser administradores: **${exempt}**` : null, failed ? `⚠️ Sin poder sancionar: **${failed}** (${plain(why)})` : null].filter(Boolean);
+  const names = ok.slice(0, 15).map((x) => `<@${x.uid}>`).join(' ') + (ok.length > 15 ? ` y ${ok.length - 15} más` : '');
+  await notice(client, gid, h.channel, st, null, null, now, {
+    title: `⛔ Ataque en masa frenado: ${count}`, description: [`${plain(act.done)}. Sus mensajes se han borrado.`, ...extra].join('\n'),
+  });
+  await alert(client, cfg, {
+    title: '🍯 CANAL TRAMPA ACTIVADO ・ ataque en masa',
+    description: [terminal([
+      ['rojo', '█▓▒░ ATAQUE EN MASA · CANAL TRAMPA ░▒▓█'],
+      ['amarillo', `▶ INTRUSOS: ${all.length - exempt}`],
+      ['verde', `▶ ESTADO: ${ok.length} NEUTRALIZADOS EN ${Math.max(1, Math.round(secs))} S`],
+    ]), names || null, ...extra].filter(Boolean).join('\n').slice(0, 4000),
+    fields: [
+      { name: '📍 Canal', value: `<#${h.channel}>`, inline: true },
+      { name: '⚖️ Medida', value: act.done, inline: true },
+    ],
+    color: BLACK,
+    timestamp: new Date(now).toISOString(),
+    footer: { text: `🛡️ ${brand.name} Security · Canal trampa` },
+  }, await securityAttachment('trapHit'), gid);
+  const logs = require('./logs');
+  await logs.send(client, gid, [{ cat: 'moderation', embed: logs.card({
+    color: 0xED4245, title: `🍯 Canal trampa · ataque en masa: ${count}`, lines: [`⚖️ ${act.done} · 📍 <#${h.channel}>`, names || null, ...extra], who: brand.name, at: now,
+  }) }], cfg).catch(() => {});
+  return { punished: ok.length, results, mass: true };
+}
+
+/**
+ * Una página de mensajes nuevos (hasta 100): los borra y sanciona a quien los ha escrito.
+ * Devuelve { news, wiped, judged, mass } o { error }.
+ */
+async function sweepPage(client, gid, cfg, st, { getGuild, now, knownBot }) {
+  const h = cfg.honeypot;
   let msgs = [];
   try {
     msgs = await client.rest.get(Routes.channelMessages(h.channel), { query: new URLSearchParams({ limit: '100', after: st.last }) });
   } catch (err) {
-    return { skipped: 'no puedo leer el canal' };
+    return { error: 'no puedo leer el canal' };
   }
+  // Si otra revisión ha leído lo mismo mientras tanto, ya se encarga ella
+  msgs = msgs.filter((x) => big(x.id) > big(st.last));
+  if (!msgs.length) return { news: 0, wiped: 0, judged: [] };
   const last = msgs.reduce((m, x) => (big(x.id) > big(m) ? x.id : m), st.last);
   st.last = last;
   // Se guarda a la vez que se actúa: la base de datos (que puede estar dormida) no retrasa el baneo
@@ -322,11 +389,17 @@ async function poll(client, gid, cfg, { getGuild, now = Date.now(), ch = null, b
   if (!byUser.size) {
     const wiped = await wiping;
     await saving;
-    return { news: msgs.length, punished: 0, wiped };
+    return { news: msgs.length, wiped, judged: [] };
   }
 
   // Lo primero: sancionar a todos a la vez, mientras se borran los mensajes
   const authP = authority(client, gid, getGuild);
+  if (byUser.size >= MASS_FROM) {
+    const judged = await punishMany(client, gid, cfg, byUser, await authP, botId);
+    const wiped = await wiping;
+    await saving;
+    return { news: msgs.length, wiped, judged, mass: true };
+  }
   const judged = await Promise.all([...byUser].map(async ([uid, { user, msgs: list }]) => {
     // El cerrojo evita avisos repetidos si dos revisiones coinciden
     const free = (key, ms) => within(db.lock(key, ms), LOCK_WAIT_MS, true);
@@ -346,11 +419,65 @@ async function poll(client, gid, cfg, { getGuild, now = Date.now(), ch = null, b
   }));
   const wiped = await wiping;
   await saving;
+  return { news: msgs.length, wiped, judged: judged.filter(Boolean) };
+}
+
+/**
+ * Una revisión. Devuelve un resumen (para el panel y las pruebas).
+ * `getGuild` carga el servidor solo si hay alguien que sancionar. `ch` es el canal, si ya se ha pedido.
+ */
+async function poll(client, gid, cfg, { getGuild, now = Date.now(), ch = null, botId: knownBot = null, onActed = null } = {}) {
+  const h = cfg.honeypot;
+  if (!h?.enabled || !h.channel) return { skipped: 'desactivado' };
+  try {
+    if (ch?.id !== h.channel) ch = await client.rest.get(Routes.channel(h.channel));
+  } catch (err) {
+    return { skipped: 'sin acceso al canal' };
+  }
+  let st = cursors.get(gid);
+  if (!st || st.channel !== h.channel) {
+    // Tras un reinicio se recupera el último cursor guardado (así no se escapa nadie que escribiera mientras tanto)
+    const saved = await db.kvGet(kvKey(gid)).catch(() => null);
+    st = saved?.channel === h.channel ? saved : { channel: h.channel, last: ch.last_message_id || '0' };
+    cursors.set(gid, st);
+    if (!saved || saved.channel !== h.channel) {
+      await db.kvSet(kvKey(gid), st).catch(() => {});
+      return { baseline: true };
+    }
+  }
+  // Los avisos que el bot deja en el canal trampa se borran solos a los pocos minutos
+  if (st.notes?.length && st.notes.some((x) => now - x.at > NOTE_MS)) {
+    const old = st.notes.filter((x) => now - x.at > NOTE_MS);
+    st.notes = st.notes.filter((x) => now - x.at <= NOTE_MS);
+    await wipe(client, h.channel, old.map((x) => x.id));
+    await db.kvSet(kvKey(gid), st).catch(() => {});
+  }
+  if (!ch.last_message_id || big(ch.last_message_id) <= big(st.last)) return { news: 0 };
+
+  // De 100 en 100 hasta ponerse al día (en Vercel, lo que no dé tiempo sigue en la próxima mirada)
+  const all = [];
+  let news = 0;
+  let wiped = 0;
+  let mass = false;
+  const started = Date.now();
+  try {
+    for (;;) {
+      const r = await sweepPage(client, gid, cfg, st, { getGuild, now, knownBot });
+      if (r.error) { if (!news) return { skipped: r.error }; break; }
+      news += r.news;
+      wiped += r.wiped;
+      all.push(...r.judged);
+      mass ||= !!r.mass;
+      if (r.news < 100 || Date.now() - started > (client.httpMode ? 25_000 : 10 * 60_000)) break;
+    }
+  } finally { onActed?.(); }
+  if (!all.length) return { news, punished: 0, wiped };
+  if (mass) return { news, wiped, ...(await announceMany(client, gid, cfg, st, all, { getGuild, now })) };
 
   // Después: avisos, registros e historial
   const guild = getGuild ? await getGuild(gid).catch(() => null) : null;
   const results = [];
-  for (const { uid, user, list, res } of judged.filter(Boolean)) {
+  for (const { uid, user, list, res } of all) {
     results.push({ uid, ...res });
     await notice(client, gid, h.channel, st, user, res, now);
     if (res.ok) {
@@ -396,7 +523,7 @@ async function poll(client, gid, cfg, { getGuild, now = Date.now(), ch = null, b
       target: user.username, who: brand.name, at: now,
     }) }], cfg).catch(() => {});
   }
-  return { news: msgs.length, punished: results.filter((r) => r.ok).length, wiped, results };
+  return { news, punished: results.filter((r) => r.ok).length, wiped, results };
 }
 
 function forget(gid) {
