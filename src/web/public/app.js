@@ -218,6 +218,14 @@
   async function route() {
     closePickers();
     const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+    // /inicio: la presentación de ASTRIX, para invitar a gente. Sale siempre, también con la sesión abierta
+    if (location.pathname === '/inicio' && !parts.length) {
+      renderLanding();
+      // Quien ya tiene la sesión abierta va directo a su panel, sin volver a pasar por Discord
+      return api('GET', '/me').then(() => {
+        for (const a of $app.querySelectorAll('.landing a[href="/login"]')) { a.href = '/panel'; a.textContent = 'Entrar al panel'; }
+      }, () => {});
+    }
     if (!state.me) {
       try {
         state.me = await api('GET', '/me');
@@ -234,13 +242,14 @@
             location.href = '/login?auto=1';
             return $app.replaceChildren(h('div.loader', h('div.spinner'), 'Entrando…'));
           }
+          if (location.pathname === '/') history.replaceState(null, '', `/inicio${location.search}${location.hash}`); // así se copia el enlace bueno
           return renderLanding();
         }
         return renderError(e.message);
       }
     }
     // Dirección propia del panel: es la que se copia de la barra para compartir, y Discord la lee aparte de la portada
-    if (location.pathname === '/') history.replaceState(null, '', `/panel${location.search}${location.hash}`);
+    if (['/', '/inicio'].includes(location.pathname)) history.replaceState(null, '', `/panel${location.search}${location.hash}`);
     // Al abrir la web sin elegir nada se ve el inicio («Tus servidores»). Solo si se abrió un enlace a un
     // servidor concreto antes de iniciar sesión, se vuelve a ese servidor.
     if (!parts.length && !state.openedOnce) {
