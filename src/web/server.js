@@ -379,7 +379,13 @@ function createApp() {
     }
     try {
       const client = discord.getRestClient();
-      const trapOpts = { listBotGuilds: discord.listBotGuilds, getGuild: (id) => discord.hydrateGuild(id) };
+      // La lista de servidores se pide una sola vez por revisión y la comparten todas las partes
+      let listP = null;
+      const listBotGuilds = () => {
+        if (!listP) { listP = discord.listBotGuilds(); listP.catch(() => { listP = null; }); }
+        return listP;
+      };
+      const trapOpts = { listBotGuilds, getGuild: (id) => discord.hydrateGuild(id) };
       // Los canales trampa van lo primero y en paralelo (es lo más urgente), sin esperar a nada más
       const trapFirst = modWatch.trapAll(client, trapOpts).catch((e) => { console.error('[canal trampa]', e?.message || e); return {}; });
       await discord.ensureUser();
@@ -393,10 +399,10 @@ function createApp() {
         // Icono de la aplicación (lista de comandos) y descripción del bot: también solo la primera vez
         const profileP = botAvatar.syncAppProfile(client).catch(() => null);
         // Avisos de voz: se conecta un momento y recoge quién ha entrado desde la última vez
-        const voiceP = require('../bot/modules/voiceWatch').tick(client, { listBotGuilds: discord.listBotGuilds });
+        const voiceP = require('../bot/modules/voiceWatch').tick(client, { listBotGuilds });
         const [members, moderation] = await Promise.all([
           memberWatch.watchAll(client, {
-            listBotGuilds: discord.listBotGuilds,
+            listBotGuilds,
             hydrateGuild: discord.hydrateGuild,
             runTasks: () => core.runScheduledTasks(client),
             handledUntil: link.seenAt(),
@@ -406,7 +412,7 @@ function createApp() {
             .catch((e) => { console.error('[vigía moderación]', e?.message || e); return {}; }),
         ]);
         // ER:LC en directo (servidores Premium con la clave puesta): estado y registros del juego
-        const erlcRes = await require('../bot/modules/erlc').tickAll(client, { listBotGuilds: discord.listBotGuilds, hydrateGuild: discord.hydrateGuild })
+        const erlcRes = await require('../bot/modules/erlc').tickAll(client, { listBotGuilds, hydrateGuild: discord.hydrateGuild })
           .catch((e) => { console.error('[erlc]', e?.message || e); return {}; });
         const voice = await voiceP;
         // Si la revisión ha tardado, otra pasada rápida por los canales trampa antes de acabar

@@ -7,11 +7,30 @@
  * Así todo el código del bot (que usa guild.channels.cache, member.roles, etc.) funciona igual.
  */
 const {
-  Client, Routes, Partials, ClientUser, ClientApplication,
+  Client, Routes, Partials, ClientUser, ClientApplication, DefaultRestOptions,
 } = require('discord.js');
+const { Agent } = require('undici');
 
 const GUILD_TTL = 30_000; // datos del servidor reutilizados durante 30 s en una instancia caliente
 const MEMBERS_TTL = 60_000;
+
+/**
+ * Las lecturas reutilizan la conexión con Discord de una revisión a la siguiente (abrirla gasta CPU del plan).
+ * Solo las lecturas: si la conexión guardada ya estaba cerrada, se repiten sin peligro. Lo que cambia algo
+ * (mensajes, baneos...) va por la vía normal, para que nunca se pierda ni salga dos veces.
+ */
+let readAgent = null;
+async function makeRequest(url, init) {
+  const send = DefaultRestOptions.makeRequest;
+  if (init.method !== 'GET' || init.dispatcher) return send(url, init);
+  readAgent ||= new Agent({ keepAliveTimeout: 90_000, keepAliveMaxTimeout: 90_000 });
+  try {
+    return await send(url, { ...init, dispatcher: readAgent });
+  } catch (err) {
+    if (init.signal?.aborted) throw err;
+    return send(url, init);
+  }
+}
 
 let client = null;
 let userPromise = null;
@@ -27,7 +46,7 @@ function token() {
 /** Devuelve el cliente REST (lo crea la primera vez). */
 function getRestClient() {
   if (client) return client;
-  const restOptions = {};
+  const restOptions = { makeRequest };
   if (process.env.DISCORD_API_URL) restOptions.api = process.env.DISCORD_API_URL; // solo para pruebas
   client = new Client({
     intents: [],
