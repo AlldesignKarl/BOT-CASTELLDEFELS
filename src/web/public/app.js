@@ -1323,7 +1323,7 @@
       return `hace ${Math.round(sec / 86400)} d`;
     };
     const lockdown = (on) => modal(on ? '🚨 Cerrar todo el servidor' : '🔓 Abrir el servidor',
-      h('p', on ? (G.config.security?.lockdownStaff === false ? 'Nadie podrá escribir salvo el staff hasta que lo abras.' : 'Nadie podrá escribir, tampoco el staff, hasta que lo abras. Solo el dueño y quien tenga Administrador (Discord no deja bloquearlos).') + ' Se avisa en el servidor, al staff y en los registros de ASTRIX. Tarda unos segundos.' : 'Todos los canales vuelven a tener exactamente los permisos que tenían antes del cierre.'),
+      h('p', on ? (G.config.security?.lockdownStaff === false ? 'Nadie podrá escribir salvo el staff hasta que lo abras.' : 'Nadie podrá escribir, tampoco el staff, hasta que lo abras. Solo el dueño y quien tenga Administrador (Discord no deja bloquearlos).') + (G.config.security?.lockdownFreeze === false ? '' : ' Tampoco se podrán crear, editar ni borrar canales o categorías.') + ' Se avisa en el servidor, al staff y en los registros de ASTRIX. Tarda unos segundos.' : 'Todos los canales vuelven a tener exactamente los permisos que tenían antes del cierre.'),
       { okText: on ? 'Cerrar el servidor' : 'Abrir el servidor', danger: on, onOk: async () => { const r = await api('POST', `/guilds/${gid}/security-center/lockdown`, { on }); toast(r.message); load(); if (on) setTimeout(() => lockReport(r), 250); } });
     // Resultado del cierre, comprobado con los permisos reales de Discord
     const lockReport = (r) => {

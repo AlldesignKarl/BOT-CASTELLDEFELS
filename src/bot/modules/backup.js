@@ -257,4 +257,4 @@ async function processDue(client, { guildIds = null, now = Date.now() } = {}) {
   return { done };
 }
 
-module.exports = { take, list, load, remove, diff, restore, restoreDeleted, processDue, plan };
+module.exports = { mapKey, remapConfig, take, list, load, remove, diff, restore, restoreDeleted, processDue, plan };

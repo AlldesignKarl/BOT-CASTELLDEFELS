@@ -89,7 +89,7 @@ function trusted(cfg, uid, { ownerId, botId }) {
 /** ¿Hace falta leer el registro de auditoría por la seguridad? */
 function wantsAudit(cfg) {
   const s = cfg?.security;
-  return !!(s?.enabled && (s.antinuke || s.blockBots || s.adminGuard || s.dangerPerms || s.serverGuard || s.impersonation));
+  return !!(s?.enabled && (s.antinuke || s.blockBots || s.adminGuard || s.dangerPerms || s.serverGuard || s.impersonation || s.lockdownFreeze !== false));
 }
 
 /** ¿Hace falta vigilar las entradas? */
@@ -230,11 +230,20 @@ async function recoverNuke(client, gid, cfg, uid, windowMs) {
   let last;
   // Discord frena la creación de muchos canales seguidos: por tandas (lo ya creado no se repite)
   for (let i = 0; i < (process.env.VERCEL ? 1 : 10); i++) {
-    last = await backup.restoreDeleted(client, gid, gone, { ms: process.env.VERCEL ? 20_000 : 60_000 });
+    try {
+      last = await backup.restoreDeleted(client, gid, gone, { ms: process.env.VERCEL ? 20_000 : 60_000 });
+    } catch (err) {
+      // Con el servidor cerrado, freeze.js puede estar recuperando a la vez: se espera el turno
+      if (!/Ya se está recuperando/.test(err?.message || '')) throw err;
+      await new Promise((r) => setTimeout(r, 2000));
+      continue;
+    }
     sum.roles += last.roles; sum.channels += last.channels; sum.failed = last.failed; sum.noPerms.push(...last.noPerms);
     if (!last.left) break;
   }
+  if (!last) return null;
   const made = sum.roles + sum.channels;
+  if (!made && !last.unknown && !last.failed.length && !last.left) return sum; // ya estaba todo de vuelta
   const list = (await backup.list(gid))[0];
   await alert(client, cfg, {
     gid,

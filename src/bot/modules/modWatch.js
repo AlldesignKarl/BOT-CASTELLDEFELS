@@ -14,6 +14,7 @@ const db = require('../../database');
 const { loadConfig } = require('../../config');
 const logs = require('./logs');
 const automod = require('./automod');
+const freeze = require('./freeze');
 const guard = require('./guard');
 
 const CFG_TTL = 60 * 60_000;
@@ -143,6 +144,7 @@ async function pollAudit(client, gid, cfg, st, { getGuild, now }) {
   }
   // Seguridad (antinuke, bots, administrador): antes que nada, para frenar cuanto antes
   const guarded = guard.wantsAudit(cfg) ? await guard.onAuditEntries(client, gid, cfg, claimed, { getGuild, now }).catch((e) => { console.error('[seguridad]', gid, e?.message || e); return []; }) : [];
+  await freeze.onEntries(client, gid, cfg, claimed, { getGuild }).catch((e) => console.error('[congelado]', gid, e?.message || e));
   const sent = items.length ? await logs.send(client, gid, items, cfg) : 0;
   const punished = merged.length ? await automod.addStrikes(client, gid, merged, { getGuild }) : [];
   await db.kvSet(`modwatch:audit:${gid}`, { id: A.cursor, at: now }, CURSOR_TTL).catch(() => {});
@@ -371,7 +373,9 @@ const GAP_MS = 1500; // como mucho una lectura cada 1,5 s por servidor (y la pri
 
 /** Discord avisa de una entrada nueva del registro de auditoría: si puede ser un ataque, se revisa ya. */
 async function onAuditEvent(client, guild, entry, cfg, { getGuild }) {
-  if (!URGENT.has(entry.action) || !entry.executorId || entry.executorId === client.user?.id) return false;
+  if (!entry.executorId || entry.executorId === client.user?.id) return false;
+  // Editar canales solo corre prisa con el servidor cerrado (congelado)
+  if (!URGENT.has(entry.action) && !(freeze.ACTIONS.has(entry.action) && freeze.on(cfg) && await freeze.lockedAt(guild.id))) return false;
   if (!guard.wantsAudit(cfg) || guard.trusted(cfg, entry.executorId, { ownerId: guild.ownerId, botId: client.user?.id })) return false;
   if (entry.action === 24 && !(entry.changes || []).some((c) => c.key === 'nick' && c.new)) return false;
   const h = hurry.get(guild.id) || { want: '0', running: false, at: 0 };
