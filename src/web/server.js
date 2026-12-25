@@ -800,6 +800,8 @@ function createApp() {
       const rank = (g) => (g.botIn && !g.noAccess ? 2 : g.botIn ? 1 : 0);
       list.sort((a, b) => rank(b) - rank(a) || a.name.localeCompare(b.name));
       // Sesión sin permiso para volver a pedir la lista (antigua o caducada): el panel vuelve a entrar solo
+      const supporters = await require('../bot/modules/donate').badges().catch(() => new Map());
+      for (const g of list) if (supporters.has(g.id)) g.supporter = supporters.get(g.id);
       const relogin = !(req.session.discord?.until > Date.now());
       res.json({ user: req.session.user, relogin, guilds: list, botGuildCount: inBot.size, bot: {
         id: botUser.id,
@@ -886,6 +888,7 @@ function createApp() {
         return { owner: g.ownerId === req.session.user.id, canEditSecurity: creator || guard.canEditSecurity(cfg, req.session.user.id, g.ownerId), creator };
       })(),
       premium: await premiumMod.status(g.id, { fresh: true }).catch(() => ({ active: false })),
+      supporter: (await require('../bot/modules/donate').badges().catch(() => new Map())).get(g.id) || null,
       commands: core.commands.filter(core.isSlash).map((c) => c.data.name).sort(),
       commandList: core.commands.filter(core.isSlash).map((c) => {
         const json = c.data.toJSON();
@@ -1048,6 +1051,26 @@ function createApp() {
     }
     return res.json({ ok: true, status: st, announced });
   });
+  // ───── Donaciones a ASTRIX (al creador del bot) ─────
+  const donate = require('../bot/modules/donate');
+  const donId = (v) => (/^[a-f0-9]{12}$/.test(String(v)) ? String(v) : 'x');
+  const donTry = (fn) => async (req, res) => {
+    try { res.json({ ok: true, ...(await fn(req)) }); } catch (err) { res.status(400).json({ error: err.message }); }
+  };
+  api.get('/guilds/:guildId/donate', guildAccess, donTry(async (req) => donate.view(req.session.user.id, { creator: await premiumMod.isOwner(discord.getRestClient(), req.session.user.id).catch(() => false) })));
+  api.post('/guilds/:guildId/donate/claim', writeLimit, guildAccess, donTry(async (req) => {
+    await donate.claim(discord.getRestClient(), { user: req.session.user, guild: req.guild, body: req.body || {}, base: publicBaseUrl(req) });
+    console.log(`[donaciones] ${req.session.user.username} (${req.session.user.id}) avisa de una donación`);
+    return {};
+  }));
+  api.post('/creator/donate/config', writeLimit, creatorOnly, donTry(async (req) => ({ config: await donate.setConfig(req.body || {}) })));
+  api.post('/creator/donate/claims/:id', writeLimit, creatorOnly, donTry(async (req) => {
+    const b = req.body || {};
+    const c = await donate.decide(discord.getRestClient(), donId(req.params.id), { ok: b.ok === true, amount: b.amount, reason: b.reason, base: publicBaseUrl(req) });
+    return { status: c.status };
+  }));
+  api.delete('/creator/donate/claims/:id', writeLimit, creatorOnly, donTry(async (req) => { await donate.remove(donId(req.params.id)); return {}; }));
+
   // Canales de un servidor del bot (para elegir dónde sale el anuncio de Premium)
   api.get('/creator/premium/channels/:targetId', creatorOnly, async (req, res) => {
     if (!/^\d{16,21}$/.test(req.params.targetId)) return res.status(400).json({ error: 'ID de servidor no válido.' });

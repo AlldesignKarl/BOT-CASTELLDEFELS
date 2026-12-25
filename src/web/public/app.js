@@ -235,6 +235,7 @@
         if (e.status === 401) {
           // Enlace directo a un servidor (#/g/…): se recuerda para abrirlo al volver de iniciar sesión
           if (parts[0] === 'g' && /^\d{16,21}$/.test(parts[1] || '')) localStorage.setItem('castell:after', parts[1]);
+          if (parts[0] === 'donaciones') localStorage.setItem('castell:after', 'donaciones');
           // Si ya habías entrado antes (y no pulsaste «Salir»), se vuelve a entrar solo, sin pantallas de Discord
           const err = new URLSearchParams(location.search).get('error');
           if (!err && localStorage.getItem('castell:auto') === '1' && !sessionStorage.getItem('castell:tried')) {
@@ -256,10 +257,19 @@
       state.openedOnce = true;
       const after = localStorage.getItem('castell:after');
       localStorage.removeItem('castell:after');
+      if (after === 'donaciones') { location.hash = '#/donaciones'; return null; }
       const target = after && state.me.guilds.find((g) => g.id === after && g.botIn && !g.noAccess);
       if (target) { location.hash = `#/g/${target.id}`; return null; }
     }
     state.openedOnce = true;
+    // Enlace para compartir: /panel#/donaciones abre «Donaciones» en uno de tus servidores
+    if (parts[0] === 'donaciones') {
+      const mine = state.me.guilds.filter((g) => g.botIn && !g.noAccess);
+      const g = mine.find((x) => x.id === localStorage.getItem('castell:lastGuild')) || mine[0];
+      if (!g) toast('Añade ASTRIX a tu servidor para poder donar desde el panel.', 'error');
+      location.replace(g ? `#/g/${g.id}/donate` : '#/');
+      return null;
+    }
     if (parts[0] === 'g' && parts[1]) {
       if (!state.guild || state.guild.guild.id !== parts[1]) {
         $app.replaceChildren(topbar(), h('div.loader', h('div.spinner'), 'Cargando servidor…'));
@@ -505,6 +515,10 @@
       onOk: g.requested ? null : () => askAccess(g, null),
     });
   }
+  /** Insignia y marco de los servidores que han donado a ASTRIX. */
+  const donBadge = (l) => (l ? h('span.don-badge', { style: `--dc:${l.color}`, title: 'Este servidor apoya a ASTRIX' }, `${l.icon} `, h('span', l.name)) : null);
+  const frameCls = (l) => (l && l.key !== 'colaborador' ? `.don-frame.f-${l.key}` : '');
+
   function guildCard(g) {
     if (g.botIn && g.noAccess) {
       return h('div.guild-card.locked',
@@ -519,14 +533,14 @@
             : h('button.btn.primary', { onclick: (e) => askAccess(g, e.currentTarget) }, '🔑 Pedir acceso'),
           h('button.btn.small.ghost.help-btn', { title: '¿Cómo funciona?', onclick: () => noAccessHelp(g) }, '?')));
     }
-    return h(`div.guild-card${g.botIn ? '' : '.off'}`,
+    return h(`div.guild-card${g.botIn ? '' : '.off'}${frameCls(g.supporter)}`,
       h('div.banner', g.icon ? h('img', { src: `https://cdn.discordapp.com/icons/${g.id}/${g.icon}.png?size=128`, alt: '' }) : null),
       h('div.body',
         guildIcon(g),
         h('div.info',
           h('div.name', { title: g.name }, g.name),
           h('div.meta', g.botIn
-            ? [h('span.badge.ok', '● Bot activo'), g.members ? h('span', `${fmtNum(g.members)} miembros`) : null]
+            ? [h('span.badge.ok', '● Bot activo'), donBadge(g.supporter), g.members ? h('span', `${fmtNum(g.members)} miembros`) : null]
             : h('span.badge', 'Sin el bot'))),
         g.botIn
           ? h('button.btn.primary', { onclick: () => go(`#/g/${g.id}`) }, 'Abrir panel →')
@@ -677,8 +691,10 @@
       }
     });
     append(sidebar, [
-      h('div.side-guild', { onclick: () => go('#/'), title: 'Cambiar de servidor' }, guildIcon({ id: G.guild.id, name: G.guild.name, icon: G.guild.icon }), h('div', h('b', G.guild.name), h('small', `${fmtNum(G.guild.members)} miembros`)), h('span.chev', '⇅')),
+      h(`div.side-guild${frameCls(G.supporter)}`, { onclick: () => go('#/'), title: 'Cambiar de servidor' }, guildIcon({ id: G.guild.id, name: G.guild.name, icon: G.guild.icon }), h('div', h('b', G.guild.name), h('small', `${fmtNum(G.guild.members)} miembros`)), h('span.chev', '⇅')),
       h('div.side-search', search),
+      h(`a.side-link.don-link${state.page === 'donate' ? '.active' : ''}`, { 'data-search': 'donaciones donar apoyar astrix', onclick: () => { closeSide(); go(`#/g/${G.guild.id}/donate`); } },
+        h('div.tile.sm.g-donate', h('span.don-heart', '💙')), h('span', 'Donaciones'), G.supporter ? h('span.don-badge.mini', { style: `--dc:${G.supporter.color}` }, G.supporter.name) : h('span.don-pill', 'Apoyar')),
       h('div.side-group', 'Panel'),
       link('overview', '🏠', 'Resumen', 'Configuración'),
       link('cmdlist', '⌨️', 'Lista de comandos', 'Configuración'),
@@ -693,7 +709,7 @@
 
     const main = h('main.main');
     const openSide = () => { sidebar.classList.add('open'); overlay.classList.add('show'); };
-    const isMod = !['overview', 'cmdlist', 'premium', 'creator', 'team'].includes(state.page) && !state.page.startsWith('d-');
+    const isMod = !['overview', 'cmdlist', 'premium', 'creator', 'team', 'donate'].includes(state.page) && !state.page.startsWith('d-');
     const tab = (icon, label, active, onclick) => h(`button.tab${active ? '.active' : ''}`, { onclick, 'aria-label': label }, h('span.ti', emo(icon)), h('span.tl', label));
     const tabbar = h('nav.tabbar',
       tab('🏠', 'Inicio', state.page === 'overview', () => go(`#/g/${G.guild.id}`)),
@@ -710,6 +726,7 @@
     if (state.page === 'overview') return renderOverview(main);
     if (state.page === 'cmdlist') return renderCommands(main);
     if (state.page === 'premium') return renderPremium(main);
+    if (state.page === 'donate') return renderDonate(main);
     if (state.page === 'team') return renderTeam(main);
     if (state.page === 'creator') return renderCreator(main);
     if (state.page.startsWith('d-')) return renderData(main, state.page.slice(2));
@@ -810,6 +827,125 @@
 
   // ───────── ASTRIX Premium ─────────
   const untilText = (st) => (st.lifetime ? 'para siempre' : st.until ? `hasta el ${new Date(st.until).toLocaleDateString(LOC(), { dateStyle: 'long' })}` : '');
+  // ───────── Donaciones a ASTRIX ─────────
+  async function renderDonate(main) {
+    const G = state.guild;
+    const gid = G.guild.id;
+    main.append(crumbs('Donaciones'), h('div.loader', h('div.spinner'), 'Cargando…'));
+    let d;
+    try { d = await api('GET', `/guilds/${gid}/donate`); } catch (e) { main.lastChild.replaceWith(h('div.callout.danger', h('div.callout-icon', '⚠️'), h('div', e.message))); return; }
+    const reload = () => { main.replaceChildren(); renderDonate(main); };
+    const eur = (n) => `${Number(n).toLocaleString(LOC(), { minimumFractionDigits: Number.isInteger(Number(n)) ? 0 : 2, maximumFractionDigits: 2 })} €`;
+    const parse = (v) => { const n = Number(String(v).replace(/[€\s]/g, '').replace(',', '.')); return n >= 0.5 && n <= 10000 ? Math.round(n * 100) / 100 : null; };
+    const levelAt = (n) => [...d.levels].reverse().find((l) => n >= l.min);
+
+    // Cantidad: botones rápidos o la que se quiera
+    let amount = 5;
+    const free = h('input.input', { inputmode: 'decimal', placeholder: 'Otra cantidad', maxlength: 8, 'aria-label': 'Otra cantidad' });
+    const quick = h('div.don-quick');
+    const gets = h('div.don-gets');
+    const payBtn = h('a.btn.primary.don-pay', { target: '_blank', rel: 'noopener' });
+    const cards = h('div.don-levels');
+    const paint = () => {
+      const total = d.mine.total + (amount || 0);
+      const l = amount ? levelAt(total) : null;
+      quick.replaceChildren(...[3, 5, 15, 30].map((n) => h(`button${amount === n && !free.value ? '.on' : ''}`, { type: 'button', onclick: () => { amount = n; free.value = ''; paint(); } }, eur(n))));
+      gets.replaceChildren(...(l ? [h('span', d.mine.level?.key === l.key ? 'Tu nivel' : d.mine.total ? 'Con esto llegas a' : 'Consigues'), donBadge(l)] : [h('span', 'Desde 0,50 €, lo que tú quieras.')]));
+      // PayPal.me acepta la cantidad en el enlace; en el resto se escribe en su página
+      const pp = /^https:\/\/(www\.)?paypal\.me\/[\w.-]+\/?$/i.test(d.link);
+      payBtn.href = pp && amount ? `${d.link.replace(/\/$/, '')}/${amount}EUR` : d.link;
+      payBtn.textContent = amount ? `💙 Donar ${eur(amount)}` : '💙 Donar';
+      payBtn.classList.toggle('disabled', !amount);
+      cards.replaceChildren(...d.levels.map((x) => h(`div.don-level${l?.key === x.key ? '.next' : ''}${d.mine.level?.key === x.key ? '.mine' : ''}`, { style: `--dc:${x.color}` },
+        h('div.don-level-top', h('span.don-ic', x.icon), h('div', h('b', x.name), h('small', x.min ? `Desde ${eur(x.min)}` : 'Cualquier cantidad'))),
+        h('ul', x.perks.map((k) => h('li', k))),
+        d.mine.level?.key === x.key ? h('span.don-mine', 'Tu nivel') : null)));
+    };
+    free.addEventListener('input', () => { amount = parse(free.value); paint(); });
+    payBtn.addEventListener('click', (e) => { if (!amount) { e.preventDefault(); toast('Escribe una cantidad desde 0,50 €.', 'error'); } });
+
+    const claim = () => {
+      const am = h('input.input', { inputmode: 'decimal', value: amount ? String(amount).replace('.', ',') : '', placeholder: '5', maxlength: 8 });
+      const who = h('input.input', { placeholder: 'Como sale en el pago', maxlength: 80 });
+      const idea = h('textarea.input', { rows: 3, maxlength: 400, placeholder: 'Me gustaría que ASTRIX…' });
+      const phrase = h('input.input', { maxlength: 80, placeholder: 'Ej: ¡A por todas!' });
+      const show = h('input', { type: 'checkbox', checked: true });
+      const pf = h('div.field', h('label', 'Tu frase para el muro'), phrase);
+      const sync = () => { pf.style.display = d.mine.total + (parse(am.value) || 0) >= 15 ? '' : 'none'; };
+      am.addEventListener('input', sync); sync();
+      return modal('Ya he donado', [
+        h('div.field', h('label', '¿Cuánto has donado? (€)'), am),
+        h('div.field', h('label', 'Nombre con el que has pagado'), who, h('div.help', 'Solo lo ve el creador de ASTRIX, para encontrar tu pago.')),
+        h('div.field', h('label', '¿Qué te gustaría que mejorara? (opcional)'), idea), pf,
+        h('div.field', h('label.check', show, ' Salir con mi nombre en el muro'))],
+      { okText: 'Enviar', onOk: async () => { await api('POST', `/guilds/${gid}/donate/claim`, { amount: am.value, who: who.value, idea: idea.value, phrase: phrase.value, show: show.checked }); } })
+        .then((ok) => { if (ok) { toast('¡Gracias! 💙 Lo comprobamos y te avisamos por privado.'); reload(); } });
+    };
+
+    const status = d.mine.pending ? h('div.callout', h('div.callout-icon', '⏳'), h('div', h('b', 'Estamos comprobando tu donación'), h('p', 'Te avisaremos por privado en Discord. ¡Gracias!')))
+      : d.mine.rejected ? h('div.callout.warn', h('div.callout-icon', '💳'), h('div', h('b', 'No hemos encontrado tu última donación'), h('p', d.mine.rejected.reason || 'Revisa el pago y vuelve a avisar.'))) : null;
+    const goal = d.goal ? h('div.don-goal', h('div.don-goal-t', h('span', 'Meta de este mes'), h('b', `${eur(d.month)} / ${eur(d.goal)}`)), h('div.don-bar', h('i', { style: `width:${Math.min(100, (d.month / d.goal) * 100)}%` }))) : null;
+
+    const wall = h('div.card', h('div.card-head', tile('🏆', 'Configuración', 'sm'), h('div.grow', h('h3', 'Muro de donadores'), h('p', 'La gente que hace posible ASTRIX'))),
+      d.wall.length ? h('div.don-wall', d.wall.map((w, i) => h('div.don-row', { style: `--dc:${w.level.color}` }, h('span.don-n', String(i + 1)), h('div.grow', h('b', w.name ? { translate: 'no' } : {}, w.name || 'Anónimo'), w.phrase ? h('small', { translate: 'no' }, `«${w.phrase}»`) : null), donBadge(w.level))))
+        : h('p.muted', 'Todavía no hay nadie. ¡Sé la primera persona!'));
+
+    main.lastChild.replaceWith(h('div.don',
+      d.creator ? donateAdmin(d, reload, eur) : null,
+      h('div.don-hero',
+        h('div.grow', h('div.don-eyebrow', 'APOYA A ASTRIX'), h('h2', 'Ayuda a que ASTRIX siga creciendo'),
+          h('p', 'ASTRIX lo hace una sola persona. Tu donación va directa a su creador para mejorar el bot y mantenerlo encendido.'), goal),
+        h('img.don-gif', { src: '/banner/astrix.gif', alt: 'Logo de ASTRIX' })),
+      status,
+      d.link ? h('div.card.don-box',
+        h('h3', '¿Cuánto quieres donar?'), quick, h('div.don-free', free, h('span', '€')), gets,
+        h('div.don-actions', payBtn, d.mine.pending ? null : h('button.btn', { onclick: claim }, '✅ Ya he donado')),
+        h('p.help.muted', 'Se paga en la página del creador, no aquí. Después pulsa «Ya he donado» para recibir tus ventajas.'))
+        : h('div.card.empty-state', h('div.big', '💙'), h('p', 'Las donaciones se abrirán muy pronto.')),
+      h('div.section-label', 'Lo que consigues'), cards,
+      h('p.help.muted.don-note', 'Son detalles de agradecimiento. Ninguna función del bot depende de donar.'),
+      d.mine.total ? h('p.don-total', `Llevas ${eur(d.mine.total)}.`, d.mine.next ? ` Te faltan ${eur(d.mine.next.left)} para ${d.mine.next.icon} ${d.mine.next.name}.` : ' Tienes el nivel más alto. ¡Gracias!') : null,
+      wall));
+    paint();
+  }
+
+  /** Lo que solo ve el creador en «Donaciones»: su enlace, la meta y los avisos por aprobar. */
+  function donateAdmin(d, reload, eur) {
+    const a = d.admin;
+    const link = h('input.input', { value: a.link, placeholder: 'https://paypal.me/tu-usuario o https://ko-fi.com/tu-usuario', maxlength: 300 });
+    const goal = h('input.input', { inputmode: 'decimal', value: a.goal || '', placeholder: '0 = sin meta', maxlength: 8 });
+    const act = (method, url, body, msg) => async () => { await api(method, url, body?.() ?? {}); toast(msg); };
+    const approve = (c) => {
+      const am = h('input.input', { inputmode: 'decimal', value: String(c.said).replace('.', ','), maxlength: 8 });
+      modal('Aprobar donación', [h('p', 'Mira antes en tu cuenta que el pago ha llegado.'), h('div.field', h('label', 'Cantidad que ha llegado (€)'), am)],
+        { okText: 'Aprobar', onOk: act('POST', `/creator/donate/claims/${c.id}`, () => ({ ok: true, amount: am.value }), 'Aprobada. Ya tiene sus ventajas.') }).then((ok) => ok && reload());
+    };
+    const reject = (c) => {
+      const why = h('input.input', { maxlength: 200, placeholder: 'Opcional' });
+      modal('No ha llegado', [h('p', 'Se lo decimos por privado y podrá volver a avisar.'), h('div.field', h('label', 'Motivo'), why)],
+        { okText: 'Enviar', danger: true, onOk: act('POST', `/creator/donate/claims/${c.id}`, () => ({ ok: false, reason: why.value }), 'Avisado') }).then((ok) => ok && reload());
+    };
+    const del = (c) => modal('Quitar donación', [h('p', 'Deja de contar para su nivel y para el muro.')],
+      { okText: 'Quitar', danger: true, onOk: act('DELETE', `/creator/donate/claims/${c.id}`, null, 'Quitada') }).then((ok) => ok && reload());
+    const line = (c) => h(`div.don-claim${c.status ? '.done' : ''}`,
+      h('div.grow', h('b', { translate: 'no' }, `${c.name} · ${eur(c.status ? c.amount : c.said)}`),
+        h('small', 'Pagó como', ' ', h('span', { translate: 'no' }, `${c.who} · ${c.gname} · ${fmtDate(c.at)}`)),
+        c.idea ? h('p', { translate: 'no' }, `💡 ${c.idea}`) : null, c.phrase ? h('p', { translate: 'no' }, `«${c.phrase}»`) : null),
+      c.status ? h('button.btn.small.ghost', { title: 'Quitar donación', onclick: () => del(c) }, '🗑️')
+        : h('div.don-claim-b', h('button.btn.small.primary', { onclick: () => approve(c) }, '✅ Ha llegado'), h('button.btn.small', { onclick: () => reject(c) }, 'No ha llegado')));
+    const wait = a.claims.filter((c) => !c.status);
+    const done = a.claims.filter((c) => c.status);
+    return h('div.card.don-admin',
+      h('div.card-head', tile('👑', 'Configuración', 'sm'), h('div.grow', h('h3', 'Tu zona de creador'), h('p', 'Solo la ves tú')), h('span.badge.ok', `Total: ${eur(a.total)}`)),
+      a.link ? null : h('div.callout.warn', h('div.callout-icon', '👉'), h('div', h('b', 'Falta tu enlace de pago'), h('p', 'Hasta que lo pongas, la gente ve «muy pronto».'))),
+      wait.length ? [h('div.section-label', 'Por comprobar', h('span', String(wait.length))), wait.map(line)] : null,
+      h('div.fields',
+        h('div.field', h('label', 'Enlace de pago'), link, h('div.help', a.inherited ? 'Ahora usa el de «Creador · Premium». Puedes poner otro.' : 'Con PayPal.me, la cantidad ya sale puesta. Cuidado: PayPal puede enseñar tu nombre a quien te paga.')),
+        h('div.field', h('label', 'Meta del mes (€)'), goal, h('div.help', 'Sale una barra con lo conseguido este mes. Vacío = no se enseña.'))),
+      h('button.btn.primary', { onclick: (e) => busy(e.currentTarget, async () => { try { await api('POST', '/creator/donate/config', { link: link.value, goal: goal.value }); toast('Guardado'); reload(); } catch (err) { toast(err.message, 'error'); } }) }, 'Guardar'),
+      done.length ? h('details.don-done', h('summary', `Aprobadas (${done.length})`), done.map(line)) : null);
+  }
+
   async function renderPremium(main) {
     const G = state.guild;
     main.append(crumbs('Configuración', 'ASTRIX Premium'), h('div.loader', h('div.spinner'), 'Cargando…'));
