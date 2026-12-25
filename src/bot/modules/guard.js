@@ -166,12 +166,18 @@ async function neutralize(client, guild, cfg, uid, why) {
     }
     // Quitar todos los roles (los de bots/integraciones no se pueden quitar: se dejan)
     const raw = await client.rest.get(Routes.guildMember(guild.id, uid));
+    // El rol propio de un bot (el que suele llevar «Administrador») no se puede quitar: a un bot se le expulsa
+    if (raw.user?.bot) {
+      await client.rest.delete(Routes.guildMember(guild.id, uid), reason);
+      return { ok: true, kicked: true, text: '👢 Bot expulsado (a los bots no se les puede quitar su rol)' };
+    }
     const keep = (raw.roles || []).filter((r) => guild.roles.cache.get(r)?.managed);
     const removed = (raw.roles || []).length - keep.length;
     await client.rest.patch(Routes.guildMember(guild.id, uid), { body: { roles: keep }, ...reason });
     await Promise.resolve(secActions.saveRoles(guild.id, uid, (raw.roles || []).filter((r) => !keep.includes(r)))).catch(() => {});
     return { ok: true, text: `🧹 Le he quitado ${removed} rol(es)` };
   } catch (err) {
+    if (err?.status === 404 && action !== 'ban') return { ok: true, kicked: true, text: '👢 Ya no está en el servidor' };
     return { ok: false, text: `❌ No he podido castigarle: ${errText(err)}` };
   }
 }
@@ -181,6 +187,31 @@ const AGE_DM = '🔐 Tu cuenta de Discord es demasiado nueva para entrar en **{s
 function ageDm(cfg, name) {
   const vars = { servidor: cfg.general?.serverName || name || 'este servidor', dias: cfg.security.minAccountAge };
   return (String(cfg.security.ageDmText || '').trim() || AGE_DM).replace(/\{(servidor|dias)\}/gi, (_m, k) => vars[k.toLowerCase()]).slice(0, 1900);
+}
+
+/** Si el atacante es un bot: borra los canales y webhooks que acaba de crear (los típicos «raided-by…»). */
+async function cleanBotMess(client, gid, cfg, uid, windowMs) {
+  const user = client.users?.cache?.get(uid) || await client.rest.get(Routes.user(uid)).catch(() => null);
+  if (!user?.bot) return null;
+  await new Promise((r) => setTimeout(r, Number(process.env.NUKE_SETTLE_MS || 4000)));
+  const since = Date.now() - windowMs - 60_000;
+  const r = await client.rest.get(Routes.guildAuditLog(gid), { query: new URLSearchParams({ limit: '100', user_id: uid, action_type: '10' }) });
+  const made = new Set((r.audit_log_entries || []).filter((e) => e.user_id === uid && e.action_type === 10 && snowflakeTime(e.id) > since).map((e) => e.target_id));
+  const why = { reason: reasonText(`creado por un bot atacante (${uid})`) };
+  let channels = 0;
+  let hooks = 0;
+  for (const w of await client.rest.get(Routes.guildWebhooks(gid)).catch(() => [])) {
+    if (w.user?.id === uid && snowflakeTime(w.id) > since) await client.rest.delete(Routes.webhook(w.id), why).then(() => { hooks++; }).catch(() => {});
+  }
+  for (const id of made) await client.rest.delete(Routes.channel(id), why).then(() => { channels++; }).catch(() => {});
+  if (!channels && !hooks) return null;
+  await alert(client, cfg, {
+    gid,
+    title: '🧹 Basura del ataque borrada',
+    head: head('LIMPIEZA TRAS EL ATAQUE', null, `${channels} CANALES · ${hooks} WEBHOOKS`),
+    lines: [`He borrado **${channels} canal(es)** y **${hooks} webhook(s)** que había creado el bot <@${uid}>.`],
+  });
+  return { channels, hooks };
 }
 
 /** Recupera con la copia de seguridad los canales y roles que ha borrado el atacante, y avisa. */
@@ -412,6 +443,8 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
     if (!(await db.lock(`guard:act:${gid}:${uid}`, 30 * 60_000))) continue;
     const summary = Object.entries(counts).map(([k, v]) => `${v} ${KIND_LABEL[k]}`).join(', ');
     const res = await neutralize(client, guild, cfg, uid, `antinuke (${summary} en ${s.nukeMinutes} min)`);
+    // Si no se ha podido, se vuelve a intentar al minuto (y no a la media hora)
+    if (!res.ok) await db.kvDel(`guard:act:${gid}:${uid}`).then(() => db.lock(`guard:act:${gid}:${uid}`, 60_000)).catch(() => {});
     const lines = [
       `<@${uid}> ha hecho **${summary}** en menos de ${s.nukeMinutes} min.`,
       '',
@@ -436,11 +469,11 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
       title: '🚨 Antinuke: alguien está destrozando el servidor',
       kind: 'nuke',
       uid,
-      acts: !res.ok ? ['ban', 'kick', 'mute'] : s.nukeAction === 'ban' ? ['unban', 'trust'] : s.nukeAction === 'kick' ? ['ban', 'trust'] : ['ban', 'roles', 'trust'],
+      acts: !res.ok ? ['ban', 'kick', 'mute'] : s.nukeAction === 'ban' ? ['unban', 'trust'] : (res.kicked || s.nukeAction === 'kick') ? ['ban', 'trust'] : ['ban', 'roles', 'trust'],
       head: head('INTENTO DE NUKE', `ID ${uid}`, res.ok ? 'ATACANTE NEUTRALIZADO' : 'NO SE HA PODIDO FRENAR', res.ok),
       lines,
     });
-    out.push({ type: 'nuke', uid, counts, res, wrecked });
+    out.push({ type: 'nuke', uid, counts, res, wrecked, messy: !!(counts.channelCreate || counts.webhooks) });
   }
   // Se lo cuenta al cerebro de seguridad (decide si es un ataque grave y hay que cerrar el servidor)
   const KIND = { nuke: 'nuke', bot: 'bot', 'admin-grant': 'admin', 'perm-grant': 'admin', 'admin-role': 'admin', 'perm-role': 'admin' };
@@ -448,6 +481,12 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
     if (!KIND[o.type]) continue;
     await require('./brain').signal(client, gid, cfg, { kind: KIND[o.type], actor: o.uid, banned: o.type === 'nuke' && o.res?.ok && cfg.security.nukeAction === 'ban', detail: o.type === 'nuke' ? Object.entries(o.counts || {}).map(([k, v]) => `${v} ${KIND_LABEL[k]}`).join(', ') : o.type }, { now })
       .catch((e) => console.error('[cerebro]', e?.message || e));
+  }
+  if (s.nukeClean !== false) {
+    for (const o of out.filter((x) => x.messy && x.res.ok)) {
+      const job = cleanBotMess(client, gid, cfg, o.uid, windowMs).catch((e) => console.error('[seguridad] limpieza', e?.message || e));
+      if (process.env.VERCEL) await job;
+    }
   }
   // Lo último: volver a crear lo borrado. En el bot 24 h va aparte, para no retrasar la respuesta a otro atacante
   if (s.nukeRestore !== false) {
@@ -908,7 +947,7 @@ function commandAllowed(interaction, cfg, now = Date.now()) {
 // ───────────────────────── Niveles de protección (un clic) ─────────────────────────
 
 const LEVEL_ON = Object.fromEntries(['antinuke', 'antiraid', 'blockBots', 'adminGuard', 'dangerPerms', 'serverGuard', 'impersonation', 'brain', 'cmdLimit',
-  'nukeUndoBans', 'nukeRestore', 'backups'].map((k) => [k, true]));
+  'nukeUndoBans', 'nukeRestore', 'nukeClean', 'botSpam', 'backups'].map((k) => [k, true]));
 /** Solo cambian límites y castigos: canales, roles, personas de confianza, textos y estilo se quedan como estén. */
 const LEVELS = {
   suave: {
@@ -941,7 +980,7 @@ function panelAllowed(cfg, uid, ownerId) {
 }
 
 module.exports = {
-  LEVELS, levelOf, on, premiumOk, trusted, wantsAudit, wantsJoins, alertChannel, onAuditEntries, onJoins, lockdownStatus, raidOut, raidPending, movingUntil, setMoving,
-  checkImpersonation, impersonates, normName, permList, DANGER_EVERYONE, DANGER_ROLE, alert, head,
+  neutralize, alert, head, errText, LEVELS, levelOf, on, premiumOk, trusted, wantsAudit, wantsJoins, alertChannel, onAuditEntries, onJoins, lockdownStatus, raidOut, raidPending, movingUntil, setMoving,
+  checkImpersonation, impersonates, normName, permList, DANGER_EVERYONE, DANGER_ROLE,
   commandAllowed, canEditSecurity, panelAllowed, _cmdHits: cmdHits,
 };

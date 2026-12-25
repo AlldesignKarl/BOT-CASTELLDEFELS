@@ -57,6 +57,12 @@ async function scan(client, gid, cfg, { premium = null } = {}) {
   if (evBad.length) add('critical', '🚨', '@everyone tiene permisos peligrosos', `Cualquiera del servidor puede: ${evBad.join(', ')}. Quítaselos ya (o pulsa «Arreglar»).`, 'everyone');
   else add('ok', '✅', '@everyone no tiene permisos peligrosos');
 
+  // ── Apps externas: bots que no están en el servidor y que trae cualquiera ──
+  const extRoles = roles.filter((r) => r.id !== gid && !r.managed && big(r.permissions) & P.UseExternalApps && !(big(r.permissions) & P.Administrator));
+  if (evBits & P.UseExternalApps) add('risk', '🧩', 'Cualquiera puede usar bots de fuera', 'Con «Usar aplicaciones externas», una persona puede hacer spam con un bot que no está en el servidor. Pulsa «Arreglar» para quitárselo a @everyone.', 'extapps');
+  else if (extRoles.length) add('tip', '🧩', `${extRoles.length} rol(es) pueden usar bots de fuera`, `Quítales «Usar aplicaciones externas» si no lo necesitan: ${extRoles.slice(0, 6).map((r) => r.name).join(', ')}.`);
+  else add('ok', '✅', 'Nadie puede hacer spam con bots de fuera');
+
   // ── Roles con Administrador ──
   const adminRoles = roles.filter((r) => r.id !== gid && !r.managed && has(big(r.permissions), P.Administrator));
   const humans = members.filter((m) => !m.user?.bot);
@@ -149,11 +155,11 @@ async function autoFix(client, gid, { by = null } = {}) {
   const guild = await client.rest.get(Routes.guild(gid));
   const everyone = (guild.roles || []).find((r) => r.id === gid);
   const evBits = big(everyone?.permissions);
-  const bad = evBits & guard.DANGER_EVERYONE;
+  const bad = evBits & (guard.DANGER_EVERYONE | P.UseExternalApps);
   if (bad) {
     try {
       await client.rest.patch(Routes.guildRole(gid, gid), { body: { permissions: String(evBits & ~bad) }, reason });
-      done.push(`Quitados a @everyone: ${guard.permList(bad).join(', ')}`);
+      done.push(`Quitados a @everyone: ${[...guard.permList(bad), bad & P.UseExternalApps ? 'Usar aplicaciones externas' : null].filter(Boolean).join(', ')}`);
     } catch (err) { failed.push(`@everyone: ${err?.message || err}`); }
   }
   const body = {};

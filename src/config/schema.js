@@ -501,16 +501,18 @@ const modules = [
       {
         key: 'nukeAction', type: 'select', label: 'Qué se le hace', default: 'roles', section: '💣 Antinuke',
         options: [
-          { value: 'roles', label: '🧹 Quitarle todos los roles' },
+          { value: 'roles', label: '🧹 Quitarle todos los roles (si es un bot, expulsarlo)' },
           { value: 'kick', label: '👢 Expulsarle' },
           { value: 'ban', label: '⛔ Banearle' },
         ],
       },
       { key: 'nukeUndoBans', type: 'boolean', label: 'Desbanear a la gente que haya baneado', default: true, section: '💣 Antinuke' },
       { key: 'nukeRestore', type: 'boolean', label: 'Volver a crear los canales y roles que haya borrado', default: true, section: '💣 Antinuke', help: 'Usa la última copia de seguridad: vuelven con sus permisos y su sitio. Los mensajes que tenían no se pueden recuperar.' },
+      { key: 'nukeClean', type: 'boolean', label: 'Borrar los canales y webhooks que haya creado un bot atacante', default: true, section: '💣 Antinuke', help: 'Solo si quien ataca es un bot, y solo lo que acaba de crear.' },
       { key: 'backups', type: 'boolean', label: 'Copia de seguridad automática del servidor cada 12 horas', default: true, section: '💣 Antinuke', help: 'Guarda canales, categorías, roles y permisos. No guarda mensajes.' },
 
       { key: 'blockBots', type: 'boolean', label: 'Expulsar bots añadidos por alguien que no es de confianza', default: true, section: '🤖 Bots y permisos', help: 'Los bots maliciosos son la forma más común de destrozar un servidor.' },
+      { key: 'botSpam', type: 'boolean', label: 'Frenar raids de mensajes hechos con bots', default: true, section: '🤖 Bots y permisos', help: 'Si un bot hace @everyone sin parar o repite lo mismo en muchos canales, se expulsa. Si alguien usa una app externa (un bot que no está en el servidor) para hacer spam, se le aísla 24 h. Necesita el bot 24 h encendido.' },
       { key: 'adminGuard', type: 'boolean', label: 'Quitar el «Administrador» si lo da alguien que no es de confianza', default: true, section: '🤖 Bots y permisos', help: 'Si alguien da un rol con Administrador o le pone Administrador a un rol, el bot lo deshace y avisa. Dar roles de moderación normales sí se puede.' },
       { key: 'dangerPerms', type: 'boolean', label: 'Bloquear también otros permisos peligrosos', default: true, section: '🤖 Bots y permisos', help: 'Si alguien que no es de confianza da un rol con «Gestionar servidor», «Gestionar roles» o «Gestionar webhooks» (o se los pone a un rol), se deshace. Y @everyone nunca puede tener permisos de banear, expulsar, mencionar a todos ni gestionar canales. Quien tenga que repartir esos roles, ponlo en «Personas de confianza».' },
       { key: 'serverGuard', type: 'boolean', label: 'Proteger los ajustes del servidor', default: true, section: '🤖 Bots y permisos', help: 'Si alguien que no es de confianza cambia el nombre, el icono, el nivel de verificación, el filtro de contenido, las notificaciones o los canales del sistema, el bot lo deja como estaba y avisa.' },

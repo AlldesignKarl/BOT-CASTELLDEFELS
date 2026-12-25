@@ -39,6 +39,9 @@ async function onMessage(client, msg, cfg) {
   if (cfg.honeypot?.enabled && cfg.honeypot.channel === msg.channelId) {
     return trap(client, gid, msg.id, cfg);
   }
+  // Raid con un bot (de dentro o traído como «app externa»): gratis para todos
+  const raid = await require('./botRaid').onMessage(client, msg, cfg).catch((e) => { console.error('[raid con bots]', e?.message || e); return null; });
+  if (raid) return { raid };
   if (!msg.author || msg.author.bot && !msg.webhookId) return null;
   const premium = await require('./premium').isPremium(gid).catch(() => false);
   if (!premium) return null;
