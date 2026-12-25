@@ -22,7 +22,8 @@
 const { Routes, PermissionFlagsBits } = require('discord.js');
 const db = require('../../database');
 const { isStaff } = require('../utils/permissions');
-const { BLACK, terminal } = require('../utils/secStyle');
+const { BLACK, terminal, dress } = require('../utils/secStyle');
+const secActions = require('./secActions');
 const emojis = require('../utils/emojis');
 const { securityAttachment } = require('../utils/securityCard');
 
@@ -106,7 +107,7 @@ function alertChannel(cfg) {
  * Aviso en el canal de alertas, con el estilo de ASTRIX Security: barra negra, cabecera de terminal,
  * emojis 3D y un banner (`kind`, de securityCard) abajo.
  */
-async function alert(client, cfg, { gid = null, title, lines, fields, kind = null, head = null, thumb = null }) {
+async function alert(client, cfg, { gid = null, title, lines, fields, kind = null, head = null, thumb = null, uid = null, acts = null }) {
   if (gid) await require('./secEvents').push(gid, { title, kind });
   const ch = alertChannel(cfg);
   if (!ch) return false;
@@ -116,9 +117,9 @@ async function alert(client, cfg, { gid = null, title, lines, fields, kind = nul
   const embed = {
     title, description, color: BLACK, fields,
     thumbnail: thumb ? { url: thumb } : undefined,
-    image: banner ? { url: banner.url } : undefined,
     timestamp: new Date().toISOString(), footer: { text: 'ASTRIX Security · Protección del servidor' },
   };
+  const files = dress(cfg, embed, banner);
   try {
     await emojis.ensure(client);
     emojis.swap(embed);
@@ -126,9 +127,10 @@ async function alert(client, cfg, { gid = null, title, lines, fields, kind = nul
       body: {
         content: roles.length ? roles.map((r) => `<@&${r}>`).join(' ') : undefined,
         embeds: [embed],
+        components: secActions.buttons(cfg, uid, acts),
         allowed_mentions: { parse: [], roles },
       },
-      files: banner ? [banner.rest] : undefined,
+      files,
     });
     return true;
   } catch (err) {
@@ -167,10 +169,57 @@ async function neutralize(client, guild, cfg, uid, why) {
     const keep = (raw.roles || []).filter((r) => guild.roles.cache.get(r)?.managed);
     const removed = (raw.roles || []).length - keep.length;
     await client.rest.patch(Routes.guildMember(guild.id, uid), { body: { roles: keep }, ...reason });
+    await Promise.resolve(secActions.saveRoles(guild.id, uid, (raw.roles || []).filter((r) => !keep.includes(r)))).catch(() => {});
     return { ok: true, text: `🧹 Le he quitado ${removed} rol(es)` };
   } catch (err) {
     return { ok: false, text: `❌ No he podido castigarle: ${errText(err)}` };
   }
+}
+
+/** Privado para quien entra con una cuenta demasiado nueva (texto editable en el panel). */
+const AGE_DM = '🔐 Tu cuenta de Discord es demasiado nueva para entrar en **{servidor}** (mínimo {dias} día(s)). Vuelve a intentarlo más adelante.';
+function ageDm(cfg, name) {
+  const vars = { servidor: cfg.general?.serverName || name || 'este servidor', dias: cfg.security.minAccountAge };
+  return (String(cfg.security.ageDmText || '').trim() || AGE_DM).replace(/\{(servidor|dias)\}/gi, (_m, k) => vars[k.toLowerCase()]).slice(0, 1900);
+}
+
+/** Recupera con la copia de seguridad los canales y roles que ha borrado el atacante, y avisa. */
+async function recoverNuke(client, gid, cfg, uid, windowMs) {
+  const backup = require('./backup');
+  // Un momento, para que entren también los últimos borrados que ya iban en camino
+  await new Promise((r) => setTimeout(r, Number(process.env.NUKE_SETTLE_MS || 4000)));
+  const since = Date.now() - windowMs - 60_000;
+  const gone = new Set();
+  for (const type of [12, 32]) {
+    const r = await client.rest.get(Routes.guildAuditLog(gid), { query: new URLSearchParams({ limit: '100', user_id: uid, action_type: String(type) }) });
+    for (const e of r.audit_log_entries || []) if (e.user_id === uid && e.action_type === type && snowflakeTime(e.id) > since) gone.add(e.target_id);
+  }
+  if (!gone.size) return null;
+  const sum = { roles: 0, channels: 0, failed: [], noPerms: [] };
+  let last;
+  // Discord frena la creación de muchos canales seguidos: por tandas (lo ya creado no se repite)
+  for (let i = 0; i < (process.env.VERCEL ? 1 : 10); i++) {
+    last = await backup.restoreDeleted(client, gid, gone, { ms: process.env.VERCEL ? 20_000 : 60_000 });
+    sum.roles += last.roles; sum.channels += last.channels; sum.failed = last.failed; sum.noPerms.push(...last.noPerms);
+    if (!last.left) break;
+  }
+  const made = sum.roles + sum.channels;
+  const list = (await backup.list(gid))[0];
+  await alert(client, cfg, {
+    gid,
+    title: made ? '♻️ Canales y roles recuperados' : '♻️ No he podido recuperar lo borrado',
+    kind: made ? 'restored' : null,
+    head: head('RECUPERACIÓN TRAS EL ATAQUE', null, made ? `${sum.channels} CANALES · ${sum.roles} ROLES` : 'NADA RECUPERADO', !!made),
+    lines: [
+      made ? `He vuelto a crear **${sum.channels} canal(es)** y **${sum.roles} rol(es)** con sus permisos.` : null,
+      last.unknown ? `⚠️ **${last.unknown}** canales o roles no estaban en ninguna copia${list ? '' : ' (todavía no hay copias de este servidor)'}.` : null,
+      sum.noPerms.length ? `⚠️ Roles creados sin permisos, porque el bot no los tiene: ${sum.noPerms.slice(0, 10).join(', ')}` : null,
+      sum.failed.length ? `❌ Sin poder: ${sum.failed.slice(0, 5).join(' · ')}` : null,
+      last.left ? `⏳ Quedan ${last.left}: sigue en Panel → Seguridad → «Copia de seguridad».` : null,
+      made ? '💬 Los mensajes de esos canales no se pueden recuperar (Discord los borra), y los roles hay que volver a darlos.' : null,
+    ],
+  });
+  return sum;
 }
 
 /**
@@ -225,6 +274,8 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
       gid,
         title: '🤖 Bot no autorizado',
         kind: 'botBlocked',
+        uid,
+        acts: ['ban', 'mute', 'trust'],
         head: head('BOT NO AUTORIZADO', `ID ${uid}`, ok ? 'BOT EXPULSADO' : 'NO SE HA PODIDO EXPULSAR', ok),
         lines: [
           `➜ 👤 **Quién lo ha añadido:** <@${uid}>`,
@@ -261,6 +312,8 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
       gid,
         title: admin ? '👑 Administrador dado sin permiso' : '👑 Permisos peligrosos dados sin permiso',
         kind: 'perm',
+        uid,
+        acts: ['ban', 'mute', 'trust'],
         head: head(admin ? 'ADMINISTRADOR SIN AUTORIZACIÓN' : 'ESCALADA DE PERMISOS', `ID ${uid}`, allOk ? 'ROL RETIRADO' : 'NO SE HA PODIDO DESHACER', allOk),
         lines: [
           `<@${uid}> le ha dado a <@${e.target_id}> un rol con **${names.join(', ')}**.`,
@@ -299,6 +352,8 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
       gid,
         title: admin && !isEveryone ? '👑 Administrador puesto a un rol sin permiso' : '👑 Permisos peligrosos puestos a un rol',
         kind: 'perm',
+        uid,
+        acts: ['ban', 'mute', 'trust'],
         head: head(isEveryone ? 'PERMISOS PELIGROSOS EN @EVERYONE' : 'PERMISOS PELIGROSOS EN UN ROL', `ID ${uid}`, ok ? 'PERMISOS RETIRADOS' : 'NO SE HA PODIDO DESHACER', ok),
         lines: [
           `<@${uid}> le ha puesto **${names.join(', ')}** al rol ${roleTxt}.`,
@@ -319,6 +374,8 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
       gid,
         title: '⚙️ Ajustes del servidor cambiados sin permiso',
         kind: 'serverGuard',
+        uid,
+        acts: ['ban', 'mute', 'trust'],
         head: head('CAMBIO EN EL SERVIDOR SIN AUTORIZACIÓN', `ID ${uid}`, r.failed.length ? 'RESTAURADO EN PARTE' : 'TODO RESTAURADO', !r.failed.length),
         lines: [
           `<@${uid}> ha cambiado los ajustes del servidor.`,
@@ -371,16 +428,19 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
       }
       if (banned.length) lines.push(`➜ 🔓 **Baneos deshechos:** ${undone} de ${banned.length}`);
     }
-    if (over.includes('channelDelete') || over.includes('roleDelete')) lines.push('⚠️ Los canales y roles borrados no se pueden recuperar solos: revisa el registro de auditoría.');
+    const wrecked = !!(counts.channelDelete || counts.roleDelete);
+    if (wrecked) lines.push(s.nukeRestore !== false ? '♻️ Voy a recuperar los canales y roles borrados con la copia de seguridad.' : '♻️ Recupera lo borrado en Panel → Seguridad → «Copia de seguridad».');
     if (!res.ok) lines.push('👉 El rol del bot tiene que estar **por encima** de los roles de esa persona (Ajustes del servidor → Roles: arrastra el rol del bot arriba del todo).');
     await alert(client, cfg, {
       gid,
       title: '🚨 Antinuke: alguien está destrozando el servidor',
       kind: 'nuke',
+      uid,
+      acts: !res.ok ? ['ban', 'kick', 'mute'] : s.nukeAction === 'ban' ? ['unban', 'trust'] : s.nukeAction === 'kick' ? ['ban', 'trust'] : ['ban', 'roles', 'trust'],
       head: head('INTENTO DE NUKE', `ID ${uid}`, res.ok ? 'ATACANTE NEUTRALIZADO' : 'NO SE HA PODIDO FRENAR', res.ok),
       lines,
     });
-    out.push({ type: 'nuke', uid, counts, res });
+    out.push({ type: 'nuke', uid, counts, res, wrecked });
   }
   // Se lo cuenta al cerebro de seguridad (decide si es un ataque grave y hay que cerrar el servidor)
   const KIND = { nuke: 'nuke', bot: 'bot', 'admin-grant': 'admin', 'perm-grant': 'admin', 'admin-role': 'admin', 'perm-role': 'admin' };
@@ -388,6 +448,13 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
     if (!KIND[o.type]) continue;
     await require('./brain').signal(client, gid, cfg, { kind: KIND[o.type], actor: o.uid, banned: o.type === 'nuke' && o.res?.ok && cfg.security.nukeAction === 'ban', detail: o.type === 'nuke' ? Object.entries(o.counts || {}).map(([k, v]) => `${v} ${KIND_LABEL[k]}`).join(', ') : o.type }, { now })
       .catch((e) => console.error('[cerebro]', e?.message || e));
+  }
+  // Lo último: volver a crear lo borrado. En el bot 24 h va aparte, para no retrasar la respuesta a otro atacante
+  if (s.nukeRestore !== false) {
+    for (const o of out.filter((x) => x.wrecked)) {
+      const job = recoverNuke(client, gid, cfg, o.uid, windowMs).catch((e) => console.error('[seguridad] recuperación', e?.message || e));
+      if (process.env.VERCEL) await job;
+    }
   }
   return out;
 }
@@ -591,6 +658,8 @@ async function checkImpersonation(client, gid, cfg, m, { ownerId, allMembers, so
       gid,
     title: '🎭 Suplantación de identidad',
     kind: 'impostor',
+    uid: m.id,
+    acts: ok && action === 'kick' ? ['ban'] : ok && action === 'timeout' ? ['unmute', 'kick', 'ban'] : ['mute', 'kick', 'ban'],
     thumb: avatar,
     head: head('SUPLANTACIÓN DE IDENTIDAD', `ID ${m.id}`, ok ? plainRes(res) : 'NO SE HA PODIDO ACTUAR', ok),
     lines: [
@@ -631,7 +700,7 @@ async function onJoins(client, gid, cfg, members, { now = Date.now(), ownerId = 
       if (!(await db.lock(`guard:age:${gid}:${m.user.id}:${m.joined_at || ''}`, 86_400_000))) continue;
       try {
         const dm = await client.rest.post(Routes.userChannels(), { body: { recipient_id: m.user.id } });
-        await client.rest.post(Routes.channelMessages(dm.id), { body: { content: `🔐 Tu cuenta de Discord es demasiado nueva para entrar en este servidor (mínimo ${s.minAccountAge} día(s)). Vuelve a intentarlo más adelante.` } });
+        await client.rest.post(Routes.channelMessages(dm.id), { body: { content: ageDm(cfg, client.guilds?.cache?.get(gid)?.name) } });
       } catch { /* privados cerrados */ }
       try {
         await client.rest.delete(Routes.guildMember(gid, m.user.id), { reason: reasonText(`cuenta con menos de ${s.minAccountAge} día(s)`) });
@@ -836,6 +905,28 @@ function commandAllowed(interaction, cfg, now = Date.now()) {
   return true;
 }
 
+// ───────────────────────── Niveles de protección (un clic) ─────────────────────────
+
+const LEVEL_ON = Object.fromEntries(['antinuke', 'antiraid', 'blockBots', 'adminGuard', 'dangerPerms', 'serverGuard', 'impersonation', 'brain', 'cmdLimit',
+  'nukeUndoBans', 'nukeRestore', 'backups'].map((k) => [k, true]));
+/** Solo cambian límites y castigos: canales, roles, personas de confianza, textos y estilo se quedan como estén. */
+const LEVELS = {
+  suave: {
+    ...LEVEL_ON, nukeMinutes: 5, nukeChannelDelete: 8, nukeRoleDelete: 8, nukeBans: 15, nukeChannelCreate: 20, nukeWebhooks: 10, nukeAction: 'roles',
+    raidJoins: 20, raidSeconds: 60, raidAction: 'timeout', lockdownMinutes: 5, minAccountAge: 0, impersonationAction: 'alert', brainSensitivity: 'baja',
+  },
+  equilibrado: {
+    ...LEVEL_ON, nukeMinutes: 5, nukeChannelDelete: 4, nukeRoleDelete: 4, nukeBans: 8, nukeChannelCreate: 10, nukeWebhooks: 5, nukeAction: 'roles',
+    raidJoins: 10, raidSeconds: 60, raidAction: 'kick', lockdownMinutes: 10, minAccountAge: 0, impersonationAction: 'rename', brainSensitivity: 'normal',
+  },
+  maximo: {
+    ...LEVEL_ON, nukeMinutes: 10, nukeChannelDelete: 2, nukeRoleDelete: 2, nukeBans: 4, nukeChannelCreate: 6, nukeWebhooks: 3, nukeAction: 'ban',
+    raidJoins: 6, raidSeconds: 60, raidAction: 'kick', lockdownMinutes: 30, minAccountAge: 7, impersonationAction: 'timeout', brainSensitivity: 'alta',
+  },
+};
+/** Nivel que tiene puesto ahora (null = a su gusto). */
+const levelOf = (s) => Object.keys(LEVELS).find((k) => Object.entries(LEVELS[k]).every(([f, v]) => s?.[f] === v)) || null;
+
 // ───────────────────────── Panel web ─────────────────────────
 
 /** ¿Puede esta persona cambiar la sección de seguridad? */
@@ -850,7 +941,7 @@ function panelAllowed(cfg, uid, ownerId) {
 }
 
 module.exports = {
-  on, premiumOk, trusted, wantsAudit, wantsJoins, alertChannel, onAuditEntries, onJoins, lockdownStatus, raidOut, raidPending, movingUntil, setMoving,
+  LEVELS, levelOf, on, premiumOk, trusted, wantsAudit, wantsJoins, alertChannel, onAuditEntries, onJoins, lockdownStatus, raidOut, raidPending, movingUntil, setMoving,
   checkImpersonation, impersonates, normName, permList, DANGER_EVERYONE, DANGER_ROLE, alert, head,
   commandAllowed, canEditSecurity, panelAllowed, _cmdHits: cmdHits,
 };

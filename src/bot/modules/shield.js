@@ -17,7 +17,7 @@ const { getConfig, setModule } = require('../../config');
 const brand = require('../../brand');
 const { securityAttachment } = require('../utils/securityCard');
 const emojis = require('../utils/emojis');
-const { BLACK, terminal, plain } = require('../utils/secStyle');
+const { BLACK, terminal, plain, dress } = require('../utils/secStyle');
 
 const EPOCH = 1420070400000n;
 const LEVELS = {
@@ -149,17 +149,17 @@ function alertChannel(cfg) {
   return cfg.shield.alertChannel || require('./guard').alertChannel(cfg);
 }
 
-async function alert(client, cfg, embed, { ping = false, banner = null, gid = null } = {}) {
+async function alert(client, cfg, embed, { ping = false, banner = null, gid = null, uid = null, acts = null } = {}) {
   if (gid) await require('./secEvents').push(gid, { title: embed.title, kind: 'shield' });
   const ch = alertChannel(cfg);
   if (!ch) return false;
   const roles = ping ? (cfg.security?.alertRoles || []).slice(0, 5) : [];
-  if (banner) embed.image = { url: banner.url };
+  const files = dress(cfg, embed, banner);
   await emojis.ensure(client);
   emojis.swap(embed);
   return client.rest.post(Routes.channelMessages(ch), {
-    body: { content: roles.length ? roles.map((x) => `<@&${x}>`).join(' ') : undefined, embeds: [embed], allowed_mentions: { parse: [], roles } },
-    files: banner ? [banner.rest] : undefined,
+    body: { content: roles.length ? roles.map((x) => `<@&${x}>`).join(' ') : undefined, embeds: [embed], components: require('./secActions').buttons(cfg, uid, acts), allowed_mentions: { parse: [], roles } },
+    files,
   }).then(() => true).catch(() => false);
 }
 
@@ -286,6 +286,9 @@ async function scan(client, gid, cfg, messages, { memberRoles, isExemptUser, now
       { name: '🔎 Qué se ha detectado', value: reasons.map((r) => `› ${r}`).join('\n').slice(0, 1024) },
       { name: '⚖️ Medida tomada', value: measure.slice(0, 1024) },
     );
+    // Según lo que ya se le ha hecho: endurecerlo o deshacerlo
+    const did = measure.startsWith('❌') ? null : { ban: 'ban', softban: 'kick', kick: 'kick', timeout1h: 'mute', timeout1d: 'mute' }[sev === 'high' ? s.highAction : sev === 'medium' ? s.mediumAction : 'delete'];
+    const acts = did === 'ban' ? ['unban'] : did === 'kick' ? ['ban'] : did === 'mute' ? ['ban', 'kick', 'unmute'] : ['ban', 'kick', 'mute'];
     await alert(client, cfg, {
       author: { name: worst.webhook ? 'Webhook sospechoso' : `${name} · amenaza neutralizada`, icon_url: av },
       title: `🛡️ ESCUDO ANTIRRAID ・ amenaza ${sevLabel}`,
@@ -302,7 +305,7 @@ async function scan(client, gid, cfg, messages, { memberRoles, isExemptUser, now
       color: BLACK,
       timestamp: new Date(now).toISOString(),
       footer: { text: `🛡️ ${brand.name} Security · Escudo antirraid` },
-    }, { gid, ping: sev === 'high', banner: await securityAttachment(sev === 'high' ? 'threatHigh' : sev === 'medium' ? 'threatMedium' : 'threatLow') });
+    }, { gid, ping: sev === 'high', uid: worst.webhook ? null : who, acts, banner: await securityAttachment(sev === 'high' ? 'threatHigh' : sev === 'medium' ? 'threatMedium' : 'threatLow') });
   }
 
   // Muchos ataques a la vez → cierre de emergencia del servidor

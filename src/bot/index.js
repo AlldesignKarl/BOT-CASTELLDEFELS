@@ -152,6 +152,12 @@ async function startBot() {
       loadConfig(m.guildId, link.cfgTtl()).then((cfg) => require('./modules/instant').onMessage(client, m, cfg))
         .catch((e) => console.error('[al instante]', e?.message || e));
     });
+    // Antinuke, bots y permisos al instante (Discord avisa de cada cambio que hace alguien en el servidor)
+    client.on(Events.GuildAuditLogEntryCreate, (entry, guild) => {
+      loadConfig(guild.id, link.cfgTtl())
+        .then((cfg) => modWatch.onAuditEvent(client, guild, entry, cfg, { getGuild: async (id) => client.guilds.cache.get(id) || null }))
+        .catch((e) => console.error('[auditoría]', e?.message || e));
+    });
     client.on(Events.Error, (e) => console.error('[discord]', e));
     client.on(Events.Warn, (w) => console.warn('[discord]', w));
     return client;

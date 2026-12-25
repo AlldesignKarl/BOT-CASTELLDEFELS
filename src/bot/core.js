@@ -48,6 +48,7 @@ const COMPONENT_MODULES = [
   require('./modules/erlc'),
   require('./modules/reports'),
   require('./modules/securityScan'),
+  require('./modules/secActions'),
 ];
 
 const commands = [];
@@ -284,6 +285,7 @@ async function runScheduledTasks(client, { lockMs = 50_000 } = {}) {
     await require('./modules/shifts').processShifts(client).catch((e) => console.error('[tareas] turnos', e?.message || e));
     await require('./modules/birthdays').processBirthdays(client).catch((e) => console.error('[tareas] cumpleaños', e?.message || e));
     await require('./utils/emojis').ensure(client, { upload: true }).catch(() => {});
+    await require('./modules/backup').processDue(client).catch((e) => console.error('[tareas] copias', e?.message || e));
     await db.cleanup().catch(() => {});
   } finally {
     await db.kvDel('scheduler').catch(() => {});

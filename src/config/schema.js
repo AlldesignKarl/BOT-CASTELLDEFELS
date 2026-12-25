@@ -507,6 +507,8 @@ const modules = [
         ],
       },
       { key: 'nukeUndoBans', type: 'boolean', label: 'Desbanear a la gente que haya baneado', default: true, section: '💣 Antinuke' },
+      { key: 'nukeRestore', type: 'boolean', label: 'Volver a crear los canales y roles que haya borrado', default: true, section: '💣 Antinuke', help: 'Usa la última copia de seguridad: vuelven con sus permisos y su sitio. Los mensajes que tenían no se pueden recuperar.' },
+      { key: 'backups', type: 'boolean', label: 'Copia de seguridad automática del servidor cada 12 horas', default: true, section: '💣 Antinuke', help: 'Guarda canales, categorías, roles y permisos. No guarda mensajes.' },
 
       { key: 'blockBots', type: 'boolean', label: 'Expulsar bots añadidos por alguien que no es de confianza', default: true, section: '🤖 Bots y permisos', help: 'Los bots maliciosos son la forma más común de destrozar un servidor.' },
       { key: 'adminGuard', type: 'boolean', label: 'Quitar el «Administrador» si lo da alguien que no es de confianza', default: true, section: '🤖 Bots y permisos', help: 'Si alguien da un rol con Administrador o le pone Administrador a un rol, el bot lo deshace y avisa. Dar roles de moderación normales sí se puede.' },
@@ -538,6 +540,23 @@ const modules = [
       },
       { key: 'lockdownMinutes', type: 'number', label: 'Minutos que dura el cierre tras un raid', default: 10, min: 1, max: 1440, section: '🚪 Antirraid', help: 'Mientras dura, a quien entra se le aplica lo mismo.' },
       { key: 'minAccountAge', type: 'number', label: 'Edad mínima de la cuenta de Discord (días · 0 = no)', default: 0, min: 0, max: 365, section: '🚪 Antirraid', help: 'Las cuentas más nuevas se expulsan al entrar (se les avisa por privado). Frena multicuentas y trolls. Recomendado: 3 días.' },
+
+      { key: 'ageDmText', type: 'text', label: 'Privado para las cuentas demasiado nuevas', default: '🔐 Tu cuenta de Discord es demasiado nueva para entrar en **{servidor}** (mínimo {dias} día(s)). Vuelve a intentarlo más adelante.', max: 1500, section: '🚪 Antirraid', help: 'Puedes usar {servidor} y {dias}.' },
+
+      { key: 'alertButtons', type: 'boolean', label: 'Botones para responder: banear, expulsar, aislar o deshacer', default: true, section: '🎨 Estilo de los avisos', help: 'Cada botón pide a quien lo pulsa el permiso de Discord que toca (banear, expulsar…) y no deja actuar sobre alguien con un rol más alto.' },
+      { key: 'alertColor', type: 'color', label: 'Color de la barra', default: '#010101', section: '🎨 Estilo de los avisos' },
+      {
+        key: 'alertImage', type: 'select', label: 'Imagen de abajo', default: 'escena', section: '🎨 Estilo de los avisos',
+        options: [
+          { value: 'escena', label: '🖼️ La de cada aviso (antinuke, raid, trampa…)' },
+          { value: 'astrix', label: '🎬 Animación: el logo de ASTRIX que se pixela y se recompone' },
+          { value: 'propia', label: '🌄 Tu propia imagen o GIF' },
+          { value: 'ninguna', label: 'Sin imagen' },
+        ],
+      },
+      { key: 'alertImageUrl', type: 'url', label: 'Enlace de tu imagen o GIF', default: '', section: '🎨 Estilo de los avisos', help: 'Solo se usa si eliges «Tu propia imagen o GIF».' },
+      { key: 'alertTerminal', type: 'boolean', label: 'Cabecera estilo terminal con letras de colores', default: true, section: '🎨 Estilo de los avisos' },
+      { key: 'alertFooter', type: 'string', label: 'Texto del pie', default: '', max: 150, section: '🎨 Estilo de los avisos', help: 'Vacío = «ASTRIX Security» con el nombre de cada protección.' },
 
       { key: 'cmdLimit', type: 'boolean', label: 'Límite de comandos por persona (antiabuso)', default: true, section: '⌨️ Comandos', help: 'El staff no tiene límite.' },
       { key: 'cmdMax', type: 'number', label: 'Comandos como máximo', default: 6, min: 2, max: 50, section: '⌨️ Comandos' },
@@ -669,12 +688,29 @@ const modules = [
         ],
       },
       { key: 'deleteHours', type: 'number', label: 'Borrar sus mensajes de las últimas horas (baneo y softban)', default: 24, min: 0, max: 168, help: 'Así se limpia el spam que haya dejado en otros canales. 0 = no borrar.' },
-      { key: 'dmUser', type: 'boolean', label: 'Avisarle por privado del motivo', default: true },
       { key: 'exemptStaff', type: 'boolean', label: 'No sancionar a los administradores (rol con permiso «Administrador»)', default: true, help: 'Al resto, staff incluido, se le sanciona. Al dueño nunca. A todos se les borra el mensaje.' },
       { key: 'exemptRoles', type: 'roles', label: 'Otros roles a los que no se sanciona (su mensaje se borra igual)', default: [] },
       { key: 'logChannel', type: 'channel', label: 'Canal de avisos', default: null, help: 'Vacío = el canal de alertas de Seguridad o el de moderación de Registros.' },
-      { key: 'color', type: 'color', label: 'Color del aviso', default: '#F5C518' },
+      { key: 'title', section: '✏️ Aviso del canal', type: 'string', label: 'Título', default: '⛔ ZONA RESTRINGIDA ・ CANAL TRAMPA 🍯', max: 200, help: 'Puedes usar {servidor}. Después de guardar, pulsa «Publicar el aviso en el canal».' },
+      { key: 'text', section: '✏️ Aviso del canal', type: 'text', label: 'Mensaje', default: '🛡️ Este canal forma parte del **sistema de defensa de {servidor}**.\n🚷 **No es para hablar, usar comandos ni hacer pruebas.**', max: 2000, help: 'Puedes usar {servidor} y {sancion}.' },
+      { key: 'terminal', section: '✏️ Aviso del canal', type: 'boolean', label: 'Cabecera de alerta estilo terminal', default: true },
+      { key: 'showInfo', section: '✏️ Aviso del canal', type: 'boolean', label: 'Poner las explicaciones (para qué sirve, aviso importante y sensor)', default: true },
+      {
+        key: 'imageStyle', section: '✏️ Aviso del canal', type: 'select', label: 'Imagen de abajo', default: 'trampa',
+        options: [
+          { value: 'trampa', label: '🍯 Imagen del canal trampa' },
+          { value: 'astrix', label: '🎬 Animación: el logo de ASTRIX que se pixela y se recompone' },
+          { value: 'ninguna', label: 'Sin imagen' },
+        ],
+      },
+      { key: 'image', section: '✏️ Aviso del canal', type: 'url', label: 'Tu propia imagen o GIF (opcional)', default: '' },
+      { key: 'color', section: '✏️ Aviso del canal', type: 'color', label: 'Color de la imagen del canal trampa', default: '#F5C518' },
+      { key: 'dmUser', section: '✉️ Mensaje privado', type: 'boolean', label: 'Avisarle por privado del motivo', default: true },
+      { key: 'dmTitle', section: '✉️ Mensaje privado', type: 'string', label: 'Título del privado', default: '⛔ Sanción automática en {servidor}', max: 200 },
+      { key: 'dmText', section: '✉️ Mensaje privado', type: 'text', label: 'Mensaje del privado', default: 'Has escrito en el **canal trampa**, un canal en el que estaba prohibido escribir. Se usa para frenar bots de raid y cuentas robadas.\n\nSi tu cuenta ha sido robada, cambia tu contraseña y activa la verificación en dos pasos. Si crees que es un error, contacta con el staff.', max: 2000, help: 'Puedes usar {servidor} y {sancion}.' },
+      { key: 'dmAnimation', section: '✉️ Mensaje privado', type: 'boolean', label: 'Poner la animación del logo de ASTRIX abajo', default: true },
     ],
+    preview: { trap: true },
   },
 
   // ───────────────────────── AVISOS DE VOZ ─────────────────────────

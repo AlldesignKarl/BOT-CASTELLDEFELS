@@ -1290,6 +1290,40 @@ function createApp() {
       canEdit: !!(await canTouchSecurity(req)),
     });
   });
+  // Niveles de protección y copias de seguridad del servidor
+  const backup = require('../bot/modules/backup');
+  const onlySecurity = async (req, res, next) => ((await canTouchSecurity(req)) ? next()
+    : res.status(403).json({ error: 'Solo el dueño del servidor, las personas de confianza y el creador del bot pueden tocar la seguridad.' }));
+  const cleanSid = (v) => (/^[a-z0-9]{6,12}$/.test(String(v)) ? String(v) : 'x');
+  const safely = (fn) => async (req, res) => {
+    try { res.json({ ok: true, ...(await fn(req)) }); } catch (err) {
+      res.status(400).json({ error: [50013, 50001].includes(err.code) ? 'Al bot le faltan permisos: necesita «Gestionar canales» y «Gestionar roles», con su rol arriba.' : err.message });
+    }
+  };
+  api.post('/guilds/:guildId/security-level', writeLimit, guildAccess, onlySecurity, safely(async (req) => {
+    const level = String(req.body?.level || '');
+    if (!Object.hasOwn(guard.LEVELS, level)) throw new Error('Nivel desconocido.');
+    const cur = getConfig(req.guild.id).security;
+    const config = await setModule(req.guild.id, 'security', { ...cur, enabled: true, ...guard.LEVELS[level] });
+    console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) puso el nivel de seguridad «${level}» en ${req.guild.id}`);
+    return { config };
+  }));
+  api.get('/guilds/:guildId/security-level', guildAccess, safely(async (req) => ({ level: guard.levelOf(getConfig(req.guild.id).security) })));
+  api.get('/guilds/:guildId/backups', guildAccess, onlySecurity, safely(async (req) => ({ backups: await backup.list(req.guild.id) })));
+  api.post('/guilds/:guildId/backups', writeLimit, guildAccess, onlySecurity, safely(async (req) => {
+    await backup.take(discord.getRestClient(), req.guild.id, { by: req.session.user.username });
+    return { backups: await backup.list(req.guild.id) };
+  }));
+  api.get('/guilds/:guildId/backups/:sid', guildAccess, onlySecurity, safely((req) => backup.diff(discord.getRestClient(), req.guild.id, cleanSid(req.params.sid))));
+  api.post('/guilds/:guildId/backups/:sid/restore', writeLimit, guildAccess, onlySecurity, safely(async (req) => {
+    const r = await backup.restore(discord.getRestClient(), req.guild.id, cleanSid(req.params.sid), { by: req.session.user.username, ms: 35_000 });
+    console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) recuperó una copia en ${req.guild.id}: ${r.channels} canales, ${r.roles} roles, ${r.failed.length} fallos`);
+    return { roles: r.roles, channels: r.channels, failed: r.failed.slice(0, 10), left: r.left, noPerms: r.noPerms, config: r.config };
+  }));
+  api.delete('/guilds/:guildId/backups/:sid', writeLimit, guildAccess, onlySecurity, safely(async (req) => {
+    await backup.remove(req.guild.id, cleanSid(req.params.sid));
+    return { backups: await backup.list(req.guild.id) };
+  }));
   // Borrar avisos del «Centro de control»: uno (t + title) o todos
   api.delete('/guilds/:guildId/security-center/events', writeLimit, guildAccess, async (req, res) => {
     if (!(await canTouchSecurity(req))) return res.status(403).json({ error: 'Solo el dueño del servidor, las personas de confianza y el creador del bot pueden borrar los avisos.' });

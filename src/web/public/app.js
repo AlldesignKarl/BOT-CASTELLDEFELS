@@ -351,7 +351,7 @@
           h('img.dc-banner', { src: '/sec-banner/trampa.jpg', alt: '', loading: 'lazy' }),
           h('div.f', '🛡️ ASTRIX Security · Canal trampa')))));
     const SEC = [
-      ['antinuke', '💣 Antinuke', 'Si alguien empieza a borrar canales, roles o a banear a todos, el bot le quita los permisos en segundos y deshace sus baneos.'],
+      ['antinuke', '💣 Antinuke', 'Si alguien empieza a borrar canales, roles o a banear a todos, el bot le quita los permisos en segundos, deshace sus baneos y recupera lo que ha borrado.'],
       ['raid', '🚪 Antirraid + cierre de emergencia', 'Entradas masivas de cuentas → fuera al momento y el servidor se cierra solo hasta que pase el raid.'],
       ['amenaza', '🛡️ Escudo', 'Caza estafas de Nitro, phishing, IP loggers, archivos peligrosos, cuentas y webhooks hackeados.'],
       ['trap', '🍯 Canal trampa', 'Un canal en el que nadie debe escribir: los bots de spam caen al primer mensaje.'],
@@ -1289,9 +1289,9 @@
       state.dirty = JSON.stringify(state.draft) !== JSON.stringify(G.config[mod.key]);
       savebar(mod);
       if (preview) renderPreview(preview, mod, state.draft);
-      if (lockPrev) lockPrev();
+      for (const draw of livePrevs) draw();
     };
-    let lockPrev = null;
+    const livePrevs = []; // vistas previas dentro de un apartado (aviso de cierre, estilo de los avisos)
 
     // Interruptor principal en la cabecera
     let enable = null;
@@ -1341,12 +1341,26 @@
         if (mod.key === 'security' && /Aviso de cierre/.test(title)) {
           const box = h('div.dc');
           let tab = 'locked';
-          const tabs = h('div.ld-tabs', [['locked', '🔒 Al cerrar'], ['unlocked', '🔓 Al abrir']].map(([k, l]) => h('button.btn.small', { type: 'button', class: k === tab ? 'on' : '', onclick: (e) => { tab = k; tabs.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === e.currentTarget)); lockPrev(); } }, l)));
-          lockPrev = () => box.replaceChildren(lockdownPreview(state.draft, tab));
-          lockPrev();
+          const tabs = h('div.ld-tabs', [['locked', '🔒 Al cerrar'], ['unlocked', '🔓 Al abrir']].map(([k, l]) => h('button.btn.small', { type: 'button', class: k === tab ? 'on' : '', onclick: (e) => { tab = k; tabs.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === e.currentTarget)); draw(); } }, l)));
+          const draw = () => box.replaceChildren(lockdownPreview(state.draft, tab));
+          livePrevs.push(draw);
+          draw();
           cards.push(h('div.ld-grid', c, h('div.ld-side', h('div.card',
             h('div.card-head', tile('👁️', mod.group, 'sm'), h('div.grow', h('h3', 'Vista previa'), h('p', 'Así saldrá el aviso en Discord'))),
             tabs, box, h('p.preview-note', '{servidor}, {motivo} y {por} se cambian por datos de ejemplo. Cambia mientras escribes.')))));
+        } else if (mod.key === 'security' && /Estilo de los avisos/.test(title)) {
+          const box = h('div.dc');
+          let kind = 'nuke';
+          const draw = () => box.replaceChildren(alertPreview(state.draft, kind));
+          const tabs = h('div.ld-tabs', [['nuke', '💣 Antinuke'], ['trap', '🍯 Trampa'], ['raid', '🚪 Raid']].map(([k, l]) => h('button.btn.small', {
+            type: 'button', class: k === kind ? 'on' : '',
+            onclick: (e) => { kind = k; tabs.querySelectorAll('.btn').forEach((b) => b.classList.toggle('on', b === e.currentTarget)); draw(); },
+          }, l)));
+          livePrevs.push(draw);
+          draw();
+          cards.push(h('div.ld-grid', c, h('div.ld-side', h('div.card',
+            h('div.card-head', tile('👁️', mod.group, 'sm'), h('div.grow', h('h3', 'Vista previa'), h('p', 'Así llegarán las alertas al staff'))),
+            tabs, box, h('p.preview-note', 'Es un ejemplo con datos inventados. Vale para el antinuke, el antirraid, el escudo, el canal trampa y el cerebro.')))));
         } else cards.push(c);
       }
     } else {
@@ -1366,6 +1380,8 @@
       ['welcome', 'goodbye'].includes(mod.key) ? memberWatchBox(G.guild.id, G.config[mod.key], mod.key) : null,
       ['logs', 'automod', 'security'].includes(mod.key) ? modWatchBox(G.guild.id, mod.key) : null,
       mod.key === 'security' ? securityScanBox(G.guild.id) : null,
+      mod.key === 'security' ? levelBox(G, (cfg) => { G.config.security = cfg; main.replaceChildren(); renderModule(main, mod); }) : null,
+      mod.key === 'security' && G.viewer?.canEditSecurity ? backupBox(G.guild.id) : null,
       mod.key === 'ai' ? aiBox(G.guild.id) : null,
     ]);
     if (mod.preview) {
@@ -1514,6 +1530,93 @@
     const run = (note) => { loading(); api('GET', `/guilds/${guildId}/security-scan`).then((r) => draw(r, note)).catch((err) => box.replaceChildren(h('div.scan-head', h('div.scan-gauge', h('span', '?')), h('div.grow', h('b', 'No se ha podido escanear'), h('div.help', err.message)), h('button.btn.small', { onclick: () => run() }, '🔄 Reintentar')))); };
     run();
     return box;
+  }
+
+  // ───────── Nivel de protección: todo ajustado con un clic ─────────
+  function levelBox(G, onSaved) {
+    const LEVELS = [
+      ['suave', '🟢', 'Suave', 'Para servidores pequeños o entre amigos', ['Raid: 20 entradas en 1 min, aísla 1 h', 'Antinuke: 8 canales o roles borrados', 'De los impostores solo avisa']],
+      ['equilibrado', '🟡', 'Equilibrado', 'El recomendado para casi todos', ['Raid: 10 entradas en 1 min, expulsa', 'Antinuke: 4 canales o roles borrados', 'Cambia el nombre a los impostores']],
+      ['maximo', '🔴', 'Máximo', 'Si os están atacando o sois muchos', ['Raid: 6 entradas en 1 min, expulsa', 'Antinuke: 2 borrados y baneo', 'Fuera cuentas de menos de 7 días']],
+    ];
+    const canEdit = !!G.viewer?.canEditSecurity;
+    const now = h('span.lv-now', '');
+    const tiles = LEVELS.map(([id, dot, name, text, points]) => h('button.lv', {
+      type: 'button', class: id, 'data-level': id, disabled: !canEdit,
+      onclick: () => {
+        if (state.dirty) { toast('Guarda o descarta los cambios antes de elegir un nivel.', 'error'); return; }
+        modal(`${dot} Poner el nivel ${name}`, h('div',
+          h('p', 'Se activan todas las protecciones y se cambian sus límites y castigos. Tus canales, roles, personas de confianza, textos y estilo se quedan igual.'),
+          h('ul.lv-list', points.map((x) => h('li', x)))), {
+          okText: 'Poner este nivel',
+          onOk: async () => { const r = await api('POST', `/guilds/${G.guild.id}/security-level`, { level: id }); toast(`Nivel ${name} puesto`); onSaved(r.config); },
+        });
+      },
+    }, h('span.lv-top', h('i.lv-dot'), h('b', name), h('span.lv-on', 'Puesto')), h('small', text), h('ul', points.map((x) => h('li', x)))));
+    const box = h('section.lvbox',
+      h('div.lv-head', h('div.grow', h('div.scan-kicker', 'NIVEL DE PROTECCIÓN'), h('b', 'Elige uno y listo'), h('div.help', 'Luego puedes cambiar lo que quieras más abajo.')), now),
+      h('div.lv-grid', tiles));
+    api('GET', `/guilds/${G.guild.id}/security-level`).then((r) => {
+      now.textContent = r.level ? '' : '🎛️ Ahora: a tu gusto';
+      for (const t of tiles) t.classList.toggle('active', t.dataset.level === r.level);
+    }).catch(() => {});
+    return box;
+  }
+
+  // ───────── Copia de seguridad del servidor ─────────
+  function backupBox(guildId) {
+    const url = `/guilds/${guildId}/backups`;
+    const listEl = h('div.bk-list', h('div.help', 'Cargando las copias…'));
+    const when = (t) => new Date(t).toLocaleString(LOC(), { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const KIND = { auto: ['🕒', 'Automática'], manual: ['💾', 'Hecha a mano'], safe: ['🛟', 'Guardada antes de un cambio grande'] };
+    const ICON = { 0: '#', 2: '🔊', 4: '📁', 5: '📢', 13: '🎙️', 15: '💬', 16: '🖼️' };
+    const restoreAll = async (id) => {
+      const sum = { roles: 0, channels: 0, config: 0, failed: [], noPerms: [] };
+      for (let i = 0; i < 12; i++) {
+        const r = await api('POST', `${url}/${id}/restore`, {});
+        sum.roles += r.roles; sum.channels += r.channels; sum.config += r.config; sum.failed = r.failed; sum.noPerms.push(...r.noPerms);
+        if (!r.left || !(r.roles + r.channels)) break;
+        toast(`Recuperando… quedan ${r.left}`);
+      }
+      return sum;
+    };
+    const look = (b) => async (e) => busy(e.currentTarget, async () => {
+      let d;
+      try { d = await api('GET', `${url}/${b.id}`); } catch (err) { toast(err.message, 'error'); return; }
+      const n = d.roles.length + d.channels.length;
+      if (!n) { toast('No falta nada: todos los canales y roles de esa copia siguen en el servidor.'); return; }
+      modal('♻️ Recuperar lo que falta', h('div',
+        h('p', 'Se vuelven a crear con sus permisos y en su sitio. No se borra ni se cambia nada de lo que hay ahora.'),
+        d.channels.length ? h('div.bk-miss', h('b', `Canales (${d.channels.length})`), h('div', d.channels.slice(0, 40).map((c) => h('span.bk-tag', `${ICON[c.type] || '#'} ${c.name}`)), d.channels.length > 40 ? h('span.bk-tag', `+${d.channels.length - 40}`) : null)) : null,
+        d.roles.length ? h('div.bk-miss', h('b', `Roles (${d.roles.length})`), h('div', d.roles.slice(0, 40).map((r) => h('span.bk-tag', `@${r.name}`)), d.roles.length > 40 ? h('span.bk-tag', `+${d.roles.length - 40}`) : null)) : null,
+        h('p.help', 'Los mensajes de esos canales no se pueden recuperar, y los roles hay que volver a darlos a la gente.')), {
+        okText: `Recuperar ${n}`,
+        onOk: async () => {
+          const r = await restoreAll(b.id);
+          toast(`Recuperado: ${r.channels} canal(es) y ${r.roles} rol(es)`);
+          if (r.failed.length || r.noPerms.length) {
+            setTimeout(() => modal('⚠️ Algo no se ha podido', h('div',
+              r.failed.length ? h('ul', r.failed.map((x) => h('li', x))) : null,
+              r.noPerms.length ? h('p', `Roles creados sin permisos, porque el bot no los tiene: ${r.noPerms.join(', ')}`) : null), { okText: 'Entendido' }), 250);
+          }
+        },
+      });
+    });
+    const draw = (list) => listEl.replaceChildren(...(list.length ? list.map((b) => h('div.bk-row',
+      h('span.bk-ico', KIND[b.kind][0]),
+      h('div.grow', h('b', when(b.at)), h('div.help', `${KIND[b.kind][1]}${b.by ? ` · ${b.by}` : ''} · ${b.channels} canales · ${b.roles} roles`)),
+      h('button.btn.small', { onclick: look(b) }, '♻️ Ver y recuperar'),
+      h('button.btn.small.ghost', {
+        title: 'Borrar esta copia', 'aria-label': 'Borrar esta copia',
+        onclick: () => modal('🗑️ Borrar la copia', h('p', `Se borra la copia del ${when(b.at)}. En Discord no cambia nada.`), { okText: 'Borrar', danger: true, onOk: async () => draw((await api('DELETE', `${url}/${b.id}`)).backups) }),
+      }, '🗑️'))) : [h('div.help', 'Todavía no hay ninguna. La primera se hace sola en las próximas horas, o hazla ahora.')]));
+    const make = h('button.btn.small.primary', { onclick: (e) => busy(e.currentTarget, async () => {
+      try { draw((await api('POST', url, {})).backups); toast('Copia guardada'); } catch (err) { toast(err.message, 'error'); }
+    }) }, '💾 Hacer copia ahora');
+    api('GET', url).then((r) => draw(r.backups)).catch((err) => listEl.replaceChildren(h('div.help', err.message)));
+    return h('section.lvbox.bk',
+      h('div.lv-head', h('div.grow', h('div.scan-kicker', 'COPIA DE SEGURIDAD'), h('b', 'Si te borran canales o roles, vuelven'), h('div.help', 'Guarda canales, categorías, roles y permisos cada 12 horas. Tras un ataque se recuperan solos.')), make),
+      listEl);
   }
 
   // ───────── Registros y automoderación: qué está funcionando ─────────
@@ -2250,6 +2353,78 @@
             h('div.f', '🛡️ ASTRIX Security · Cierre de emergencia')))));
   }
 
+  const ansiBlock = (lines) => h('pre.dc-ansi', lines.map(([k, t]) => h('span', { class: k }, t + '\n')));
+  const glitchImg = () => h('img.ld-img', { src: '/banner/astrix.gif', alt: 'Animación de ASTRIX' });
+
+  /** Vista previa de una alerta de seguridad con el estilo elegido. */
+  function alertPreview(c, kind) {
+    const T = {
+      nuke: ['🚨 Antinuke: alguien está destrozando el servidor', 'antinuke', [['r', '▌ ASTRIX SECURITY ▸ INTENTO DE NUKE'], ['y', '▌ ORIGEN ▸ troll_0001'], ['g', '▌ RESPUESTA ▸ ATACANTE NEUTRALIZADO']],
+        '@troll_0001 ha hecho **4 canales borrados** en menos de 5 min.\n\n➜ ⚡ **Resultado:** 🧹 Le he quitado 3 rol(es)', [['⛔ Banear', 'red'], ['↩️ Devolverle los roles', 'grey'], ['🤝 Es de confianza', 'green']], 'ASTRIX Security · Protección del servidor'],
+      trap: ['🍯 CANAL TRAMPA ACTIVADO ・ intruso cazado', 'trampa', [['r', '█▓▒░ INTRUSIÓN DETECTADA · CANAL TRAMPA ░▒▓█'], ['y', '▶ INTRUSO: nitro_free_gift'], ['g', '▶ ESTADO: NEUTRALIZADO · BANEADO']],
+        '💬 **Lo que escribió:**\n> free nitro', [['🔓 Quitar el baneo', 'grey']], '🛡️ ASTRIX Security · Canal trampa'],
+      raid: ['🚪 Raid detectado', 'raid', [['r', '▌ ASTRIX SECURITY ▸ RAID DE CUENTAS'], ['y', '▌ ORIGEN ▸ 14 cuentas en 60 s'], ['g', '▌ RESPUESTA ▸ CIERRE 10 MIN · EXPULSADO']],
+        'Han entrado **14 cuentas** muy seguidas (14 en 60 s).\n\n➜ 🔒 **Cierre:** 10 min', [], 'ASTRIX Security · Protección del servidor'],
+    }[kind];
+    const [title, scene, term, text, btns, foot] = T;
+    const own = /^https?:\/\//.test(c.alertImageUrl || '') ? c.alertImageUrl : null;
+    const style = c.alertImage === 'propia' && !own ? 'escena' : c.alertImage;
+    let img = null;
+    if (style === 'astrix') img = glitchImg();
+    else if (style === 'propia') { img = h('img.ld-img', { src: own, alt: '' }); img.addEventListener('error', () => img.replaceWith(h('div.card-ph', '🖼️ No se puede cargar la imagen'))); }
+    else if (style !== 'ninguna') img = h('img.ld-img', { src: `/sec-banner/${scene}.jpg`, alt: '', loading: 'lazy' });
+    return h('div.dc-msg',
+      imgOr(botLook().avatar, '🤖'),
+      h('div', { style: 'flex:1;min-width:0' },
+        h('div', h('span.dc-name', botLook().name), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 03:12')),
+        h('div.dc-embed.black.tint', { style: `--bar:${c.alertColor || '#010101'}` },
+          h('div.t', title),
+          c.alertTerminal === false ? null : ansiBlock(term),
+          h('div.d', { html: md(text) }),
+          img,
+          h('div.f', String(c.alertFooter || '').trim() || foot)),
+        c.alertButtons !== false && btns.length ? h('div.dc-buttons', btns.map(([l, k]) => h(`span.dc-button.${k}`, l))) : null));
+  }
+
+  /** Vista previa del aviso del canal trampa y del privado que recibe quien cae. */
+  function trapPreview(c) {
+    const G = state.guild;
+    const server = G.config.general?.serverName || G.guild.name;
+    const ACT = {
+      ban: ['BANEO AUTOMÁTICO', 'el **baneo automático**'], softban: ['EXPULSIÓN AUTOMÁTICA', 'la **expulsión automática** y el borrado de tus mensajes'],
+      kick: ['EXPULSIÓN AUTOMÁTICA', 'la **expulsión automática**'], timeout: ['AISLAMIENTO AUTOMÁTICO', 'el **aislamiento automático** de tu cuenta durante 7 días'],
+    }[c.action] || ['', ''];
+    const fill = (t) => String(t || '').replace(/\{(servidor|sancion)\}/gi, (_m, k) => (k.toLowerCase() === 'servidor' ? server : ACT[1]));
+    const own = /^https?:\/\//.test(c.image || '') ? c.image : null;
+    let img = null;
+    if (own) { img = h('img.ld-img', { src: own, alt: '' }); img.addEventListener('error', () => img.replaceWith(h('div.card-ph', '🖼️ No se puede cargar la imagen'))); }
+    else if (c.imageStyle === 'astrix') img = glitchImg();
+    else if (c.imageStyle !== 'ninguna') img = h('img.ld-img', { src: '/sec-banner/trap.jpg', alt: '', loading: 'lazy' });
+    const msg = (look, body) => h('div.dc-msg', imgOr(look.avatar, '🤖'), h('div', { style: 'flex:1;min-width:0' },
+      h('div', h('span.dc-name', look.name), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 20:00')), body));
+    const field = (t, d) => h('div.trap-f', h('b', t), h('div.d', { html: md(d) }));
+    const warn = msg(c.astrixLook === false ? botLook() : { name: 'ASTRIX Security', avatar: botLook().avatar }, h('div.dc-embed.black',
+      c.title ? h('div.t', { html: md(fill(c.title)) }) : null,
+      c.terminal === false ? null : ansiBlock([['r', '█▓▒░ ⚠ ALERTA DE SEGURIDAD ⚠ ░▒▓█'], ['y', '▶ CANAL VIGILADO 24/7 · NO ESCRIBAS AQUÍ'], ['w', `▶ RESPUESTA: ${ACT[0]}`]]),
+      c.text ? h('div.d', { html: md(fill(c.text)) }) : null,
+      c.showInfo === false ? null : [
+        field('🎯 ¿Para qué sirve?', '🤖 **Caza bots de raid** y programas de spam\n🔓 **Detecta cuentas robadas** antes de que hagan daño\n⚡ **Actúa sola**, al instante y sin descanso'),
+        field('🚨 Aviso importante', `❌ **No escribas nada:** ni mensajes, ni emojis, ni comandos\n🧪 **No hagas pruebas:** todo se trata como un ataque\n🔨 **Sanción:** escribir aquí supone ${ACT[1]}`),
+        h('div.dc-fields', h('div', h('b', '📡 Sensor'), h('code', '🟢 ACTIVO')), h('div', h('b', '⏱️ Vigilancia'), h('code', '24/7')), h('div', h('b', '⚡ Respuesta'), h('code', ACT[0]))),
+      ],
+      img,
+      h('div.f', '🛡️ ASTRIX Security · Canal trampa activo')));
+    const ch = (G.channels || []).find((x) => x.id === c.channel);
+    return [
+      h('div.ld-where', `# ${ch ? ch.name : '🚫・no-escribir'}`), warn,
+      c.dmUser ? h('div.ld-where.sep', '✉️ Privado a quien cae en la trampa') : null,
+      c.dmUser ? msg(botLook(), h('div.dc-embed', { style: 'border-left-color:#ED4245' },
+        c.dmTitle ? h('div.t', { html: md(fill(c.dmTitle)) }) : null,
+        h('div.d', { html: md(fill(c.dmText) || 'Has escrito en el canal trampa.') }),
+        c.dmAnimation !== false ? h('img.img', { src: '/banner/astrix.gif', alt: 'Animación de ASTRIX' }) : null)) : null,
+    ].filter(Boolean);
+  }
+
   /** Vista previa del diseño moderno (contenedor de Discord con barra de color e imagen grande). */
   function modernPreview(c) {
     const G = state.guild;
@@ -2338,6 +2513,7 @@
       else box.replaceChildren(...out);
       return;
     }
+    if (p.trap) { box.replaceChildren(...trapPreview(c)); return; }
     if (p.layout && c[p.layout] === 'modern') {
       box.replaceChildren(h('div.dc-msg',
         imgOr(botLook().avatar, '🤖'),

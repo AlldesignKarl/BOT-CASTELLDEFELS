@@ -13,7 +13,7 @@ const db = require('../../database');
 const brand = require('../../brand');
 const { securityAttachment } = require('../utils/securityCard');
 const emojis = require('../utils/emojis');
-const { BLACK, terminal, plain } = require('../utils/secStyle');
+const { BLACK, terminal, plain, dress } = require('../utils/secStyle');
 
 const ACTION_TEXT = {
   ban: { short: 'BANEO AUTOMÁTICO', long: 'el **baneo automático**', done: '⛔ Baneado' },
@@ -45,21 +45,23 @@ function avatarUrl(user) {
 async function warningPayload(serverName, cfg) {
   const h = cfg.honeypot;
   const act = ACTION_TEXT[h.action] || ACTION_TEXT.ban;
-  const banner = await securityAttachment('trap', { accent: /^#[0-9a-f]{6}$/i.test(h.color || '') ? h.color : undefined });
+  const own = /^https?:\/\//.test(h.image || '') ? h.image : null;
+  const anim = !own && h.imageStyle === 'astrix' ? require('./welcome').animationImage() : null;
+  const banner = own || anim || h.imageStyle === 'ninguna' ? null : await securityAttachment('trap', { accent: /^#[0-9a-f]{6}$/i.test(h.color || '') ? h.color : undefined });
   const logo = cfg.general.logoUrl;
+  const fill = (t) => String(t ?? '').replace(/\{(servidor|sancion)\}/gi, (_m, k) => (k.toLowerCase() === 'servidor' ? serverName : act.long));
   const embed = {
-    title: '⛔ ZONA RESTRINGIDA ・ CANAL TRAMPA 🍯',
+    title: fill(h.title).trim().slice(0, 256) || undefined,
     description: [
-      terminal([
+      h.terminal === false ? null : terminal([
         ['rojo', '█▓▒░ ⚠ ALERTA DE SEGURIDAD ⚠ ░▒▓█'],
         ['amarillo', '▶ CANAL VIGILADO 24/7 · NO ESCRIBAS AQUÍ'],
         ['blanco', `▶ RESPUESTA: ${act.short}`],
       ]),
-      `🛡️ Este canal forma parte del **sistema de defensa de ${serverName}**.`,
-      '🚷 **No es para hablar, usar comandos ni hacer pruebas.**',
-    ].join('\n'),
+      fill(h.text).trim(),
+    ].filter(Boolean).join('\n').slice(0, 4000) || undefined,
     color: BLACK,
-    fields: [
+    fields: h.showInfo === false ? [] : [
       {
         name: '🎯 ¿Para qué sirve?',
         value: '🤖 **Caza bots de raid** y programas de spam\n🔓 **Detecta cuentas robadas** antes de que hagan daño\n⚡ **Actúa sola**, al instante y sin descanso',
@@ -76,8 +78,10 @@ async function warningPayload(serverName, cfg) {
     footer: { text: `🛡️ ${brand.name} Security · Canal trampa activo` },
   };
   if (logo) embed.thumbnail = { url: logo };
-  if (banner) embed.image = { url: banner.url };
-  return { embeds: [embed], files: banner ? [banner.file] : [], allowedMentions: { parse: [] } };
+  const image = own || anim?.url || banner?.url;
+  if (image) embed.image = { url: image };
+  const file = banner?.file || anim?.file;
+  return { embeds: [embed], files: file ? [file] : [], allowedMentions: { parse: [] } };
 }
 
 /** Publica (y fija) el aviso en el canal trampa. */
@@ -196,11 +200,14 @@ async function punish(client, gid, cfg, uid, serverName) {
   const reason = { reason: 'Canal trampa: escribió en el canal señuelo (posible bot de raid o cuenta robada)' };
   const delSecs = Math.min(604800, Math.max(0, Number(h.deleteHours) || 0) * 3600);
   if (h.dmUser) {
+    const fill = (t) => String(t ?? '').replace(/\{(servidor|sancion)\}/gi, (_m, k) => (k.toLowerCase() === 'servidor' ? serverName : (ACTION_TEXT[h.action] || ACTION_TEXT.ban).long));
+    // La animación solo por enlace: subir el archivo retrasaría la sanción
+    const anim = h.dmAnimation === false ? null : require('./welcome').animationImage();
     await within(sendDm(client, uid, { embeds: [{
-      title: `⛔ Sanción automática en ${serverName}`.slice(0, 256),
-      description: 'Has escrito en el **canal trampa**, un canal en el que estaba prohibido escribir. Se usa para frenar bots de raid y cuentas robadas.\n\n'
-        + 'Si tu cuenta ha sido robada, cambia tu contraseña y activa la verificación en dos pasos. Si crees que es un error, contacta con el staff.',
+      title: fill(h.dmTitle).trim().slice(0, 256) || undefined,
+      description: fill(h.dmText).trim().slice(0, 4000) || 'Has escrito en el canal trampa.',
       color: 0xED4245,
+      image: anim && !anim.file ? { url: anim.url } : undefined,
     }] }), DM_WAIT_MS, false);
   }
   try {
@@ -216,17 +223,17 @@ async function punish(client, gid, cfg, uid, serverName) {
   }
 }
 
-async function alert(client, cfg, embed, banner = null, gid = null) {
+async function alert(client, cfg, embed, banner = null, gid = null, { uid = null, acts = null } = {}) {
   if (gid) await require('./secEvents').push(gid, { title: embed.title, kind: 'trap', level: /administrador|no recibe sanci/i.test(embed.title || '') ? 'info' : null });
   const ch = cfg.honeypot.logChannel || require('./guard').alertChannel(cfg);
   if (!ch) return false;
   const roles = (cfg.security?.alertRoles || []).slice(0, 5);
-  if (banner) embed.image = { url: banner.url };
+  const files = dress(cfg, embed, banner);
   await emojis.ensure(client);
   emojis.swap(embed);
   return client.rest.post(Routes.channelMessages(ch), {
-    body: { content: roles.length ? roles.map((r) => `<@&${r}>`).join(' ') : undefined, embeds: [embed], allowed_mentions: { parse: [], roles } },
-    files: banner ? [banner.rest] : undefined,
+    body: { content: roles.length ? roles.map((r) => `<@&${r}>`).join(' ') : undefined, embeds: [embed], components: require('./secActions').buttons(cfg, uid, acts), allowed_mentions: { parse: [], roles } },
+    files,
   }).then(() => true).catch(() => false);
 }
 
@@ -515,7 +522,7 @@ async function poll(client, gid, cfg, { getGuild, now = Date.now(), ch = null, b
       color: BLACK,
       timestamp: new Date(now).toISOString(),
       footer: { text: `🛡️ ${brand.name} Security · Canal trampa` },
-    }, await securityAttachment('trapHit'), gid);
+    }, await securityAttachment('trapHit'), gid, res.exempt ? {} : { uid, acts: !res.ok ? ['ban', 'kick', 'mute'] : (h.action || 'ban') === 'ban' ? ['unban'] : h.action === 'timeout' ? ['ban', 'unmute'] : ['ban'] });
     await require('./logs').send(client, gid, [{ cat: 'moderation', embed: require('./logs').card({
       color: res.ok ? 0xED4245 : 0xF5C518,
       title: `🍯 Canal trampa · ${plain(res.text)}`,

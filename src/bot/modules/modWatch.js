@@ -364,6 +364,41 @@ async function trapAll(client, { listBotGuilds, getGuild, maxGuilds = 25 } = {})
   return out;
 }
 
+// ───── Bot 24 h: la seguridad al instante, sin esperar a la revisión de cada minuto ─────
+const URGENT = new Set([1, 10, 12, 20, 21, 22, 24, 25, 28, 30, 31, 32, 50]);
+const hurry = new Map(); // gid → { want, running, at }
+const GAP_MS = 1500; // como mucho una lectura cada 1,5 s por servidor (y la primera, enseguida)
+
+/** Discord avisa de una entrada nueva del registro de auditoría: si puede ser un ataque, se revisa ya. */
+async function onAuditEvent(client, guild, entry, cfg, { getGuild }) {
+  if (!URGENT.has(entry.action) || !entry.executorId || entry.executorId === client.user?.id) return false;
+  if (!guard.wantsAudit(cfg) || guard.trusted(cfg, entry.executorId, { ownerId: guild.ownerId, botId: client.user?.id })) return false;
+  if (entry.action === 24 && !(entry.changes || []).some((c) => c.key === 'nick' && c.new)) return false;
+  const h = hurry.get(guild.id) || { want: '0', running: false, at: 0 };
+  hurry.set(guild.id, h);
+  if (big(entry.id) > big(h.want)) h.want = entry.id;
+  if (h.running) return true;
+  h.running = true;
+  const st = stateOf(guild.id);
+  try {
+    // Hasta que la lectura llegue a la última entrada avisada (Discord a veces tarda un instante en enseñarla)
+    for (let tries = 0; tries < 4 && big(st.audit.cursor || 0) < big(h.want);) {
+      const wait = Math.max(150, h.at + GAP_MS - Date.now());
+      await new Promise((r) => setTimeout(r, wait));
+      h.at = Date.now();
+      // Sin cursor todavía (recién arrancado) la primera lectura solo lo coloca: se empieza justo antes de esta entrada
+      if (!st.audit.cursor) st.audit.cursor = String(big(entry.id) - 1n);
+      const before = st.audit.cursor;
+      const r = await pollAudit(client, guild.id, cfg, st, { getGuild, now: Date.now() });
+      if (r?.skipped) break;
+      tries = st.audit.cursor === before ? tries + 1 : 0;
+    }
+  } finally {
+    h.running = false;
+  }
+  return true;
+}
+
 async function tickAll(client, { listBotGuilds, getGuild, maxGuilds = 25, trap = true } = {}) {
   const now = Date.now();
   lastRun = now;
@@ -397,4 +432,4 @@ function forget(gid) {
   if (gid) guilds.delete(gid); else { guilds.clear(); lastRun = 0; }
 }
 
-module.exports = { trapAll, tickAll, tickGuild, status, forget, _state: stateOf, snowflakeAt };
+module.exports = { onAuditEvent, trapAll, tickAll, tickGuild, status, forget, _state: stateOf, snowflakeAt };

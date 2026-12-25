@@ -57,6 +57,15 @@ async function lockOne(client, gid, ch, cfg, st, reason, keep = new Set()) {
   return true;
 }
 
+/** Canales recién creados con el servidor ya cerrado (copia de seguridad): también se cierran. */
+async function lockNew(client, gid, channels) {
+  const st = await getState(gid);
+  if (!st.guild || !channels.length) return 0;
+  const cfg = await loadConfig(gid, 60_000);
+  const keep = await botIds(client, gid);
+  return (await lockByChannels(client, gid, channels.filter((c) => LOCKABLE.has(c.type)), cfg, st, 'Cierre de emergencia (canal recuperado)', keep)).locked;
+}
+
 async function unlockOne(client, chId, saved, reason) {
   for (const o of saved) {
     if (o.existed) await client.rest.put(Routes.channelPermission(chId, o.id), { body: { type: o.type, allow: o.allow, deny: o.deny }, reason }).catch(() => {});
@@ -403,4 +412,4 @@ async function status(gid) {
   return { guild: st.guild || null, channels: Object.keys(st.channels), roles: (st.roles || []).map((r) => r.id) };
 }
 
-module.exports = { noticePayload, createNoticeChannel, sendPreview, verify, staffToo, lockChannel, unlockChannel, lockGuild, unlockGuild, status, SEND };
+module.exports = { lockNew, noticePayload, createNoticeChannel, sendPreview, verify, staffToo, lockChannel, unlockChannel, lockGuild, unlockGuild, status, SEND };
