@@ -1572,3 +1572,33 @@ html.i18n-wait #app { visibility: hidden; }
 .rival p { margin: 5px 0; }
 .rival .tpl-chk { margin-top: 8px; font-weight: 600; }
 .tpl-form .rival { margin: 0; }
+
+/* Lista negra global */
+.bl { display: grid; gap: 16px; }
+.bl > *, .bl .stats { margin: 0; min-width: 0; }
+.bl-actions, .bl-find { display: flex; gap: 10px; flex-wrap: wrap; }
+.bl-find .input { flex: 1; min-width: 180px; }
+.bl-out .callout { margin: 14px 0 0; }
+.bl-out p { margin: 6px 0; overflow-wrap: anywhere; }
+.bl-who { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.bl-who b { overflow-wrap: anywhere; }
+.bl-who code { font-size: 12px; color: var(--muted); }
+.bl-list { display: grid; gap: 8px; }
+.bl-row { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 14px; background: #0d0d0d; border-left: 3px solid #f43f5e; }
+.bl-row .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.bl-row small, .bl-admin small { display: block; color: var(--muted); margin-top: 3px; }
+.bl-row time { flex: none; color: var(--muted-2); font-size: 12px; }
+.bl-ev, .bl-how { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
+.bl-ev li, .bl-how li { margin: 4px 0; overflow-wrap: anywhere; }
+.bl-ev b { color: var(--text); }
+.bl-page { max-width: 640px; padding-top: 40px; display: grid; gap: 14px; justify-items: start; }
+.bl-page h2 { margin: 0; font-size: 30px; }
+.bl-page p { margin: 0; }
+.bl-page .card { width: 100%; }
+.bl-page .help { margin-top: 10px; }
+.bl-appeal { display: grid; gap: 10px; margin-top: 12px; justify-items: start; }
+.bl-appeal .input { width: 100%; }
+.l-foot a { color: inherit; text-decoration: underline; }
+.bl .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bl-page .help, .bl .help { font-size: 13px; }
+@media (max-width: 620px) { .bl .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bl .stats .stat:last-child { grid-column: 1 / -1; } }

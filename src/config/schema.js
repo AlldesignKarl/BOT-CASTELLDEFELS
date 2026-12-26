@@ -518,6 +518,19 @@ const modules = [
       { key: 'dangerPerms', type: 'boolean', label: 'Bloquear también otros permisos peligrosos', default: true, section: '🤖 Bots y permisos', help: 'Si alguien que no es de confianza da un rol con «Gestionar servidor», «Gestionar roles» o «Gestionar webhooks» (o se los pone a un rol), se deshace. Y @everyone nunca puede tener permisos de banear, expulsar, mencionar a todos ni gestionar canales. Quien tenga que repartir esos roles, ponlo en «Personas de confianza».' },
       { key: 'serverGuard', type: 'boolean', label: 'Proteger los ajustes del servidor', default: true, section: '🤖 Bots y permisos', help: 'Si alguien que no es de confianza cambia el nombre, el icono, el nivel de verificación, el filtro de contenido, las notificaciones o los canales del sistema, el bot lo deja como estaba y avisa.' },
 
+      {
+        key: 'blacklist', type: 'select', label: 'Qué se hace con quien está en la lista', default: 'ban', section: '🌐 Lista negra global',
+        help: 'Bots y cuentas que han atacado otros servidores con ASTRIX. Se mira al entrar. A tus personas de confianza nunca se les toca.',
+        options: [
+          { value: 'ban', label: '⛔ Banear (recomendado)' },
+          { value: 'kick', label: '👢 Expulsar' },
+          { value: 'alert', label: '📣 Solo avisar' },
+          { value: 'off', label: 'No usar la lista aquí' },
+        ],
+      },
+      { key: 'blacklistNews', type: 'boolean', label: 'Avisar de cada baneo global nuevo', default: true, section: '🌐 Lista negra global', help: 'Sale en el canal de alertas de seguridad.' },
+      { key: 'blacklistShare', type: 'boolean', label: 'Avisar a la lista cuando se frene un ataque aquí', default: true, section: '🌐 Lista negra global', help: 'Así se protegen también los demás servidores. Nadie más ve el nombre del tuyo, solo el creador de ASTRIX.' },
+
       { key: 'impersonation', type: 'boolean', label: 'Antisuplantación: nadie puede hacerse pasar por el staff', default: true, section: '🎭 Suplantación', help: 'Quien entra o se pone un apodo parecido al del dueño, al de alguien del staff, al del bot, o con palabras como «admin», «moderador», «soporte» o «fundador» (también escritas con trucos: «Аdmіn», «4dm1n», «𝐀𝐝𝐦𝐢𝐧»…). El staff y las personas de confianza no se tocan.' },
       {
         key: 'impersonationAction', type: 'select', label: 'Qué se le hace', default: 'rename', section: '🎭 Suplantación',

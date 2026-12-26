@@ -265,7 +265,7 @@ function lockedText(feature) {
 
 module.exports = {
   PREMIUM_MODULES, PERKS, LIFETIME,
-  ownerIds, isOwner, ownerSummary, status, cached, isPremium, grant, revoke, rememberServer, announce, announceChannel,
+  panelUrl, ownerIds, isOwner, ownerSummary, status, cached, isPremium, grant, revoke, rememberServer, announce, announceChannel,
   createCodes, listCodes, deleteCode, redeem, listServers, shop, setShop, lockedText, normalize,
   drop: (guildId) => cache.delete(guildId),
   _reset() { cache.clear(); ownerMemo = { at: 0, ids: [] }; },

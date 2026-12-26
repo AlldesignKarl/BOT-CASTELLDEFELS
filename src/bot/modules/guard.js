@@ -95,7 +95,7 @@ function wantsAudit(cfg) {
 /** ¿Hace falta vigilar las entradas? */
 function wantsJoins(cfg) {
   const s = cfg?.security;
-  return !!(s?.enabled && (s.antiraid || s.minAccountAge > 0 || s.impersonation));
+  return !!(s?.enabled && (s.antiraid || s.minAccountAge > 0 || s.impersonation || (s.blacklist && s.blacklist !== 'off')));
 }
 
 /** Canal de alertas: el suyo o, si no hay, el de moderación de los registros, el de automoderación… */
@@ -491,6 +491,15 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
     await require('./brain').signal(client, gid, cfg, { kind: KIND[o.type], actor: o.uid, banned: o.type === 'nuke' && o.res?.ok && cfg.security.nukeAction === 'ban', detail: o.type === 'nuke' ? Object.entries(o.counts || {}).map(([k, v]) => `${v} ${KIND_LABEL[k]}`).join(', ') : o.type }, { now })
       .catch((e) => console.error('[cerebro]', e?.message || e));
   }
+  // Lo aprenden los demás servidores (aparte: no retrasa la respuesta a otro atacante)
+  for (const o of out) {
+    const bl = require('./blacklist');
+    const weight = o.type === 'nuke' && bl.weigh(o.counts);
+    if (!weight) continue;
+    const what = ['channelDelete', 'roleDelete', 'bans'].filter((k) => o.counts[k]).map((k) => `${o.counts[k]} ${KIND_LABEL[k]}`).join(', ');
+    const job = bl.evidence(client, { gid, gname: guild.name, ownerId: guild.ownerId, cfg, uid: o.uid, weight, what: `Ataque al servidor: ${what}` }).catch((e) => console.error('[lista negra]', e?.message || e));
+    if (process.env.VERCEL) await job;
+  }
   if (s.nukeClean !== false) {
     for (const o of out.filter((x) => x.messy && x.res.ok)) {
       const job = cleanBotMess(client, gid, cfg, o.uid, windowMs).catch((e) => console.error('[seguridad] limpieza', e?.message || e));
@@ -736,7 +745,10 @@ async function onJoins(client, gid, cfg, members, { now = Date.now(), ownerId = 
     if (s.antiraid) await drainRaid(client, gid, cfg, { now, deadline });
     return removed;
   }
-  const humans = members.filter((m) => m?.user?.id && !m.user.bot);
+  // ⛔ Lista negra global: también los bots, y lo primero
+  const banned = await require('./blacklist').onJoins(client, gid, cfg, members, { ownerId }).catch((e) => { console.error('[lista negra]', e?.message || e); return new Set(); });
+  for (const id of banned) removed.add(id);
+  const humans = members.filter((m) => m?.user?.id && !m.user.bot && !banned.has(m.user.id));
   if (!humans.length) return removed;
   const results = [];
 

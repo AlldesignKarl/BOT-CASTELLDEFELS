@@ -115,10 +115,24 @@ module.exports = [
     category: 'Moderación',
     data: new SlashCommandBuilder().setName('seguridad').setDescription('Seguridad del servidor (staff)')
       .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
-      .addSubcommand((s) => s.setName('escaneo').setDescription('Revisa el servidor y da una nota de seguridad con lo que hay que arreglar')),
+      .addSubcommand((s) => s.setName('escaneo').setDescription('Revisa el servidor y da una nota de seguridad con lo que hay que arreglar'))
+      .addSubcommand((s) => s.setName('lista-negra').setDescription('Mira si una cuenta o un bot está en la lista negra global')
+        .addStringOption((o) => o.setName('id').setDescription('ID o mención de la cuenta o del bot').setRequired(true).setMaxLength(40))),
     async execute(interaction, { cfg }) {
       if (!isStaff(interaction.member, cfg)) return reply.error(interaction, 'Solo el staff puede usar el escáner de seguridad.');
       await interaction.deferReply({ flags: require('discord.js').MessageFlags.Ephemeral });
+      if (interaction.options.getSubcommand() === 'lista-negra') {
+        try {
+          const id = interaction.options.getString('id').replace(/[<@!>\s]/g, '');
+          const r = await require('../modules/blacklist').lookup(id);
+          const banner = r.listed ? await securityAttachment('blacklist') : null;
+          const embed = makeEmbed(cfg, r.listed
+            ? { title: '⛔ Está en la lista negra', color: BLACK, description: [terminal([['rojo', '▌ LISTA NEGRA GLOBAL'], ['amarillo', `▌ ID ${id}`]]), `${r.bot ? '🤖' : '👤'} **${r.name}** (<@${id}>)`, `➜ 📝 **Motivo:** ${r.reason}`, `➜ 📅 **Desde:** ${ts(r.at)}`].join('\n') }
+            : { title: '✅ No está en la lista negra', color: BLACK, description: `<@${id}> (\`${id}\`) no está en la lista negra global de ASTRIX.\n\n¿Ha atacado tu servidor? Repórtalo en el panel → **Lista negra**.` });
+          if (banner) embed.setImage(banner.url);
+          return await interaction.editReply({ embeds: [embed], files: banner ? [banner.file] : [] });
+        } catch (err) { return interaction.editReply({ content: `❌ ${String(err?.message || err).slice(0, 200)}` }); }
+      }
       try {
         return await require('../modules/securityScan').replyScan(interaction, cfg);
       } catch (err) {

@@ -103,6 +103,9 @@ async function onMessage(client, msg, cfg) {
   });
   await require('./brain').signal(client, gid, cfg, { kind: 'bot', actor: uid, banned: !ext && res.ok, detail: `raid con ${ext ? 'una app externa' : 'un bot'}: ${what}` })
     .catch((e) => console.error('[cerebro]', e?.message || e));
+  // Solo el @everyone repetido es una señal clara: un bot normal puede mandar el mismo texto a varios canales
+  require('./blacklist').evidence(client, { gid, gname: msg.guild?.name, ownerId: msg.guild?.ownerId, cfg, uid, weight: pings >= 2 ? 'strong' : 'weak', what: `Raid de mensajes: ${what}` })
+    .catch((e) => console.error('[lista negra]', e?.message || e));
   return { uid, ext: !!ext, res, deleted: n };
 }
 

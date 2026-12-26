@@ -1110,6 +1110,31 @@ function createApp() {
   }));
   api.delete('/creator/donate/claims/:id', writeLimit, creatorOnly, donTry(async (req) => { await donate.remove(donId(req.params.id)); return {}; }));
 
+  // ───── Lista negra global ─────
+  const bl = require('../bot/modules/blacklist');
+  const blId = (v) => (/^\d{16,21}$/.test(String(v)) ? String(v) : '0');
+  const blClient = () => discord.getRestClient();
+  api.get('/guilds/:guildId/blacklist', guildAccess, donTry(async (req) => bl.view(await loadConfig(req.guild.id), { creator: await premiumMod.isOwner(blClient(), req.session.user.id).catch(() => false) })));
+  api.post('/guilds/:guildId/blacklist/report', writeLimit, guildAccess, donTry(async (req) => {
+    await bl.report(blClient(), { gid: req.guild.id, gname: req.guild.name, ownerId: req.guild.ownerId, user: req.session.user, id: req.body?.id, reason: req.body?.reason });
+    return {};
+  }));
+  api.post('/guilds/:guildId/blacklist/scan', writeLimit, guildAccess, donTry(async (req) => {
+    const cfg = await loadConfig(req.guild.id);
+    if (!guard.canEditSecurity(cfg, req.session.user.id, req.guild.ownerId)) throw new Error('Solo el dueño del servidor y las personas de confianza pueden hacerlo.');
+    return bl.scan(blClient(), req.guild.id, cfg, req.guild.ownerId);
+  }));
+  // Mirar un ID y apelar: con iniciar sesión basta, aunque no tengas ningún servidor
+  api.get('/blacklist/:id', writeLimit, donTry(async (req) => bl.lookup(req.params.id)));
+  api.post('/blacklist/:id/appeal', writeLimit, donTry(async (req) => { await bl.appeal(blClient(), { id: req.params.id, text: req.body?.text, user: req.session.user }); return {}; }));
+  api.post('/creator/blacklist', writeLimit, creatorOnly, donTry(async (req) => {
+    const e = await bl.add(blClient(), { id: req.body?.id, reason: req.body?.reason });
+    return { bans: e.bans.length, left: (e.todo || []).length };
+  }));
+  api.post('/creator/blacklist/mode', writeLimit, creatorOnly, donTry(async (req) => { await bl.setMode(req.body?.mode); return {}; }));
+  api.delete('/creator/blacklist/:id', writeLimit, creatorOnly, donTry(async (req) => ({ undone: (await bl.clear(blClient(), blId(req.params.id))).undone })));
+  api.post('/creator/blacklist/:id/reject', writeLimit, creatorOnly, donTry(async (req) => { await bl.rejectAppeal(blClient(), blId(req.params.id), req.body?.why); return {}; }));
+
   // Canales de un servidor del bot (para elegir dónde sale el anuncio de Premium)
   api.get('/creator/premium/channels/:targetId', creatorOnly, async (req, res) => {
     if (!/^\d{16,21}$/.test(req.params.targetId)) return res.status(400).json({ error: 'ID de servidor no válido.' });

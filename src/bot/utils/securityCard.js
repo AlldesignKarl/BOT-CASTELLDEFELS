@@ -21,6 +21,7 @@ const THEMES = {
   reportsPanel: { accent: '#EF4444', title: 'REPORTES', sub: '¿Has visto algo que no está bien? Avísanos', pills: [['100% PRIVADO', '#22C55E'], ['RESPUESTA DEL STAFF']] },
   nuke: { accent: '#EF4444', title: 'ANTINUKE ACTIVADO', sub: 'Alguien intentaba destrozar el servidor', pills: [['NEUTRALIZADO', '#22C55E'], ['STAFF AVISADO']], hazard: true },
   botBlocked: { accent: '#EF4444', title: 'BOT NO AUTORIZADO', sub: 'Añadido por alguien que no es de confianza', pills: [['EXPULSADO', '#EF4444'], ['AUTOMÁTICO']] },
+  blacklist: { accent: '#EF4444', title: 'LISTA NEGRA GLOBAL', sub: 'Quien ataca un servidor no entra en los demás', pills: [['BLOQUEADO', '#EF4444'], ['TODOS LOS SERVIDORES']], hazard: true },
   perm: { accent: '#F97316', title: 'PERMISOS BLOQUEADOS', sub: 'Permisos peligrosos dados sin autorización', pills: [['DESHECHO', '#22C55E'], ['AUTOMÁTICO']] },
   serverGuard: { accent: '#F97316', title: 'AJUSTES PROTEGIDOS', sub: 'Cambio en el servidor sin autorización', pills: [['RESTAURADO', '#22C55E'], ['AUTOMÁTICO']] },
   impostor: { accent: '#A855F7', title: 'SUPLANTACIÓN', sub: 'Alguien se hace pasar por el staff', pills: [['IDENTIDAD FALSA', '#A855F7'], ['NEUTRALIZADO', '#22C55E']] },
@@ -34,7 +35,7 @@ const cache = new Map();
 /** Escena 3D de cada aviso. */
 const SCENE = {
   trap: 'trap', trapHit: 'siren', threatHigh: 'threat', threatMedium: 'threat', threatLow: 'trap', raid: 'locked', locked: 'locked', unlocked: 'unlocked',
-  sanction: 'scales', ban: 'ban', autoSanction: 'robot', report: 'siren', reportsPanel: 'siren', nuke: 'bomb', botBlocked: 'robot', perm: 'perm',
+  sanction: 'scales', ban: 'ban', autoSanction: 'robot', report: 'siren', reportsPanel: 'siren', nuke: 'bomb', botBlocked: 'robot', blacklist: 'ban', perm: 'perm',
   serverGuard: 'gear', impostor: 'mask', newAccount: 'hourglass', scan: 'scan', restored: 'unlocked',
 };
 
