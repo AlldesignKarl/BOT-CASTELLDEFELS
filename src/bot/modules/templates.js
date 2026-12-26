@@ -25,6 +25,8 @@ const SOP = P.ManageMessages | P.ModerateMembers | P.MuteMembers | P.MoveMembers
 const MOD = SOP | P.KickMembers | P.ManageNicknames | P.DeafenMembers | P.ViewAuditLog;
 const PRESETS = { sop: SOP, mod: MOD, alta: MOD | P.BanMembers | P.ManageGuild | P.ManageChannels | P.ManageRoles | P.MentionEveryone };
 
+const TRAP = 'honeypot.channel';
+const hasTrap = (c) => !!c?.ch.some((x) => x.use === TRAP);
 const big = (v) => BigInt(v || 0);
 const alike = (a, b) => String(a).normalize('NFC').toLowerCase() === String(b).normalize('NFC').toLowerCase();
 const find = (id) => TEMPLATES.find((t) => t.id === id) || null;
@@ -75,7 +77,7 @@ function clean(base, raw) {
       if (!name) throw new Error(`Hay un canal sin nombre en «${label}».`);
       const use = Object.hasOwn(USE, x.use || '') && type === 0 && !uses.has(x.use) ? x.use : null;
       if (use) uses.add(use);
-      return { emoji: emojiOf(x.emoji), label: name, type, ro: !!x.ro, topic: type === 0 ? str(x.topic, 1000) || null : null, max: type === 2 ? Math.min(99, Math.max(0, Math.floor(Number(x.max)) || 0)) : 0, use };
+      return { emoji: emojiOf(x.emoji), label: name, type, ro: !!x.ro && use !== TRAP, topic: type === 0 ? str(x.topic, 1000) || null : null, max: type === 2 ? Math.min(99, Math.max(0, Math.floor(Number(x.max)) || 0)) : 0, use };
     });
     if (ch.length > LIMITS.perCat) throw new Error(`«${label}» tiene ${ch.length} canales y Discord deja ${LIMITS.perCat} por categoría.`);
     return { emoji: emojiOf(c.emoji), label, see: Array.isArray(c.see) ? [...new Set(c.see)].filter((k) => keys.has(k)) : null, ch };
@@ -111,6 +113,7 @@ async function takeNews(gid, id, add) {
   const cats = [...mine.cats];
   for (const { cat: c, ch, mine: old } of add ? newsOf(base, mine) : []) {
     if (old) { cats[cats.indexOf(old)] = { ...old, ch: [...old.ch, ...ch] }; continue; }
+    if (!base.cats.indexOf(c)) { cats.unshift(c); continue; }
     const before = base.cats[base.cats.indexOf(c) - 1];
     const at = before ? cats.findIndex((x) => alike(x.label, before.label)) : -1;
     cats.splice(at < 0 ? cats.length : at + 1, 0, c);
@@ -177,24 +180,36 @@ function compare(t, now, job) {
   return { prev, own, have, installed, moved };
 }
 
+/** Si el servidor ya tiene canal trampa, el de la plantilla no se crea: solo se vigila uno y el otro sería un adorno. */
+async function trapTwice(gid, t, now, have) {
+  const id = (await require('../../config').loadConfig(gid)).honeypot?.channel;
+  if (!id || !now.channels.some((c) => c.id === id) || Object.values(have.chans).includes(id)) return [];
+  return t.cats.flatMap((c, ci) => {
+    const i = c.ch.findIndex((x) => x.use === TRAP);
+    return i < 0 || have.chans[`${ci}.${i}`] ? [] : [`${ci}.${i}`, ...(c.ch.length === 1 && !have.cats[ci] ? [String(ci)] : [])];
+  });
+}
+
 /** Para enseñar lo que falta antes de añadirlo. `installed: false`: no está montada, se monta entera. */
 async function missing(client, gid, id) {
   const t = await resolve(gid, id);
   if (!t) throw new Error('Esa plantilla no existe.');
   const now = await live(client, gid);
   const { have, installed, moved } = compare(t, now, await getJob(gid));
-  if (!installed) return { installed, roles: [], cats: [], channels: 0, total: 0 };
+  const twice = await trapTwice(gid, t, now, have);
+  if (!installed) return { installed, roles: [], cats: [], channels: 0, total: 0, trap: !twice.length && t.cats.some(hasTrap), hasTrap: twice.length > 0 };
   const roles = t.roles.filter((r) => !roleIn(now.roles, r)).map((r) => ({ k: `r.${r.key}`, name: r.name }));
-  const cats = t.cats.map((c, ci) => ({ k: String(ci), name: c.name, fresh: !have.cats[ci], ch: c.ch.map((x, i) => ({ k: `${ci}.${i}`, name: x.name, voice: x.type === 2 })).filter((x) => !have.chans[x.k]) }))
-    .filter((c) => (c.fresh && !moved.includes(c.k)) || c.ch.length);
+  const cats = t.cats.map((c, ci) => ({ k: String(ci), name: c.name, fresh: !have.cats[ci], ch: c.ch.map((x, i) => ({ k: `${ci}.${i}`, name: x.name, voice: x.type === 2 })).filter((x) => !have.chans[x.k] && !twice.includes(x.k)) }))
+    .filter((c) => (c.fresh && !moved.includes(c.k) && !twice.includes(c.k)) || c.ch.length);
+  const trap = cats.some((c) => c.ch.some((x) => { const [a, b] = x.k.split('.'); return t.cats[a].ch[b].use === TRAP; }));
   const channels = cats.reduce((n, c) => n + c.ch.length, 0);
-  return { installed, roles, cats, channels, total: roles.length + channels + cats.filter((c) => c.fresh).length };
+  return { installed, roles, cats, channels, total: roles.length + channels + cats.filter((c) => c.fresh).length, trap, hasTrap: twice.length > 0 };
 }
 
 function publicJob(j) {
   if (!j) return null;
   const t = specOf(j);
-  return { tpl: j.tpl, name: t?.name || j.tpl, icon: t?.icon || '🧩', status: j.status, at: j.at, by: j.by || null, done: made(j) + (j.status === 'building' ? 0 : extras(j)), total: t ? total(t) - (j.skip || []).length : made(j), roles: Object.keys(j.roles).length, cats: Object.keys(j.cats).length, channels: Object.keys(j.chans).length, failed: (j.failed || []).slice(0, 8), noPerms: j.noPerms || [], step: j.step || null, wait: j.wait || 0 };
+  return { trap: !!j.trap, tpl: j.tpl, name: t?.name || j.tpl, icon: t?.icon || '🧩', status: j.status, at: j.at, by: j.by || null, done: made(j) + (j.status === 'building' ? 0 : extras(j)), total: t ? total(t) - (j.skip || []).length : made(j), roles: Object.keys(j.roles).length, cats: Object.keys(j.cats).length, channels: Object.keys(j.chans).length, failed: (j.failed || []).slice(0, 8), noPerms: j.noPerms || [], step: j.step || null, wait: j.wait || 0 };
 }
 
 /** Peticiones propias: si Discord manda esperar mucho, se para y se sigue luego (en vez de quedarse colgado). */
@@ -231,6 +246,11 @@ function check(t, now, bot, job) {
 
 /** Permisos de cada canal: quién lo ve y quién puede escribir. */
 function overwrites(cat, ch, gid, job, bot) {
+  if (ch.use === TRAP) {
+    const all = bot.admin ? ~0n : bot.bits;
+    return [...require('./honeypot').openTo(gid).map((o) => ({ ...o, allow: String(BigInt(o.allow) & all), deny: String(BigInt(o.deny) & all) })),
+      { id: bot.id, type: 1, allow: String((SEE | P.SendMessages | P.EmbedLinks | P.AttachFiles | P.ManageMessages) & all), deny: '0' }];
+  }
   const closed = ch.ro ? (ch.type === 2 ? P.Connect : TALK) : 0n; // solo publica (o entra, si es de voz) el staff
   const staff = [...(job.high || ['dueno', 'admin']), ...(ch.ro && !cat.see ? (ch.type === 2 ? ['mod', 'soporte'] : ['mod']) : [])].filter((k) => Object.hasOwn(job.roles, k)).map((k) => job.roles[k]);
   const can = bot.admin ? ~0n : bot.bits;
@@ -275,12 +295,13 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null, s
     const spec = { roles: t.roles, cats: t.cats, style: t.style };
     if (!going) {
       const { prev, own, have, installed, moved } = compare(t, now, job);
+      const twice = await trapTwice(gid, t, now, have);
       const roles = Object.fromEntries(Object.entries(prev?.roles || {}).filter(([k, v]) => t.roles.some((r) => r.key === k) && now.roles.some((r) => r.id === v)));
-      const next = { tpl: t.id, by, at: Date.now(), status: 'building', roles, own: (prev?.own || []).filter((x) => now.roles.some((r) => r.id === x)), cats: {}, chans: {}, failed: [], noPerms: [], spec };
+      const next = { tpl: t.id, by, at: Date.now(), status: 'building', roles, own: (prev?.own || []).filter((x) => now.roles.some((r) => r.id === x)), cats: {}, chans: {}, failed: [], noPerms: [], spec, skip: twice };
       if (installed) {
         // Los roles que ya estaban se usan, pero no son del montaje: al deshacer se quedan
         for (const r of t.roles) { const x = next.roles[r.key] ? null : roleIn(now.roles, r); if (x) next.roles[r.key] = x.id; }
-        const off = new Set([...moved, ...(Array.isArray(skip) ? skip : []).map(String)]);
+        const off = new Set([...moved, ...twice, ...(Array.isArray(skip) ? skip : []).map(String)]);
         const keys = [...t.roles.map((r) => `r.${r.key}`).filter((k) => !next.roles[k.slice(2)]), ...t.cats.flatMap((c, ci) => [String(ci), ...c.ch.map((_, i) => `${ci}.${i}`)]).filter((k) => !have.cats[k] && !have.chans[k])];
         Object.assign(next, have, {
           add: true, sorted: true, config: prev?.config || null, ...(prev ? leftover(prev, have, now) : {}),
@@ -371,13 +392,14 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null, s
         if (!job.cats[ci]) {
           const twin = orphan(now.channels, (x) => x.type === CATEGORY && x.name === cat.name);
           // Si se añade a lo que ya había: justo detrás de la categoría anterior, no al final
-          let spot;
+          let spot = !ci && hasTrap(cat) ? 0 : undefined;
           for (let p = ci - 1; job.add && p >= 0 && spot === undefined; p--) spot = spots[p] ?? now.channels.find((x) => x.id === job.cats[p])?.position;
           const c = twin || await call(cat.name, () => rest.post(Routes.guildChannels(gid), { body: { name: cat.name, type: CATEGORY, permission_overwrites: overwrites(cat, { type: CATEGORY }, gid, job, bot), ...(spot === undefined ? {} : { position: spot }) }, reason }), (n) => n.channels.find((x) => !used.has(x.id) && x.type === CATEGORY && x.name === cat.name && !now.channels.some((y) => y.id === x.id)));
           if (!c) continue;
           used.add(c.id);
           job.cats[ci] = c.id;
           if (job.add) spots[ci] = spot;
+          if (!ci && hasTrap(cat)) job.top = true;
           await step(cat.name);
         }
         for (const [i, ch] of cat.ch.entries()) {
@@ -394,7 +416,9 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null, s
           await step(cat.name);
         }
       }
-      const set = await connect(gid, t, job);
+      if (job.top) await toTop(rest, client, gid, job.cats[0], reason);
+      const set = await connect(gid, t, job, new Set(now.channels.map((c) => c.id)));
+      if (set.honeypot?.channel) await armTrap(gid, set, job);
       for (const [m, v] of Object.entries(job.config || {})) set[m] = { ...v, ...set[m] };
       job.config = set;
       job.status = 'done';
@@ -410,8 +434,30 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null, s
   }
 }
 
+/** El canal trampa, arriba del todo: lo primero que encuentra un bot de raid. El resto de categorías sigue en su orden. */
+async function toTop(rest, client, gid, id, reason) {
+  const cats = (await live(client, gid)).channels.filter((c) => c.type === CATEGORY).sort((a, b) => a.position - b.position || (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
+  if (cats[0]?.id === id && cats[1]?.position > cats[0].position) return;
+  const order = [...cats.filter((c) => c.id === id), ...cats.filter((c) => c.id !== id)];
+  await rest.patch(Routes.guildChannels(gid), { body: order.map((c, i) => ({ id: c.id, position: i })), reason }).catch((e) => console.warn('[plantillas] orden', gid, e?.message || e));
+}
+
+/** Pone el aviso en el canal trampa y lo enciende. Sin aviso no se enciende: banearía a gente que no sabe nada. */
+async function armTrap(gid, set, job) {
+  const { loadConfig, patchModule } = require('../../config');
+  try {
+    const guild = await require('../../discord/client').hydrateGuild(gid, { force: true });
+    await require('./honeypot').publishWarning(guild, await loadConfig(gid), set.honeypot.channel);
+    if (!(await loadConfig(gid)).honeypot.enabled) { await patchModule(gid, 'honeypot', { enabled: true }); set.honeypot.enabled = true; }
+    job.trap = true;
+  } catch (err) {
+    console.warn('[plantillas] canal trampa', gid, err?.message || err);
+    job.failed.push(`Canal trampa sin encender: ${errText(err)}. Enciéndelo en el panel → Canal trampa`);
+  }
+}
+
 /** Rellena los ajustes de ASTRIX que estaban vacíos. Devuelve lo que ha puesto, para poder deshacerlo. */
-async function connect(gid, t, job) {
+async function connect(gid, t, job, before) {
   const { loadConfig, patchModule } = require('../../config');
   const cfg = await loadConfig(gid);
   const byUse = new Map(t.cats.flatMap((c, ci) => c.ch.map((x, i) => [x.use, job.chans[`${ci}.${i}`]])));
@@ -420,10 +466,13 @@ async function connect(gid, t, job) {
   const mods = {};
   for (const [path, value] of Object.entries(want)) {
     const [m, f] = path.split('.');
-    const cur = cfg[m]?.[f];
+    let cur = cfg[m]?.[f];
+    if (path === TRAP && cur && !before.has(cur)) cur = null; // apuntaba a un canal que ya no existe
     if (!cfg[m] || (Array.isArray(cur) ? cur.length : cur) || !(Array.isArray(value) ? value.length : value)) continue;
     (mods[m] = mods[m] || {})[f] = value;
   }
+  // Los roles de dueño y administración de la plantilla no llevan «Administrador»: sin esto, la trampa los banearía
+  if (mods.honeypot && !cfg.honeypot.exemptRoles?.length && want['general.adminRoles'].length) mods.honeypot.exemptRoles = want['general.adminRoles'];
   if (mods.logs && !cfg.logs.enabled) mods.logs.enabled = true; // vienen apagados: sin esto el canal nuevo se quedaría vacío
   for (const [m, partial] of Object.entries(mods)) await patchModule(gid, m, partial);
   return mods;
@@ -546,7 +595,8 @@ async function preview(interaction, t) {
   return message(interaction, {
     title: `${t.icon} ${t.name}`,
     head: [['cian', `▌ ${s.cats} CATEGORÍAS ▸ ${s.channels} CANALES ▸ ${s.roles} ROLES`], ['amarillo', '▌ TODAVÍA NO SE HA CREADO NADA']],
-    lines: [t.desc, '', ...tree, '', `**Roles:** ${t.roles.map((r) => r.name).join(' · ').slice(0, 700)}`, '', !gap?.installed ? '➕ Se añade a lo que ya tienes. No se borra nada.' : gap.total ? `➕ **Ya la tienes montada. Falta:** ${[...gap.roles, ...gap.cats].map((x) => (x.ch?.length ? `${x.name} (${x.ch.length})` : x.name)).join(' · ').slice(0, 500)}` : '✅ Ya la tienes montada y no le falta nada.'],
+    lines: [t.desc, '', ...tree, '', `**Roles:** ${t.roles.map((r) => r.name).join(' · ').slice(0, 700)}`, '', !gap?.installed ? '➕ Se añade a lo que ya tienes. No se borra nada.' : gap.total ? `➕ **Ya la tienes montada. Falta:** ${[...gap.roles, ...gap.cats].map((x) => (x.ch?.length ? `${x.name} (${x.ch.length})` : x.name)).join(' · ').slice(0, 500)}` : '✅ Ya la tienes montada y no le falta nada.',
+      gap?.trap ? '🍯 Lleva **canal trampa** encendido: a quien escriba ahí se le banea.' : gap?.hasTrap ? '🍯 Ya tienes canal trampa: no se crea otro.' : null],
     scene: t.scene, color: t.color, sub: [t.name, `${s.channels} canales y ${s.roles} roles listos para usar`], pills: [[`${s.cats} CATEGORÍAS`, t.color], [`${s.channels} CANALES`, t.color], [`${s.roles} ROLES`, t.color]],
     components: [row(gap?.installed ? (gap.total ? btn(`go:${t.id}`, 'Añadir lo que falta', '➕', 3) : null) : btn(`go:${t.id}`, 'Montar en mi servidor', '🚀', 3), btn('home', 'Ver otras', '↩️'))],
   });
@@ -567,6 +617,7 @@ function finished(interaction, j) {
     title: `✅ ${j.name}: ¡servidor montado!`,
     head: [['verde', `▌ ${j.roles} ROLES ▸ ${j.cats} CATEGORÍAS ▸ ${j.channels} CANALES`]],
     lines: ['**Lo que te toca a ti:**', '➜ 👑 Da los roles a tu gente: nadie los tiene todavía.', '➜ ✍️ Escribe las normas y el primer anuncio.', '➜ ⚙️ Mira el panel: registros, alertas y bienvenida ya apuntan a los canales nuevos, si no tenías otros puestos.',
+      j.trap ? '➜ 🍯 El **canal trampa** ya está encendido: a quien escriba ahí se le banea (menos dueño y administración). Avisa a tu staff.' : null,
       j.noPerms.length ? `\n⚠️ Sin todos sus permisos, porque ASTRIX no los tiene: ${j.noPerms.join(', ')}.` : null,
       j.failed.length ? `\n❌ No se ha podido crear: ${j.failed.join(' · ')}` : null],
     scene: t.scene, color: t.color, sub: ['Servidor montado', `Plantilla ${t.name}`], pills: [[`${j.channels} CANALES`, '#22C55E'], [`${j.roles} ROLES`, '#22C55E']],

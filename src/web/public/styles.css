@@ -1569,6 +1569,7 @@ html.i18n-wait #app { visibility: hidden; }
 @media (max-width: 900px) { .tpl-danger { padding: 16px; } .tpl-danger-top > .btn { width: 100%; } }
 
 .tpl-gap { max-height: 38vh; overflow: auto; display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line, #ffffff1a); border-radius: 14px; }
+.tpl-trap { margin: 12px 0 0; padding: 10px 12px; border: 1px solid rgba(245, 197, 24, .4); border-radius: 12px; background: rgba(245, 197, 24, .07); color: #fde68a; }
 .tpl-gap-c { display: grid; gap: 6px; }
 .tpl-gap .sub { padding-left: 26px; }
 .tpl-news { margin: 12px 0; text-align: left; }

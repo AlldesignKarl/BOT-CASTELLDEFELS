@@ -32,6 +32,7 @@ const chill = (...extra) => ({ since: 2, name: '🌙 ZONA CHILL', ch: ['#🌙 ch
 const USE = {
   'logs.channel': '🗂️ registros', 'security.alertChannel': '🚨 alertas-seguridad', 'welcome.channel': '🛬 bienvenidas', 'goodbye.channel': '🛫 despedidas',
   'suggestions.channel': '💡 sugerencias', 'tickets.panelChannel': '🎫✨ abrir-ticket', 'rules.channel': '📜 normas', 'verification.channel': '✅ verificación',
+  'honeypot.channel': '🚫 no-escribir', // canal trampa: se enciende solo al acabar de montar
 };
 
 const TEMPLATES = [
@@ -44,6 +45,7 @@ const TEMPLATES = [
       ['mecanico', '🔧 Mecánicos', '#94A3B8', null, true], ['banda', '🥷 Bandas', '#A855F7', null, true], ['whitelist', '🪪 Whitelist', '#14B8A6', null, false],
       ['civil', '🏙️ Ciudadano', '#CBD5E1', null, true], ['avisos', '🔔 Avisos de apertura', '#64748B', null, false]],
     cats: [
+      { since: 4, name: '🍯 HONEYPOT', ch: ['#🚫 no-escribir|⛔ Canal trampa: NO escribas aquí. Quien escriba será sancionado automáticamente.'] },
       info('!🟢 estado-servidor|Cuándo abrimos y cuándo cerramos', '!🔗 enlaces', '#✅ verificación'),
       { since: 3, name: '🔷 IMPORTANTE', ch: ['!🤫 spoilers|Un adelanto de lo que viene', '!🔨 actualizaciones|Lo que cambia en el servidor', '!📊 encuestas|Vota y decide', '!🏴‍☠️ black-list|Quién no puede entrar, y por qué', '#🟢 activity-check|Pasa por aquí cuando el staff lo pida'] },
       { name: '💬 COMUNIDAD', ch: ['#💬 general', '#📸 fotos-y-clips', '#🎭 buscar-rol|Encuentra gente para tus escenas', '#💡 sugerencias', '#🤖 comandos', '~🛋️ Sala de estar', '~🎧 Música'] },
@@ -168,7 +170,7 @@ const TEMPLATES = [
 const SEPS = ['┃', '・', '│', '»', '-', '', '┊〔{}〕'];
 const FRAMES = ['━━ {} ━━', '╭・{}', '【 {} 】', '▬▬ {} ▬▬', '{}', '{e}═══『{}』═══{e}'];
 /** Sube al añadir categorías o canales a las plantillas (con `since`): así se ofrecen a quien ya había personalizado la suya. */
-const VERSION = 3;
+const VERSION = 4;
 const STYLE = { sep: '┃', frame: '━━ {} ━━' };
 /** Con `{}` en el separador, el emoji va dentro; con `{e}` en el marco, el emoji va a los lados. */
 const join = (x, sep) => (!x.emoji ? x.label : sep.includes('{}') ? sep.replace('{}', () => x.emoji) + x.label : `${x.emoji}${sep}${x.label}`);

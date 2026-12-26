@@ -958,9 +958,12 @@
       h('p', `Se borran los ${d.job.channels} canales, las ${d.job.cats} categorías y los roles que creó.`),
       h('p', h('b', 'También se pierden los mensajes que se hayan escrito en esos canales.')),
       h('p.muted', 'Lo que tenías de antes no se toca.'), gateBox(gid, d)), { okText: 'Sí, deshacer', danger: true }).then((ok) => { if (ok) work(true); });
-    const build = (t) => modal(`Montar ${t.name}`, h('div',
+    /** Qué pasa con el canal trampa de la plantilla. */
+    const trapNote = (gap) => (gap?.trap ? h('p.tpl-trap', '🍯 ', h('span', 'Lleva canal trampa y se enciende solo: a quien escriba en «no-escribir» se le banea, menos al dueño y a la administración. Avisa a tu staff.'))
+      : gap?.hasTrap ? h('p.tpl-trap', '🍯 ', h('span', 'Este servidor ya tiene canal trampa, así que no se crea otro.')) : null);
+    const build = (t, gap) => modal(`Montar ${t.name}`, h('div',
       h('p', `Se van a crear ${t.roles} roles, ${t.cats} categorías y ${t.channels} canales en ${G.guild.name}.`),
-      h('p', 'Solo se añade: no se borra ni se cambia nada de lo que ya tienes. Después lo puedes deshacer.'), gateBox(gid, d)), { okText: 'Montar ahora' }).then((ok) => { if (ok) work(false, t.id); });
+      h('p', 'Solo se añade: no se borra ni se cambia nada de lo que ya tienes. Después lo puedes deshacer.'), trapNote(gap), gateBox(gid, d)), { okText: 'Montar ahora' }).then((ok) => { if (ok) work(false, t.id); });
     /** Ya montada: solo lo que falta, y se puede desmarcar lo que no quieras. */
     const addMissing = (t, gap) => {
       if (!gap.total) return modal(t.name, h('p', 'No falta nada: esta plantilla ya está entera en tu servidor.'), { okText: 'Entendido' });
@@ -981,12 +984,12 @@
         })];
       return modal(`Añadir lo que falta de ${t.name}`, h('div',
         h('p', 'Ya la tienes montada. Solo se crea lo que marques aquí; lo demás no se toca.'),
-        h('div.tpl-gap', rows), gate), { okText: 'Añadir a mi Discord' }).then((ok) => { if (ok) work(false, t.id, boxes.filter(([, x]) => !x.checked).map(([k]) => k)); });
+        h('div.tpl-gap', rows), trapNote(gap), gate), { okText: 'Añadir a mi Discord' }).then((ok) => { if (ok) work(false, t.id, boxes.filter(([, x]) => !x.checked).map(([k]) => k)); });
     };
     const mount = (t) => async (e) => busy(e.currentTarget, async () => {
       let gap;
       try { gap = await api('GET', `/guilds/${gid}/templates/${t.id}/missing`); } catch (err) { toast(err.message, 'error'); return; }
-      if (gap.installed) addMissing(t, gap); else build(t);
+      if (gap.installed) addMissing(t, gap); else build(t, gap);
     });
     const news = (t, add) => async (e) => busy(e.currentTarget, async () => {
       try { d.templates = (await api('POST', `/guilds/${gid}/templates/news`, { id: t.id, add })).templates; if (add) toast('Añadidas a tu plantilla'); await refresh(); } catch (err) { toast(err.message, 'error'); }

@@ -98,6 +98,9 @@ async function publishWarning(guild, cfg, channelId = cfg.honeypot.channel) {
   return ch;
 }
 
+/** Lo ve y puede escribir todo el mundo: si no, no caza a nadie. */
+const openTo = (gid) => ([{ id: gid, type: 0, allow: String(PermissionFlagsBits.ViewChannel | PermissionFlagsBits.SendMessages | PermissionFlagsBits.ReadMessageHistory), deny: String(PermissionFlagsBits.AddReactions | PermissionFlagsBits.CreatePublicThreads | PermissionFlagsBits.CreatePrivateThreads) }]);
+
 /** Crea el canal trampa arriba del todo, visible y con permiso para escribir para todos (si no, no caza a nadie). */
 async function createChannel(guild, cfg) {
   const created = await guild.client.rest.post(Routes.guildChannels(guild.id), {
@@ -106,7 +109,7 @@ async function createChannel(guild, cfg) {
       type: ChannelType.GuildText,
       position: 0,
       topic: '⛔ Canal trampa: NO escribas aquí. Quien escriba será sancionado automáticamente.',
-      permission_overwrites: [{ id: guild.id, type: 0, allow: String(PermissionFlagsBits.ViewChannel | PermissionFlagsBits.SendMessages | PermissionFlagsBits.ReadMessageHistory), deny: String(PermissionFlagsBits.AddReactions | PermissionFlagsBits.CreatePublicThreads | PermissionFlagsBits.CreatePrivateThreads) }],
+      permission_overwrites: openTo(guild.id),
     },
     reason: 'Canal trampa (honeypot)',
   });
@@ -546,4 +549,4 @@ function prime(gid, channel, last) {
   cursors.set(gid, { channel, last: last || '0' });
 }
 
-module.exports = { poll, cursorOf, prime, warningPayload, publishWarning, createChannel, isExempt, forget, ACTION_TEXT };
+module.exports = { openTo, poll, cursorOf, prime, warningPayload, publishWarning, createChannel, isExempt, forget, ACTION_TEXT };
