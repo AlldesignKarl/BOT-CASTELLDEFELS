@@ -58,10 +58,14 @@ async function work(client, gid, cfg, job) {
     const count = (uid, k, n = 1) => { const c = total.get(uid) || { created: 0, deleted: 0, edited: 0, failed: 0 }; c[k] += n; total.set(uid, c); };
     const removed = new Set(batch.filter((e) => e.action_type === DELETE).map((e) => e.target_id));
     const made = new Set(batch.filter((e) => e.action_type === CREATE).map((e) => e.target_id));
+    // Crear o borrar muchos canales seguidos podría hacer que otro bot de seguridad banee a ASTRIX
+    const n = batch.filter((e) => (e.action_type === CREATE && !removed.has(e.target_id)) || (e.action_type === DELETE && !made.has(e.target_id))).length;
+    const stop = n ? await require('./botOrder').blocked(client, gid, n) : null;
+    if (stop) job.stop = stop;
 
     await Promise.all([
       ...batch.filter((e) => e.action_type === CREATE && !removed.has(e.target_id)).map(async (e) => {
-        count(e.user_id, (await quick(client.rest.delete(Routes.channel(e.target_id), reason))) ? 'created' : 'failed');
+        count(e.user_id, !stop && (await quick(client.rest.delete(Routes.channel(e.target_id), reason))) ? 'created' : 'failed');
       }),
       ...edits(batch.filter((e) => !removed.has(e.target_id) && !made.has(e.target_id))).map(async (x) => {
         const ok = await quick(undo(client, x));
@@ -71,11 +75,11 @@ async function work(client, gid, cfg, job) {
 
     const gone = batch.filter((e) => e.action_type === DELETE && !made.has(e.target_id));
     if (gone.length) {
-      const back = await bringBack(client, gid, gone);
+      const back = stop ? new Set() : await bringBack(client, gid, gone);
       for (const e of gone) count(e.user_id, back.has(e.target_id) ? 'deleted' : 'failed');
     }
   }
-  await tell(client, gid, cfg, total);
+  await tell(client, gid, cfg, total, job.stop);
 }
 
 /** Junta los cambios de cada canal: lo que vale es cómo estaba antes del primero. */
@@ -150,7 +154,7 @@ async function bringBack(client, gid, gone) {
   return back;
 }
 
-async function tell(client, gid, cfg, total) {
+async function tell(client, gid, cfg, total, stop = null) {
   const guard = require('./guard');
   for (const [uid, c] of total) {
     const done = c.created + c.deleted + c.edited;
@@ -168,7 +172,7 @@ async function tell(client, gid, cfg, total) {
         c.deleted ? `➜ ♻️ **Borrados que han vuelto:** ${c.deleted}` : null,
         c.created ? `➜ 🗑️ **Creados que he borrado:** ${c.created}` : null,
         c.edited ? `➜ ↩️ **Editados que he dejado como estaban:** ${c.edited}` : null,
-        c.failed ? `➜ ❌ **Sin poder deshacer:** ${c.failed}. Mira que ASTRIX tenga Administrador y su rol arriba del todo.` : null,
+        c.failed && stop ? `➜ 🛑 **Sin deshacer:** ${c.failed}. ${stop}` : c.failed ? `➜ ❌ **Sin poder deshacer:** ${c.failed}. Mira que ASTRIX tenga Administrador y su rol arriba del todo.` : null,
         c.deleted ? '💬 Los mensajes de un canal borrado no se pueden recuperar.' : null,
         '🔓 Para volver a tocar canales hay que abrir el servidor: `/desbloqueo servidor`.',
       ],

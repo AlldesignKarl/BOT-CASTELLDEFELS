@@ -759,16 +759,34 @@
   }
 
   // ───────── Plantillas de servidor (Premium) ─────────
-  /** Aviso de los bots que pueden banear a ASTRIX. `ask`: hay que marcar la casilla para poder seguir. */
-  function rivalBox(bots, ask = true) {
-    if (!bots?.length) return null;
-    const tick = h('input', { type: 'checkbox', onchange: () => sync() });
-    const el = h('div.callout.warn.rival', h('div.callout-icon', '⚠️'), h('div.grow',
-      h('b', 'Hay bots que pueden banear a ASTRIX'), h('p', { translate: 'no' }, bots.join(' · ')),
-      h('p', 'Pueden tomar tantos cambios seguidos por un ataque, y algunos lo banean en todos sus servidores a la vez. Pon a ASTRIX en su lista blanca o quítalos antes.'),
-      ask ? h('label.tpl-chk', tick, 'Ya lo he hecho') : null));
-    const sync = () => { const b = el.closest('.modal')?.querySelector('.btns .btn:last-child'); if (b && ask) b.disabled = !tick.checked; };
-    if (ask) queueMicrotask(sync);
+  /**
+   * ASTRIX no crea ni borra nada mientras haya bots que puedan banearlo por ello. Bloquea el botón del aviso
+   * hasta que esté por encima de ellos. `more()`: otra condición para poder pulsar el botón.
+   */
+  function gateBox(gid, holder, more = () => true) {
+    const el = h('div.gate');
+    const sync = () => { const b = el.closest('.modal')?.querySelector('.btns .btn:last-child'); if (b) b.disabled = !holder.gate?.ok || !more(); };
+    const draw = () => {
+      const g = holder.gate || { above: [], global: [], below: [], error: true };
+      const again = h('button.btn.small', { type: 'button', onclick: (e) => busy(e.currentTarget, async () => {
+        try { holder.gate = (await api('GET', `/guilds/${gid}/bot-order`)).gate; } catch (err) { toast(err.message, 'error'); return; }
+        toast(holder.gate.ok ? 'Todo listo: ya puedes seguir' : 'Todavía no se puede', holder.gate.ok ? 'ok' : 'error');
+        setTimeout(draw);
+      }) }, '🔄 Comprobar otra vez');
+      const names = (l) => h('p.gate-bots', { translate: 'no' }, l.map((n) => h('span.badge', `🤖 ${n}`)));
+      el.replaceChildren(...(g.ok
+        ? g.below.length ? [h('div.callout.ok', h('div.callout-icon', '✅'), h('div.grow', h('b', 'ASTRIX está por encima de los demás bots'), h('p', 'Aquí no pueden banearlo. Si alguno tiene lista negra global, quítalo antes: podría banearlo en otros servidores.'), names(g.below)))] : []
+        : [h('div.callout.danger', h('div.callout-icon', '🛑'), h('div.grow',
+          h('b', 'ASTRIX no hará nada todavía'),
+          g.error ? h('p', 'No he podido comprobar qué bots hay en el servidor.') : null,
+          g.above.length ? [h('p', 'Estos bots están por encima y podrían banearlo:'), names(g.above), h('p', 'En Discord: Ajustes del servidor → Roles, y arrastra el rol de ASTRIX por encima de todos.')] : null,
+          g.global.length ? [h('p', 'Estos tienen lista negra global. Aunque ASTRIX esté por encima, pueden banearlo en los demás servidores. Quítalos antes:'), names(g.global)] : null,
+          again))]));
+      sync();
+    };
+    el.sync = sync;
+    draw();
+    setTimeout(sync);
     return el;
   }
   /** El mismo nombre que pondrá el bot. */
@@ -910,7 +928,7 @@
       let job;
       try {
         for (;;) {
-          job = (await api('POST', `/guilds/${gid}/templates/${undoing ? 'undo' : 'build'}`, { ...(id ? { id } : {}), okBots: true })).job;
+          job = (await api('POST', `/guilds/${gid}/templates/${undoing ? 'undo' : 'build'}`, id ? { id } : {})).job;
           id = undefined;
           const pct = undoing ? 100 - Math.round((job.done / start) * 100) : Math.round((job.done / job.total) * 100);
           fill.style.width = `${pct}%`;
@@ -938,10 +956,10 @@
     const undo = () => modal('↩️ Deshacer la plantilla', h('div',
       h('p', `Se borran los ${d.job.channels} canales, las ${d.job.cats} categorías y los roles que creó.`),
       h('p', h('b', 'También se pierden los mensajes que se hayan escrito en esos canales.')),
-      h('p.muted', 'Lo que tenías de antes no se toca.'), rivalBox(d.bots)), { okText: 'Sí, deshacer', danger: true }).then((ok) => { if (ok) work(true); });
+      h('p.muted', 'Lo que tenías de antes no se toca.'), gateBox(gid, d)), { okText: 'Sí, deshacer', danger: true }).then((ok) => { if (ok) work(true); });
     const build = (t) => modal(`Montar ${t.name}`, h('div',
       h('p', `Se van a crear ${t.roles} roles, ${t.cats} categorías y ${t.channels} canales en ${G.guild.name}.`),
-      h('p', 'Solo se añade: no se borra ni se cambia nada de lo que ya tienes. Después lo puedes deshacer.'), rivalBox(d.bots)), { okText: 'Montar ahora' }).then((ok) => { if (ok) work(false, t.id); });
+      h('p', 'Solo se añade: no se borra ni se cambia nada de lo que ya tienes. Después lo puedes deshacer.'), gateBox(gid, d)), { okText: 'Montar ahora' }).then((ok) => { if (ok) work(false, t.id); });
 
     /** Eliminar todos los canales: por tandas, y se puede parar en cualquier momento. */
     const wipeAll = async (word) => {
@@ -956,7 +974,7 @@
       try {
         let job;
         do {
-          job = (await api('POST', `/guilds/${gid}/wipe`, word ? { word, okBots: true } : {})).job;
+          job = (await api('POST', `/guilds/${gid}/wipe`, word ? { word } : {})).job;
           word = null;
           start = job.total;
           const pct = Math.round(((job.total - job.left) / job.total) * 100);
@@ -984,15 +1002,13 @@
     const askWipe = () => {
       const n = G.channels?.length;
       const inp = h('input.input', { type: 'text', autocomplete: 'off', autocapitalize: 'characters', 'aria-label': 'Escribe BORRAR para confirmar' });
+      const gate = gateBox(gid, d, () => inp.value.trim().toUpperCase() === 'BORRAR');
+      inp.addEventListener('input', gate.sync);
       const p = modal('🗑️ Eliminar todos los canales', h('div.tpl-form',
         h('p', 'Se eliminan todos los canales y categorías de ', h('b', { translate: 'no' }, G.guild.name), n ? h('span', ` (unos ${n})`) : null, '.'),
         h('p', h('b', 'Los mensajes se pierden para siempre: la copia no los guarda.')),
         h('p.muted', 'Los roles y los miembros no se tocan. Antes se guarda una copia para poder recuperar los canales con sus permisos.'),
-        h('label.tpl-f', h('span', 'Para confirmar, escribe ', h('b', { translate: 'no' }, 'BORRAR')), inp), rivalBox(d.bots)), { okText: 'Eliminar todos', danger: true });
-      const ok = inp.closest('.modal').querySelector('.btns .btn.danger');
-      const tick = inp.closest('.modal').querySelector('.rival input');
-      const sync = () => { ok.disabled = inp.value.trim().toUpperCase() !== 'BORRAR' || !!(tick && !tick.checked); };
-      inp.addEventListener('input', sync); tick?.addEventListener('change', sync); setTimeout(sync);
+        h('label.tpl-f', h('span', 'Para confirmar, escribe ', h('b', { translate: 'no' }, 'BORRAR')), inp), gate), { okText: 'Eliminar todos', danger: true });
       p.then((yes) => { if (yes) wipeAll(inp.value); });
     };
     const dangerBox = () => h('section.tpl-danger',
@@ -2124,7 +2140,7 @@
     const restoreAll = async (id) => {
       const sum = { roles: 0, channels: 0, config: 0, failed: [], noPerms: [] };
       for (let i = 0; i < 12; i++) {
-        const r = await api('POST', `${url}/${id}/restore`, {});
+        const r = await api('POST', `${url}/${id}/restore`, { more: i > 0 });
         sum.roles += r.roles; sum.channels += r.channels; sum.config += r.config; sum.failed = r.failed; sum.noPerms.push(...r.noPerms);
         if (!r.left || !(r.roles + r.channels)) break;
         toast(`Recuperando… quedan ${r.left}`);
@@ -2140,7 +2156,7 @@
         h('p', 'Se vuelven a crear con sus permisos y en su sitio. No se borra ni se cambia nada de lo que hay ahora.'),
         d.channels.length ? h('div.bk-miss', h('b', `Canales (${d.channels.length})`), h('div', d.channels.slice(0, 40).map((c) => h('span.bk-tag', `${ICON[c.type] || '#'} ${c.name}`)), d.channels.length > 40 ? h('span.bk-tag', `+${d.channels.length - 40}`) : null)) : null,
         d.roles.length ? h('div.bk-miss', h('b', `Roles (${d.roles.length})`), h('div', d.roles.slice(0, 40).map((r) => h('span.bk-tag', `@${r.name}`)), d.roles.length > 40 ? h('span.bk-tag', `+${d.roles.length - 40}`) : null)) : null,
-        h('p.help', 'Los mensajes de esos canales no se pueden recuperar, y los roles hay que volver a darlos a la gente.'), rivalBox(d.bots, false)), {
+        h('p.help', 'Los mensajes de esos canales no se pueden recuperar, y los roles hay que volver a darlos a la gente.'), gateBox(guildId, d)), {
         okText: `Recuperar ${n}`,
         onOk: async () => {
           const r = await restoreAll(b.id);

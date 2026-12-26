@@ -1568,10 +1568,11 @@ html.i18n-wait #app { visibility: hidden; }
 .tpl-run .btn { margin-top: 8px; }
 @media (max-width: 900px) { .tpl-danger { padding: 16px; } .tpl-danger-top > .btn { width: 100%; } }
 
-.rival { margin: 14px 0 0; }
-.rival p { margin: 5px 0; }
-.rival .tpl-chk { margin-top: 8px; font-weight: 600; }
-.tpl-form .rival { margin: 0; }
+.gate .callout { margin: 14px 0 0; }
+.tpl-form .gate .callout { margin: 0; }
+.gate p { margin: 6px 0; }
+.gate-bots { display: flex; gap: 6px; flex-wrap: wrap; }
+.gate .btn { margin-top: 8px; }
 
 /* Lista negra global */
 .bl { display: grid; gap: 16px; }

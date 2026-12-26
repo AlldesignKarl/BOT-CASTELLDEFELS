@@ -134,22 +134,6 @@ async function botPerms(client, gid, roles) {
   return { id, admin: !!(bits & P.Administrator), bits };
 }
 
-/**
- * Otros bots que pueden banear a ASTRIX. Los de seguridad toman por un ataque que un bot cree o borre muchos
- * canales o roles seguidos, y algunos (XN PROTECT) lo banean a la vez en todos los servidores donde están.
- */
-function rivalsIn(roles, botId) {
-  return roles.filter((r) => r.managed && r.tags?.bot_id && r.tags.bot_id !== botId && big(r.permissions) & (P.Administrator | P.BanMembers)).map((r) => r.name).slice(0, 15);
-}
-async function rivals(client, gid) {
-  const id = client.user?.id || (await client.rest.get(Routes.user('@me'))).id;
-  return rivalsIn(await client.rest.get(Routes.guildRoles(gid)), id);
-}
-/** No se empieza sin que quien lo pide haya visto el aviso. */
-function checkRivals(names, ok) {
-  if (names.length && !ok) throw new Error(`En este servidor hay bots que pueden banear a ASTRIX al ver tantos cambios seguidos: ${names.join(', ')}. Pon a ASTRIX en su lista blanca o quítalos antes, y confírmalo.`);
-}
-
 async function live(client, gid) {
   const [channels, roles] = await Promise.all([client.rest.get(Routes.guildChannels(gid)), client.rest.get(Routes.guildRoles(gid))]);
   return { channels: channels.filter((c) => !c.thread_metadata), roles };
@@ -185,7 +169,7 @@ function overwrites(cat, ch, gid, job, bot) {
  * Monta la plantilla (o sigue la que se quedó a medias). `ms`: tiempo máximo de esta pasada.
  * Devuelve el trabajo: status 'done', o 'building' si falta (se llama otra vez).
  */
-async function build(client, gid, { id, by = null, ms = 40_000, onStep = null, okBots = false } = {}) {
+async function build(client, gid, { id, by = null, ms = 40_000, onStep = null } = {}) {
   const until = Date.now() + ms;
   let job = await getJob(gid);
   const going = job && ['building', 'undoing'].includes(job.status);
@@ -196,9 +180,9 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null, o
   if ((await require('./lockdown').status(gid)).guild) throw new Error('El servidor está cerrado por el modo de emergencia. Ábrelo antes de montar la plantilla.');
   if (!(await db.lock(lockKey(gid), ms + 20_000))) throw new Error('Ya se está montando. Espera unos segundos.');
   try {
+    await require('./botOrder').ensure(client, gid, { fresh: !going });
     const now = await live(client, gid);
     const bot = await botPerms(client, gid, now.roles);
-    if (!going) checkRivals(rivalsIn(now.roles, bot.id), okBots);
     if (!going) job = { tpl: t.id, by, at: Date.now(), status: 'building', roles: {}, own: [], cats: {}, chans: {}, failed: [], noPerms: [], ...(t.custom ? { spec: { roles: t.roles, cats: t.cats, style: t.style } } : {}) };
     job.high = t.roles.filter((r) => r.perms === 'alta').map((r) => r.key);
     check(t, now, bot, job);
@@ -335,14 +319,14 @@ async function disconnect(gid, mods) {
 }
 
 /** Borra SOLO lo que creó la plantilla. Igual que build: si falta algo, se llama otra vez. */
-async function undo(client, gid, { by = null, ms = 40_000, onStep = null, okBots = false } = {}) {
+async function undo(client, gid, { by = null, ms = 40_000, onStep = null } = {}) {
   const until = Date.now() + ms;
   if (!(await getJob(gid))) throw new Error('No hay ninguna plantilla que deshacer.');
   if (!(await db.lock(lockKey(gid), ms + 20_000))) throw new Error('Ya se está montando o deshaciendo. Espera unos segundos.');
   try {
     const job = await getJob(gid);
     if (!job) throw new Error('No hay ninguna plantilla que deshacer.');
-    if (job.status !== 'undoing') checkRivals(await rivals(client, gid), okBots);
+    await require('./botOrder').ensure(client, gid, { fresh: job.status !== 'undoing' });
     if (job.status !== 'undoing') { job.status = 'undoing'; job.failed = []; await disconnect(gid, job.config); job.config = null; }
     job.wait = 0;
     await saveJob(gid, job);
@@ -476,18 +460,6 @@ const paused = (interaction, j) => message(interaction, {
   components: [row(j.status === 'undoing' ? btn('undook', 'Seguir deshaciendo', '▶️', 3) : btn('more', 'Seguir', '▶️', 3), j.status === 'undoing' ? null : btn('undo', 'Deshacer', '↩️'))],
 });
 
-const RIVALS = (names) => `⚠️ **Ojo con estos bots: ${names.join(', ')}**\nPueden tomar tantos cambios seguidos por un ataque y banear a ASTRIX, algunos en todos sus servidores a la vez. Ponlo en su **lista blanca** o quítalos antes de seguir.`;
-
-/** Si hay otros bots que pueden banear a ASTRIX, avisa antes de empezar. */
-async function start(interaction, id) {
-  const names = await rivals(interaction.client, interaction.guildId).catch(() => []);
-  if (!names.length) return run(interaction, false, id);
-  return interaction.editReply(await message(interaction, {
-    title: '🛑 Antes de montar', head: [['amarillo', '▌ TODAVÍA NO SE HA CREADO NADA']], lines: [RIVALS(names)],
-    components: [row(btn(`gook:${id}`, 'Ya está en su lista blanca', '✅', 3), btn('home', 'Volver', '↩️'))],
-  }));
-}
-
 async function run(interaction, undoing, id = null) {
   const gid = interaction.guildId;
   let last = 0;
@@ -499,7 +471,7 @@ async function run(interaction, undoing, id = null) {
     const p = publicJob(j);
     sending = sending.then(async () => interaction.editReply(await progress(interaction, p, undoing))).catch(() => {});
   };
-  const opts = { by: interaction.user.username, ms: 42_000, onStep, okBots: true }; // el aviso ya ha salido antes del botón
+  const opts = { by: interaction.user.username, ms: 42_000, onStep };
   let out;
   try {
     const j = undoing ? await undo(interaction.client, gid, opts) : await build(interaction.client, gid, { ...opts, id });
@@ -507,7 +479,8 @@ async function run(interaction, undoing, id = null) {
       out = await message(interaction, { title: '↩️ Plantilla deshecha', lines: ['He borrado los canales y roles que había creado. Lo tuyo sigue igual.', j.failed.length ? `❌ Sin poder borrar: ${j.failed.length} (${j.failed[0]})` : null], components: [row(btn('home', 'Ver plantillas', '🧩'))] });
     } else out = await (j.status === 'done' ? finished : paused)(interaction, publicJob(j));
   } catch (err) {
-    out = await message(interaction, { title: '❌ No se ha podido', lines: [err.message], components: [row(btn('home', 'Volver', '↩️'))] });
+    const again = err.gate ? btn(undoing ? 'undook' : id ? `go:${id}` : 'more', 'Comprobar otra vez', '🔄', 3) : null;
+    out = await message(interaction, { title: err.gate ? '🛑 Primero, los otros bots' : '❌ No se ha podido', lines: [err.message], components: [row(again, btn('home', 'Volver', '↩️'))] });
   }
   await sending;
   return interaction.editReply(out).catch((e) => console.error('[plantilla] mensaje', e?.message || e)); // al deshacer puede haberse borrado este canal
@@ -532,17 +505,15 @@ const components = {
       const t = await resolve(interaction.guildId, interaction.values[0]);
       return interaction.editReply(await (t ? preview(interaction, t) : home(interaction)));
     }
-    if (action === 'go') return start(interaction, args[0]);
-    if (action === 'gook') return run(interaction, false, args[0]);
+    if (action === 'go') return run(interaction, false, args[0]);
     if (action === 'more') return run(interaction, false);
     if (action === 'undook') return run(interaction, true);
     if (action === 'undo') {
       const j = publicJob(await getJob(interaction.guildId));
       if (!j) return interaction.editReply(await home(interaction));
-      const names = await rivals(interaction.client, interaction.guildId).catch(() => []);
       return interaction.editReply(await message(interaction, {
         title: `↩️ ¿Deshacer ${j.icon} ${j.name}?`,
-        lines: [`Se borran los **${j.channels} canales**, **${j.cats} categorías** y los roles que creó la plantilla.`, '', '⚠️ También se pierden los **mensajes** que se hayan escrito en esos canales.', '✅ Lo que tenías de antes no se toca.', names.length ? `\n${RIVALS(names)}` : null],
+        lines: [`Se borran los **${j.channels} canales**, **${j.cats} categorías** y los roles que creó la plantilla.`, '', '⚠️ También se pierden los **mensajes** que se hayan escrito en esos canales.', '✅ Lo que tenías de antes no se toca.'],
         components: [row(btn('undook', 'Sí, deshacer', '🗑️', 4), btn('home', 'No, dejarlo', '↩️'))],
       }));
     }
@@ -550,4 +521,4 @@ const components = {
   },
 };
 
-module.exports = { rivals, rivalsIn, checkRivals, lockKey, live, botPerms, restFor, waitOf, errText, list, customize, resolve, find, getJob, publicJob, build, undo, command, components, REASON, TEMPLATES, sizes };
+module.exports = { lockKey, live, botPerms, restFor, waitOf, errText, list, customize, resolve, find, getJob, publicJob, build, undo, command, components, REASON, TEMPLATES, sizes };

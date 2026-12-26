@@ -203,13 +203,15 @@ async function cleanBotMess(client, gid, cfg, uid, windowMs) {
   for (const w of await client.rest.get(Routes.guildWebhooks(gid)).catch(() => [])) {
     if (w.user?.id === uid && snowflakeTime(w.id) > since) await client.rest.delete(Routes.webhook(w.id), why).then(() => { hooks++; }).catch(() => {});
   }
-  for (const id of made) await client.rest.delete(Routes.channel(id), why).then(() => { channels++; }).catch(() => {});
-  if (!channels && !hooks) return null;
+  // Borrar muchos canales seguidos también puede parecerle un ataque a otro bot de seguridad
+  const stop = made.size ? await require('./botOrder').blocked(client, gid, made.size) : null;
+  if (!stop) for (const id of made) await client.rest.delete(Routes.channel(id), why).then(() => { channels++; }).catch(() => {});
+  if (!channels && !hooks && !stop) return null;
   await alert(client, cfg, {
     gid,
     title: '🧹 Basura del ataque borrada',
     head: head('LIMPIEZA TRAS EL ATAQUE', null, `${channels} CANALES · ${hooks} WEBHOOKS`),
-    lines: [`He borrado **${channels} canal(es)** y **${hooks} webhook(s)** que había creado el bot <@${uid}>.`],
+    lines: [`He borrado **${channels} canal(es)** y **${hooks} webhook(s)** que había creado el bot <@${uid}>.`, stop ? `🛑 **Quedan ${made.size} canales por borrar.** ${stop}` : null],
   });
   return { channels, hooks };
 }
@@ -226,6 +228,14 @@ async function recoverNuke(client, gid, cfg, uid, windowMs) {
     for (const e of r.audit_log_entries || []) if (e.user_id === uid && e.action_type === type && snowflakeTime(e.id) > since) gone.add(e.target_id);
   }
   if (!gone.size) return null;
+  const stop = await require('./botOrder').blocked(client, gid, gone.size);
+  if (stop) {
+    await alert(client, cfg, {
+      gid, title: '🛑 No he recuperado lo borrado', head: head('RECUPERACIÓN EN ESPERA', null, 'HAY BOTS QUE PODRÍAN BANEAR A ASTRIX', false),
+      lines: [`Faltan **${gone.size}** canales o roles, pero crear tantos seguidos podría hacer que baneen a ASTRIX.`, '', stop, '', '♻️ Después, recupéralos en Panel → Seguridad → «Copia de seguridad» → «Ver y recuperar».'],
+    });
+    return null;
+  }
   const sum = { roles: 0, channels: 0, failed: [], noPerms: [] };
   let last;
   // Discord frena la creación de muchos canales seguidos: por tandas (lo ya creado no se repite)

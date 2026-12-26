@@ -148,7 +148,9 @@ async function remapConfig(gid, map) {
  * Vuelve a crear lo que falta. `only` (Set de IDs) limita a lo que se ha borrado en un ataque.
  * Si se acaba el tiempo devuelve `left` y se puede seguir: lo ya creado no se repite.
  */
-async function restore(client, gid, id, { only = null, by = null, ms = 40_000 } = {}) {
+async function restore(client, gid, id, { only = null, by = null, ms = 40_000, more = false, auto = false } = {}) {
+  // `auto`: tras un ataque; quien llama ya ha mirado si es seguro (botOrder.blocked)
+  if (!auto) await require('./botOrder').ensure(client, gid, { fresh: !more });
   if (!(await db.lock(lockKey(gid), 120_000))) throw new Error('Ya se está recuperando este servidor. Espera un momento.');
   try {
     const until = Date.now() + ms;
@@ -228,7 +230,7 @@ async function restoreDeleted(client, gid, ids, { ms = 40_000 } = {}) {
     const snap = await load(gid, meta.id).catch(() => null);
     const here = snap ? [...snap.roles, ...snap.channels].filter((x) => want.has(x.id) && !x.managed).map((x) => x.id) : [];
     if (!here.length) continue;
-    const r = await restore(client, gid, meta.id, { only: new Set(here), by: 'antinuke', ms });
+    const r = await restore(client, gid, meta.id, { only: new Set(here), by: 'antinuke', ms, auto: true });
     for (const k of ['roles', 'channels', 'left']) total[k] += r[k];
     total.failed.push(...r.failed);
     total.noPerms.push(...r.noPerms);
