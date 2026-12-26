@@ -1,9 +1,11 @@
 /**
  * Plantillas de servidor (ASTRIX Premium): qué roles, categorías y canales lleva cada una.
  *
- * Roles:    [clave, nombre, color, permisos (alta | mod | sop | null), separado en la lista]
+ * Roles:    [clave, nombre, color, permisos (alta | mod | sop | null), separado en la lista, en qué versión llegó]
+ *           Sin emoji (el nombre empieza por un espacio) son rayas para separar la lista de roles.
  * Canales:  '#' texto · '!' texto donde solo publica el staff · '~' voz · '^' voz donde solo entra el staff
  *           (a los demás los mueven ellos).  Con '|' va la descripción, o el máximo de gente si es de voz.
+ *           En los de solo staff, tras otro '|', los roles que además pueden escribir.
  * Categoría con `see`: solo la ven esos roles (más el dueño y la administración).
  * `since`: en qué versión llegó; `add`: canales que ganó una categoría que ya existía.
  * `USE`: qué ajuste de ASTRIX se rellena con cada canal, si estaba vacío.
@@ -35,18 +37,49 @@ const USE = {
   'honeypot.channel': '🚫 no-escribir', // canal trampa: se enciende solo al acabar de montar
 };
 
+/** Además de moderación y soporte: quién es del equipo (entra en los canales del staff y ASTRIX lo trata como tal). */
+const TEAM = { mod: ['mod', 'dirEje', 'dirAdm', 'modJefe'], sop: ['soporte', 'dirAdmP', 'encSoporte', 'soporteP'] };
+const CORPS = [
+  ['cnp', '🚓', 'CNP', '#3498DB'], ['pmm', '🚔', 'PMM', '#1ABC9C'], ['gc', '💂', 'GC', '#2ECC71'], ['summa', '🚑', 'SUMMA', '#95A5A6'],
+  ['bomb', '🚒', 'bomberos', '#E74C3C'], ['pc', '🚚', 'protección civil', '#E67E22'], ['cons', '🛻', 'conservación', '#F1C40F'], ['fae', '🪖', 'FAE', '#65A30D'],
+];
+const corps = (...ks) => ks.flatMap((k) => [`j_${k}`, `m_${k}`]);
+const line = (key, text) => [key, ` ───── ${text} ─────`, '#2B2D31', null, false, 5];
+/** Roles de la plantilla de rol, del más alto al más bajo. Los que no llevan versión son los de siempre. */
+const RP_ROLES = [
+  ['fundador', '👑 Fundador', '#E6B422', 'alta', true, 5], ['cofundador', '🤝 Co-fundador', '#1E90FF', 'alta', true, 5], STAFF[0], ['codueno', '🌐 Co-dueño', '#9B7BFF', 'alta', true, 5],
+  ['fundacion', '🏛️ Fundación', '#0E86D4', null, true, 5], ['manager', '♨️ Manager', '#C1121F', 'alta', true, 5], STAFF[1], ['dev', '🧪 Developer', '#2D9C5A', null, true, 5],
+  line('l_staff', 'STAFF'),
+  ['dirEje', '💼 Director ejecutivo', '#7B3F00', 'mod', true, 5], ['dirAdm', '💎 Director administrativo', '#0EA5E9', 'mod', true, 5], ['dirAdmP', '💎 Director administrativo en prácticas', '#38A3D9', 'sop', true, 5],
+  ['modJefe', '🔧 Moderador jefe', '#71368A', 'mod', true, 5], STAFF[2], ['encSoporte', '🦺 Encargado de soporte', '#FF8C00', 'sop', true, 5], STAFF[3], ['soporteP', '🦺 Soporte en prácticas', '#FFB347', null, true, 5],
+  ['equipo', '🛡️ Equipo administrativo', '#3498DB', null, false, 5], ['tickets', '🎫 Permiso tickets', '#F1C40F', null, false, 5],
+  line('l_enc', 'ENCARGADOS'),
+  ['encAper', '🚪 Encargado de aperturas', '#3498DB', null, true, 5], ['encLegal', '🚨 Encargado facciones legales', '#2ECC71', null, true, 5], ['eqLegal', '🚨 Equipo facciones legales', '#2ECC71', null, true, 5],
+  ['encIlegal', '⛓️ Encargado facciones ilegales', '#992D22', null, true, 5], ['eqIlegal', '⛓️ Equipo facciones ilegales', '#992D22', null, true, 5],
+  ['encDis', '🎨 Encargado de diseño', '#206694', null, true, 5], ['disen', '🎨 Diseñadores', '#206694', null, true, 5],
+  line('l_corp', 'CORPORACIONES'),
+  ['jefe', '⭐ Jefe de facción', '#F59E0B', null, true],
+  ...CORPS.flatMap(([k, e, n, c]) => [[`j_${k}`, `${e} Jefatura ${n}`, c, null, true, 5], [`m_${k}`, `${e} Miembro ${n}`, c, null, true, 5]]),
+  ['policia', '🚓 Policía', '#2F6BFF', null, true], ['sheriff', '🤠 Sheriff', '#B45309', null, true], ['bomberos', '🚒 Bomberos', '#EF4444', null, true], ['ems', '🚑 Sanitarios', '#EC4899', null, true],
+  ['obras', '🚧 Obras públicas', '#F97316', null, true], ['mecanico', '🔧 Mecánicos', '#94A3B8', null, true], ['banda', '🥷 Bandas', '#A855F7', null, true],
+  line('l_ciu', 'CIUDADANÍA'),
+  ['verif', '✅ Verificado', '#22C55E', null, false, 5], ['whitelist', '🪪 Whitelist', '#14B8A6', null, false], ['civil', '🏙️ Ciudadano', '#CBD5E1', null, true], ['impuestos', '💶 Impuestos', '#3F6212', null, false, 5],
+  ['pj1', '👱 PJ-1', '#71368A', null, false, 5], ['pj2', '👱 PJ-2', '#71368A', null, false, 5], ['pj3', '👱 PJ-3', '#71368A', null, false, 5], ['pj4', '🕵️ PJ-4 (solo staff)', '#992D22', null, false, 5],
+  ['bots', '🤖 Bot', '#22D3EE', null, true, 5], ['noverif', '❌ No verificado', '#FF0000', null, false, 5],
+  line('l_perm', 'PERMISOS Y LLAVES'),
+  ['vElec', '🚙 Permiso vehículos eléctricos', '#F8FAFC', null, false, 5], ['vDep', '🏎️ Permiso vehículos deportivos', '#F8FAFC', null, false, 5], ['vQuad', '🚗 Permiso quads', '#F8FAFC', null, false, 5],
+  ...[1, 2, 3, 4].map((n) => [`llave${n}`, `🔑 Llave oficina ${n}`, '#F1C40F', null, false, 5]),
+  ['avisos', '🔔 Avisos de apertura', '#64748B', null, false],
+];
+
 const TEMPLATES = [
   {
     id: 'rp', icon: '🚓', name: 'Roleplay', color: '#3B82F6', scene: 'siren',
     desc: 'Para servidores de rol (ER:LC, FiveM…): facciones con sus canales privados, whitelist, denuncias y radio.',
-    roles: [...STAFF,
-      ['jefe', '⭐ Jefe de facción', '#F59E0B', null, true], ['policia', '🚓 Policía', '#2F6BFF', null, true], ['sheriff', '🤠 Sheriff', '#B45309', null, true],
-      ['bomberos', '🚒 Bomberos', '#EF4444', null, true], ['ems', '🚑 Sanitarios', '#EC4899', null, true], ['obras', '🚧 Obras públicas', '#F97316', null, true],
-      ['mecanico', '🔧 Mecánicos', '#94A3B8', null, true], ['banda', '🥷 Bandas', '#A855F7', null, true], ['whitelist', '🪪 Whitelist', '#14B8A6', null, false],
-      ['civil', '🏙️ Ciudadano', '#CBD5E1', null, true], ['avisos', '🔔 Avisos de apertura', '#64748B', null, false]],
+    roles: RP_ROLES,
     cats: [
       { since: 4, name: '🍯 HONEYPOT', ch: ['#🚫 no-escribir|⛔ Canal trampa: NO escribas aquí. Quien escriba será sancionado automáticamente.'] },
-      info('!🟢 estado-servidor|Cuándo abrimos y cuándo cerramos', '!🔗 enlaces', '#✅ verificación'),
+      info('!🟢 estado-servidor|Cuándo abrimos y cuándo cerramos|encAper', '!🔗 enlaces', '#✅ verificación'),
       { since: 3, name: '🔷 IMPORTANTE', ch: ['!🤫 spoilers|Un adelanto de lo que viene', '!🔨 actualizaciones|Lo que cambia en el servidor', '!📊 encuestas|Vota y decide', '!🏴‍☠️ black-list|Quién no puede entrar, y por qué', '#🟢 activity-check|Pasa por aquí cuando el staff lo pida'] },
       { name: '💬 COMUNIDAD', ch: ['#💬 general', '#📸 fotos-y-clips', '#🎭 buscar-rol|Encuentra gente para tus escenas', '#💡 sugerencias', '#🤖 comandos', '~🛋️ Sala de estar', '~🎧 Música'] },
       { since: 3, name: '🥳 EVENTOS', ch: ['!🎉 eventos|Qué hay y cuándo', '!🎁 sorteos', '~🎊 Escenario'] },
@@ -54,20 +87,20 @@ const TEMPLATES = [
       { name: '🏙️ CIUDAD', ch: ['#📰 noticias', '#🚗 compraventa|Coches, casas y objetos', '#💼 ofertas-de-trabajo', '#📱 redes-sociales', '~🌆 Rol centro', '~🌴 Rol afueras', '~🏁 Rol carretera'] },
       { since: 2, name: '🎬 ESCENAS', ch: Array.from({ length: 8 }, (_, i) => `~🎬 Escena ${i + 1}`) },
       chill(),
-      { since: 3, name: '🚨 CORPORACIONES', ch: ['!📣 anuncios-corporaciones', '#🏛️ asuntos-internos|Quejas sobre la actuación de una corporación', '!👮 policía-nacional', '!🛡️ guardia-civil', '!🚨 policía-municipal', '!🚑 summa-112', '!👩‍🚒 bomberos', '!🦺 protección-civil', '!🛣️ conservación-de-carreteras', '!🪖 fae'] },
-      { since: 3, name: '📻 RADIOS', see: ['policia', 'sheriff', 'bomberos', 'ems', 'obras', 'jefe'], ch: ['~🚨 Radio conjunta', '~🚓 Radio CNP', '~🚓 Radio GC', '~🚓 Radio PMM', '~👩‍🚒 Radio bomberos', '~🚑 Radio SUMMA', '~🛻 Radio conservación'] },
-      { name: '🚓 POLICÍA', see: ['policia', 'jefe'], ch: ['!📌 órdenes-policía', '#👮 chat-policía', '#🗃️ informes', '#🔎 búsqueda-y-captura', '~📻 Radio patrulla', '~🚁 Radio operativo'] },
+      { since: 3, name: '🚨 CORPORACIONES', ch: ['!📣 anuncios-corporaciones||encLegal,eqLegal', '#🏛️ asuntos-internos|Quejas sobre la actuación de una corporación', '!👮 policía-nacional||j_cnp', '!🛡️ guardia-civil||j_gc', '!🚨 policía-municipal||j_pmm', '!🚑 summa-112||j_summa', '!👩‍🚒 bomberos||j_bomb', '!🦺 protección-civil||j_pc', '!🛣️ conservación-de-carreteras||j_cons', '!🪖 fae||j_fae'] },
+      { since: 3, name: '📻 RADIOS', see: ['policia', 'sheriff', 'bomberos', 'ems', 'obras', 'jefe', ...corps(...CORPS.map((c) => c[0])), 'encLegal', 'eqLegal'], ch: ['~🚨 Radio conjunta', '~🚓 Radio CNP', '~🚓 Radio GC', '~🚓 Radio PMM', '~👩‍🚒 Radio bomberos', '~🚑 Radio SUMMA', '~🛻 Radio conservación'] },
+      { name: '🚓 POLICÍA', see: ['policia', 'jefe', ...corps('cnp', 'pmm', 'gc')], ch: ['!📌 órdenes-policía', '#👮 chat-policía', '#🗃️ informes', '#🔎 búsqueda-y-captura', '~📻 Radio patrulla', '~🚁 Radio operativo'] },
       { name: '🤠 SHERIFF', see: ['sheriff', 'jefe'], ch: ['!⭐ órdenes-sheriff', '#🤠 chat-sheriff', '~📻 Radio sheriff'] },
-      { name: '🚒 EMERGENCIAS', see: ['bomberos', 'ems', 'jefe'], ch: ['!🆘 avisos-emergencias', '#🔥 bomberos', '#🩺 sanitarios', '~📻 Radio emergencias'] },
-      { name: '🔧 SERVICIOS', see: ['mecanico', 'obras', 'jefe'], ch: ['#🔧 taller-mecánico', '#🚧 obras-públicas', '~📻 Radio servicios'] },
-      { name: '🥷 BANDAS', see: ['banda'], ch: ['#🥷 chat-bandas', '#🗺️ territorios', '~🤫 Reunión bandas'] },
-      { since: 3, name: '☠️ FACCIONES ILEGALES', ch: ['!📜 servidor-facciones-ilegales|Cómo entrar en su servidor', '!📣 anuncios-fi', '#💰 robos|Avisa de un robo y organiza la escena', '!☠️ ck|Personajes que han muerto para siempre'] },
+      { name: '🚒 EMERGENCIAS', see: ['bomberos', 'ems', 'jefe', ...corps('summa', 'bomb', 'pc')], ch: ['!🆘 avisos-emergencias', '#🔥 bomberos', '#🩺 sanitarios', '~📻 Radio emergencias'] },
+      { name: '🔧 SERVICIOS', see: ['mecanico', 'obras', 'jefe', ...corps('cons')], ch: ['#🔧 taller-mecánico', '#🚧 obras-públicas', '~📻 Radio servicios'] },
+      { name: '🥷 BANDAS', see: ['banda', 'encIlegal', 'eqIlegal'], ch: ['#🥷 chat-bandas', '#🗺️ territorios', '~🤫 Reunión bandas'] },
+      { since: 3, name: '☠️ FACCIONES ILEGALES', ch: ['!📜 servidor-facciones-ilegales|Cómo entrar en su servidor|encIlegal,eqIlegal', '!📣 anuncios-fi||encIlegal,eqIlegal', '#💰 robos|Avisa de un robo y organiza la escena', '!☠️ ck|Personajes que han muerto para siempre|encIlegal,eqIlegal'] },
       { since: 3, name: '🤝 ALIANZAS', ch: ['!📋 requisitos-alianzas', '!🤝 alianzas', '!📝 plantilla-alianzas|El mensaje que tiene que publicar el otro servidor'] },
       { since: 3, name: '💸 DONACIONES', ch: ['!👤 comprar-pj|Personajes extra y cómo conseguirlos', '!🚀 boosteos|Gracias a quien mejora el servidor'] },
-      { since: 3, name: '♨️ OTROS', ch: ['#💎 highlights|Las mejores jugadas y momentos', '!🗺️ mapa-erlc', '!♨️ horarios-de-apertura'] },
+      { since: 3, name: '♨️ OTROS', ch: ['#💎 highlights|Las mejores jugadas y momentos', '!🗺️ mapa-erlc', '!♨️ horarios-de-apertura||encAper'] },
       { ...help('#📢 denuncias|Cuenta qué pasó y adjunta pruebas'), add: { since: 3, ch: ['^🔨 Soporte 3', '^🔨 Soporte 4', '^🔨 Soporte 5'] } },
       { since: 3, name: '⛔ MODERACIÓN', ch: ['!🔺 info-sanciones|Qué se sanciona y con cuánto', '!⛔ sanciones|Sanciones públicas'] },
-      staffCat('#📋 revisar-whitelist'), logsCat,
+      { ...staffCat('#📋 revisar-whitelist'), see: [...TEAM.mod, ...TEAM.sop] }, { ...logsCat, see: TEAM.mod },
     ],
   },
   {
@@ -170,7 +203,7 @@ const TEMPLATES = [
 const SEPS = ['┃', '・', '│', '»', '-', '', '┊〔{}〕'];
 const FRAMES = ['━━ {} ━━', '╭・{}', '【 {} 】', '▬▬ {} ▬▬', '{}', '{e}═══『{}』═══{e}'];
 /** Sube al añadir categorías o canales a las plantillas (con `since`): así se ofrecen a quien ya había personalizado la suya. */
-const VERSION = 4;
+const VERSION = 5;
 const STYLE = { sep: '┃', frame: '━━ {} ━━' };
 /** Con `{}` en el separador, el emoji va dentro; con `{e}` en el marco, el emoji va a los lados. */
 const join = (x, sep) => (!x.emoji ? x.label : sep.includes('{}') ? sep.replace('{}', () => x.emoji) + x.label : `${x.emoji}${sep}${x.label}`);
@@ -192,15 +225,15 @@ const cut = (s) => { const i = s.indexOf(' '); return { emoji: s.slice(0, i), la
 const useOf = Object.fromEntries(Object.entries(USE).map(([path, name]) => [name, path]));
 /** '!📜 normas|texto' → { emoji, label, type, ro, topic, max, use } */
 function channel(raw) {
-  const [name, extra] = raw.slice(1).split('|');
+  const [name, extra, write] = raw.slice(1).split('|');
   const voice = '~^'.includes(raw[0]);
-  return { ...cut(name), type: voice ? 2 : 0, ro: '!^'.includes(raw[0]), topic: voice ? null : extra || null, max: voice ? Number(extra) || 0 : 0, use: useOf[name] || null };
+  return { ...cut(name), type: voice ? 2 : 0, ro: '!^'.includes(raw[0]), topic: voice ? null : extra || null, max: voice ? Number(extra) || 0 : 0, use: useOf[name] || null, w: write ? write.split(',') : [] };
 }
 for (const t of TEMPLATES) {
   Object.assign(t, assemble({
-    roles: t.roles.map(([key, name, color, perms, hoist]) => ({ key, ...cut(name), color, perms, hoist })),
+    roles: t.roles.map(([key, name, color, perms, hoist, since]) => ({ key, ...cut(name), color, perms, hoist, since: since || 1 })),
     cats: t.cats.map((c) => ({ ...cut(c.name), since: c.since || 1, see: c.see || null, ch: [...c.ch.map(channel), ...(c.add?.ch || []).map((x) => ({ ...channel(x), since: c.add.since }))] })),
   }));
 }
 
-module.exports = { namesOf, VERSION, TEMPLATES, USE, SEPS, FRAMES, STYLE, assemble };
+module.exports = { TEAM, namesOf, VERSION, TEMPLATES, USE, SEPS, FRAMES, STYLE, assemble };

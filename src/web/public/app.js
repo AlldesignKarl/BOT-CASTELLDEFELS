@@ -934,7 +934,7 @@
           const pct = undoing ? 100 - Math.round((job.done / start) * 100) : Math.round((job.done / job.total) * 100);
           fill.style.width = `${pct}%`;
           count.textContent = `${pct} %`;
-          if (!undoing) what.textContent = job.step === 'roles' ? `Creando los roles… (${job.roles})` : `Creando categorías y canales… (${job.channels})`;
+          if (!undoing) what.textContent = job.step === 'roles' ? `Creando los roles… (${job.roles})` : job.step === 'permisos' ? 'Dando acceso a los roles nuevos…' : `Creando categorías y canales… (${job.channels})`;
           if (['done', 'undone'].includes(job.status) || !here()) break;
           if (job.wait) {
             what.textContent = `Discord pide esperar ${job.wait} s. Sigo solo.`;
@@ -976,7 +976,7 @@
       };
       const gate = gateBox(gid, d, () => boxes.some(([k, x]) => k && x.checked));
       const rows = [
-        ...(gap.roles.length ? [h('b', 'Roles'), ...gap.roles.map((r) => tick(r.k, r.name)[1])] : []),
+        ...(gap.roles.length ? (() => { const kids = gap.roles.map((r) => tick(r.k, r.name, [], '.sub')); return [h('div.tpl-gap-c', tick(null, `Roles (${kids.length})`, kids.map((x) => x[0]))[1], kids.map((x) => x[1]))]; })() : []),
         ...gap.cats.map((c) => {
           const kids = c.ch.map((x) => tick(x.k, `${x.voice ? '🔊' : '#'} ${x.name}`, [], '.sub'));
           const top = c.fresh ? tick(c.k, c.name, kids.map((x) => x[0]))[1] : h('b', { translate: 'no' }, c.name);
@@ -984,7 +984,8 @@
         })];
       return modal(`Añadir lo que falta de ${t.name}`, h('div',
         h('p', 'Ya la tienes montada. Solo se crea lo que marques aquí; lo demás no se toca.'),
-        h('div.tpl-gap', rows), trapNote(gap), gate), { okText: 'Añadir a mi Discord' }).then((ok) => { if (ok) work(false, t.id, boxes.filter(([, x]) => !x.checked).map(([k]) => k)); });
+        gap.roles.length ? h('p.muted', 'Los roles nuevos se colocan en su sitio y se les da acceso a los canales que les tocan.') : null,
+        h('div.tpl-gap', rows), trapNote(gap), gate), { okText: 'Añadir a mi Discord' }).then((ok) => { if (ok) work(false, t.id, boxes.filter(([k, x]) => k && !x.checked).map(([k]) => k)); });
     };
     const mount = (t) => async (e) => busy(e.currentTarget, async () => {
       let gap;
@@ -1081,7 +1082,7 @@
             t.news?.length && d.premium && d.can ? h('div.callout.tpl-news', h('div.callout-icon', '✨'), h('div.grow', h('b', 'La plantilla original trae novedades'), h('p', { translate: 'no' }, t.news.map((x) => `${x.name} (${x.n})`).join(' · ')), h('p', 'La tuya está personalizada, por eso no las tiene todavía.'),
               h('div.tpl-act', h('button.btn.small.primary', { onclick: news(t, true) }, 'Añadirlas a la mía'), h('button.btn.small.ghost', { onclick: news(t, false) }, 'No, gracias')))) : null,
             h('div.tpl-nums', [[t.cats, 'categorías'], [t.channels, 'canales'], [t.roles, 'roles']].map(([n, l]) => h('div', h('b', String(n)), h('small', l)))),
-            h('div.tpl-roles', { translate: 'no' }, t.roleList.map((r) => h('span', { style: `--rc:${r.color}` }, r.name))),
+            h('div.tpl-roles', { translate: 'no' }, t.roleList.map((r) => h(/^─+ .+ ─+$/.test(r.name) ? 'span.line' : 'span', { style: `--rc:${r.color}` }, r.name))),
             h('ul.tpl-ok', h('li', 'Solo añade: no borra nada de lo que ya tienes'), h('li', 'Los canales del staff y de cada grupo ya salen privados'), h('li', 'Registros, alertas y bienvenida se conectan solos si no los tenías puestos'), h('li', 'Se deshace con un botón')),
             h('div.tpl-gos', d.premium ? h('button.btn.primary.tpl-go', { disabled: !!why, onclick: mount(t) }, j && !half() && j.tpl === t.id ? '➕ Añadir lo que falta' : '🚀 Montar en mi servidor')
               : h('button.btn.primary.tpl-go', { onclick: () => go(`#/g/${gid}/premium`) }, '⭐ Consíguelo con Premium'),
