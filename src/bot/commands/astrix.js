@@ -159,6 +159,14 @@ module.exports = [
     },
   },
 
+  // ───────────────────────── /plantilla ─────────────────────────
+  {
+    category: 'Configuración',
+    data: new SlashCommandBuilder().setName('plantilla').setDescription('⭐ Monta el servidor con una plantilla: roles, categorías y canales')
+      .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
+    execute: (interaction, ctx) => require('../modules/templates').command(interaction, ctx),
+  },
+
   // ───────────────────────── /premium ─────────────────────────
   {
     category: 'Configuración',

@@ -972,6 +972,25 @@ function createApp() {
     }
   });
 
+  // ───── Plantillas de servidor (Premium) ─────
+  const templates = require('../bot/modules/templates');
+  const canBuild = async (req) => (await canTouchSecurity(req))
+    || !!(await req.guild.members.fetch({ user: req.session.user.id, force: true }).catch(() => null))?.permissions.has(PermissionFlagsBits.Administrator);
+  const onlyBuilders = async (req, res, next) => ((await canBuild(req)) ? next()
+    : res.status(403).json({ error: 'Solo el dueño del servidor, las personas de confianza y quien tenga Administrador pueden usar las plantillas.' }));
+  const buildTry = (fn) => async (req, res) => {
+    try { const job = await fn(req); res.json({ ok: true, job: templates.publicJob(job) }); } catch (err) {
+      res.status(400).json({ error: [50013, 50001].includes(err.code) ? 'Al bot le faltan permisos: necesita «Gestionar canales» y «Gestionar roles».' : err.message });
+    }
+  };
+  api.get('/guilds/:guildId/templates', guildAccess, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json({ templates: templates.list(), job: templates.publicJob(await templates.getJob(req.guild.id)), premium: await premiumMod.isPremium(req.guild.id).catch(() => false), can: await canBuild(req) });
+  });
+  // Por tandas cortas: el panel llama hasta que acaba y va enseñando el progreso
+  api.post('/guilds/:guildId/templates/build', writeLimit, guildAccess, onlyBuilders, buildTry((req) => templates.build(discord.getRestClient(), req.guild.id, { id: req.body?.id ? String(req.body.id) : undefined, by: req.session.user.username, ms: 4500 })));
+  api.post('/guilds/:guildId/templates/undo', writeLimit, guildAccess, onlyBuilders, buildTry((req) => templates.undo(discord.getRestClient(), req.guild.id, { by: req.session.user.username, ms: 4500 })));
+
   // ───── ASTRIX Premium ─────
   api.get('/guilds/:guildId/premium', guildAccess, async (req, res) => {
     const client = req.guild.client;

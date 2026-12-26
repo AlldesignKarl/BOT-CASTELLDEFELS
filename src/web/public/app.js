@@ -167,7 +167,7 @@
     return img;
   };
   const MOD_ART = {
-    general: ['gear', '148,163,184'], botProfile: ['mask', '168,85,247'], channelLook: ['mask', '168,85,247'], commands: ['perm', '56,189,248'],
+    templates: ['rocket', '56,189,248'], general: ['gear', '148,163,184'], botProfile: ['mask', '168,85,247'], channelLook: ['mask', '168,85,247'], commands: ['perm', '56,189,248'],
     welcome: ['rocket', '255,122,26'], goodbye: ['closed', '244,63,94'], birthdays: ['cake', '236,72,153'], verification: ['verify', '34,197,94'], rules: ['rules', '255,176,32'],
     sanctions: ['scales', '255,176,32'], bans: ['ban', '244,63,94'], blacklist: ['ban', '244,63,94'], automod: ['robot', '56,189,248'], logs: ['scan', '34,197,94'], voice: ['voice', '34,197,94'], security: ['verify', '34,197,94'],
     ai: ['robot', '168,85,247'], reports: ['siren', '244,63,94'], roleRequests: ['mask', '168,85,247'], tickets: ['tickets', '56,189,248'], donations: ['donations', '56,189,248'], requests: ['gear', '148,163,184'],
@@ -334,6 +334,7 @@
     ['shifts', '56,189,248', 'Turnos de servicio', 'Fichar con botones, horas, ranking y rol en servicio.'],
     ['suggestions', '255,176,32', 'Sugerencias', 'Votos 👍 👎, hilo para comentar y respuesta del staff.'],
     ['siren', '244,63,94', 'ER:LC en directo', 'Jugadores, cola, registros y comandos del juego. ⭐ Premium'],
+    ['gear', '255,122,26', 'Servidor montado al momento', 'Plantillas con roles, categorías y canales listos. ⭐ Premium'],
     ['mask', '168,85,247', 'Bot con tu marca', 'Nombre, foto y banner propios en tu servidor. ⭐ Premium'],
   ];
 
@@ -699,6 +700,7 @@
       link('overview', '🏠', 'Resumen', 'Configuración'),
       link('cmdlist', '⌨️', 'Lista de comandos', 'Configuración'),
       link('team', '👥', 'Equipo del panel', 'Configuración'),
+      link('templates', '🧩', 'Plantillas', 'Comunidad', undefined, true),
       h(`a.side-link.premium-link${state.page === 'premium' ? '.active' : ''}`, { 'data-search': 'premium astrix', onclick: () => { closeSide(); go(`#/g/${G.guild.id}/premium`); } },
         h('div.tile.sm.g-premium', emo('⭐')), h('span', 'ASTRIX Premium'), h(`span.prem-state${G.premium?.active ? '.on' : ''}`, G.premium?.active ? 'Activo' : 'Mejorar')),
       G.viewer?.creator ? link('creator', '👑', 'Creador · Premium', 'Configuración') : null,
@@ -709,7 +711,7 @@
 
     const main = h('main.main');
     const openSide = () => { sidebar.classList.add('open'); overlay.classList.add('show'); };
-    const isMod = !['overview', 'cmdlist', 'premium', 'creator', 'team', 'donate'].includes(state.page) && !state.page.startsWith('d-');
+    const isMod = !['overview', 'cmdlist', 'premium', 'creator', 'team', 'donate', 'templates'].includes(state.page) && !state.page.startsWith('d-');
     const tab = (icon, label, active, onclick) => h(`button.tab${active ? '.active' : ''}`, { onclick, 'aria-label': label }, h('span.ti', emo(icon)), h('span.tl', label));
     const tabbar = h('nav.tabbar',
       tab('🏠', 'Inicio', state.page === 'overview', () => go(`#/g/${G.guild.id}`)),
@@ -728,11 +730,109 @@
     if (state.page === 'premium') return renderPremium(main);
     if (state.page === 'donate') return renderDonate(main);
     if (state.page === 'team') return renderTeam(main);
+    if (state.page === 'templates') return renderTemplates(main);
     if (state.page === 'creator') return renderCreator(main);
     if (state.page.startsWith('d-')) return renderData(main, state.page.slice(2));
     const mod = G.schema.find((m) => m.key === state.page);
     if (!mod) return renderOverview(main);
     return renderModule(main, mod);
+  }
+
+  // ───────── Plantillas de servidor (Premium) ─────────
+  async function renderTemplates(main) {
+    const G = state.guild;
+    const gid = G.guild.id;
+    main.append(crumbs('Configuración', 'Plantillas'), h('div.loader', h('div.spinner'), 'Cargando…'));
+    let d;
+    try { d = await api('GET', `/guilds/${gid}/templates`); } catch (e) { main.lastChild.replaceWith(h('div.callout.danger', h('div.callout-icon', '⚠️'), h('div', e.message))); return; }
+    const box = h('div.tpl');
+    main.lastChild.replaceWith(box);
+    const here = () => box.isConnected;
+    const refresh = async () => { d = await api('GET', `/guilds/${gid}/templates`); if (here()) draw(); };
+    // Los canales nuevos tienen que salir en los desplegables del panel
+    const reloadGuild = async () => { const g = await api('GET', `/guilds/${gid}`).catch(() => null); if (g && state.guild?.guild.id === gid) Object.assign(state.guild, g); };
+    const leaving = (e) => { e.preventDefault(); };
+
+    /** Va pidiendo tandas hasta que acaba y enseña el progreso de verdad. */
+    const work = async (undoing, id) => {
+      const t = d.templates.find((x) => x.id === (id || d.job?.tpl));
+      const start = undoing ? Math.max(1, d.job.done) : null;
+      const fill = h('i', { style: 'width:0%' });
+      const count = h('b', '0 %');
+      const what = h('p', undoing ? 'Borrando lo que creó la plantilla…' : 'Creando los roles…');
+      box.replaceChildren(h('div.tpl-run', { style: `--dc:${t?.color || '#38bdf8'}`, role: 'status' },
+        h('div.tpl-run-ic', emo(undoing ? '🧹' : t.icon)),
+        h('h2', undoing ? 'Deshaciendo la plantilla' : `Montando ${t.name}`), what,
+        h('div.tpl-bar', fill), count,
+        h('p.help.muted', 'No cierres esta página. Si se corta, puedes seguir donde se quedó.')));
+      window.addEventListener('beforeunload', leaving);
+      let job;
+      try {
+        for (;;) {
+          job = (await api('POST', `/guilds/${gid}/templates/${undoing ? 'undo' : 'build'}`, id ? { id } : {})).job;
+          id = undefined;
+          const pct = undoing ? 100 - Math.round((job.done / start) * 100) : Math.round((job.done / job.total) * 100);
+          fill.style.width = `${pct}%`;
+          count.textContent = `${pct} %`;
+          if (!undoing) what.textContent = job.step === 'roles' ? `Creando los roles… (${job.roles})` : `Creando categorías y canales… (${job.channels})`;
+          if (['done', 'undone'].includes(job.status) || !here()) break;
+          if (job.wait) {
+            what.textContent = `Discord pide esperar ${job.wait} s. Sigo solo.`;
+            await new Promise((r) => { setTimeout(r, Math.min(job.wait, 600) * 1000); });
+          }
+        }
+        await reloadGuild();
+        toast(undoing ? 'Plantilla deshecha' : '¡Servidor montado!');
+        await refresh();
+        if (!undoing && here() && (job.failed.length || job.noPerms.length)) {
+          modal('Montado, con algún detalle', h('div',
+            job.failed.length ? [h('p', 'Esto no se ha podido crear:'), h('ul', job.failed.map((x) => h('li', { translate: 'no' }, x)))] : null,
+            job.noPerms.length ? h('p', `Roles creados sin todos sus permisos, porque ASTRIX no los tiene: ${job.noPerms.join(', ')}`) : null), { okText: 'Entendido' });
+        }
+      } catch (e) {
+        toast(e.message, 'error');
+        await refresh().catch(() => {});
+      } finally { window.removeEventListener('beforeunload', leaving); }
+    };
+    const undo = () => modal('↩️ Deshacer la plantilla', h('div',
+      h('p', `Se borran los ${d.job.channels} canales, las ${d.job.cats} categorías y los roles que creó.`),
+      h('p', h('b', 'También se pierden los mensajes que se hayan escrito en esos canales.')),
+      h('p.muted', 'Lo que tenías de antes no se toca.')), { okText: 'Sí, deshacer', danger: true }).then((ok) => { if (ok) work(true); });
+    const build = (t) => modal(`Montar ${t.name}`, h('div',
+      h('p', `Se van a crear ${t.roles} roles, ${t.cats} categorías y ${t.channels} canales en ${G.guild.name}.`),
+      h('p', 'Solo se añade: no se borra ni se cambia nada de lo que ya tienes. Después lo puedes deshacer.')), { okText: 'Montar ahora' }).then((ok) => { if (ok) work(false, t.id); });
+
+    let sel = d.job?.tpl || d.templates[0].id;
+    const half = () => d.job && d.job.status !== 'done';
+    const draw = () => {
+      const t = d.templates.find((x) => x.id === sel);
+      const j = d.job;
+      const why = !d.premium ? null : !d.can ? 'Solo el dueño, las personas de confianza y quien tenga Administrador pueden montarla.' : half() ? 'Termina o deshaz antes la que se quedó a medias.' : null;
+      box.replaceChildren(
+        heroBox('templates', tile('🧩', 'Comunidad', 'lg'), h('div.grow', h('h2', 'Plantillas de servidor'), h('p', 'Elige una y ASTRIX crea los roles, las categorías y los canales, con sus permisos ya puestos.')), h('span.badge.tpl-prem', '⭐ Premium')),
+        ...(j ? [h(`div.callout${half() ? '.warn' : '.ok'}`, h('div.callout-icon', half() ? '⏸️' : '✅'),
+          h('div.grow', h('b', half() ? `${j.name} se quedó a medias` : `${j.name} está montada`),
+            h('p', j.status === 'undoing' ? `Quedan ${j.done} cosas por borrar.` : half() ? `Van ${j.done} de ${j.total}. Se puede seguir donde se quedó.` : 'Da los roles a tu gente: nadie los tiene todavía.')),
+          d.can ? h('div.tpl-act', half() && j.status === 'building' ? h('button.btn.small.primary', { onclick: () => work(false) }, 'Seguir') : null,
+            h('button.btn.small', { onclick: undo }, j.status === 'undoing' ? 'Terminar de deshacer' : 'Deshacer')) : null)] : []),
+        h('div.tpl-grid', d.templates.map((x) => h(`button.tpl-card${x.id === sel ? '.on' : ''}`, { type: 'button', style: `--dc:${x.color}`, 'aria-pressed': String(x.id === sel), 'data-tpl': x.id,
+          onclick: () => { sel = x.id; draw(); if (innerWidth < 900) box.querySelector('.tpl-view').scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
+        h('span.tpl-ic', emo(x.icon)), h('b', x.name), h('small', `${x.channels} canales · ${x.roles} roles`)))),
+        h('div.tpl-view', { style: `--dc:${t.color}` },
+          h('div.tpl-side', { translate: 'no', tabindex: 0, 'aria-label': 'Vista previa de los canales' },
+            h('div.tpl-srv', G.guild.name),
+            t.tree.map((c) => h('div.tpl-cat', h('div.tpl-cat-n', h('span', c.name), c.private ? h('span', { title: 'Privada' }, '🔒') : null),
+              c.ch.map((x) => h('div.tpl-ch', h('span.tpl-hash', x.voice ? '🔊' : '#'), h('span', x.name)))))),
+          h('div.tpl-info',
+            h('div.tpl-ic.big', emo(t.icon)), h('h3', t.name), h('p', t.desc),
+            h('div.tpl-nums', [[t.cats, 'categorías'], [t.channels, 'canales'], [t.roles, 'roles']].map(([n, l]) => h('div', h('b', String(n)), h('small', l)))),
+            h('div.tpl-roles', { translate: 'no' }, t.roleList.map((r) => h('span', { style: `--rc:${r.color}` }, r.name))),
+            h('ul.tpl-ok', h('li', 'Solo añade: no borra nada de lo que ya tienes'), h('li', 'Los canales del staff y de cada grupo ya salen privados'), h('li', 'Registros, alertas y bienvenida se conectan solos si no los tenías puestos'), h('li', 'Se deshace con un botón')),
+            d.premium ? h('button.btn.primary.tpl-go', { disabled: !!why, onclick: () => build(t) }, '🚀 Montar en mi servidor')
+              : h('button.btn.primary.tpl-go', { onclick: () => go(`#/g/${gid}/premium`) }, '⭐ Consíguelo con Premium'),
+            why ? h('p.help.muted', why) : h('p.help.muted', 'También en Discord, con el comando /plantilla.'))));
+    };
+    draw();
   }
 
   // ───────── Equipo del panel ─────────
