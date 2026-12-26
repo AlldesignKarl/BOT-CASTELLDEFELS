@@ -25,7 +25,7 @@ async function onlyOwner(client, gid, uid) {
 }
 
 /** Una tanda. Con `word` empieza; sin ella sigue la que estaba a medias. */
-async function run(client, gid, { uid, by = null, word = null, ms = 4500 } = {}) {
+async function run(client, gid, { uid, by = null, word = null, ms = 4500, okBots = false } = {}) {
   const until = Date.now() + ms;
   await onlyOwner(client, gid, uid);
   if ((await require('./lockdown').status(gid)).guild) throw new Error('El servidor está cerrado por el modo de emergencia. Ábrelo antes.');
@@ -41,6 +41,7 @@ async function run(client, gid, { uid, by = null, word = null, ms = 4500 } = {})
       if (!channels.length) throw new Error('El servidor ya no tiene canales.');
       const bot = await templates.botPerms(client, gid, roles);
       if (!bot.admin && !(bot.bits & P.ManageChannels)) throw new Error('A ASTRIX le falta «Gestionar canales». Dale ese permiso (o Administrador) a su rol y vuelve a probar.');
+      templates.checkRivals(templates.rivalsIn(roles, bot.id), okBots);
       const copy = await backup.take(client, gid, { by: by || 'dueño', kind: 'wipe' });
       const saved = await backup.load(gid, copy.id);
       const inCopy = new Set(saved.channels.map((c) => c.id));

@@ -986,7 +986,7 @@ function createApp() {
   };
   api.get('/guilds/:guildId/templates', guildAccess, async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.json({ templates: await templates.list(req.guild.id), job: templates.publicJob(await templates.getJob(req.guild.id)), premium: await premiumMod.isPremium(req.guild.id).catch(() => false), can: await canBuild(req),
+    res.json({ templates: await templates.list(req.guild.id), job: templates.publicJob(await templates.getJob(req.guild.id)), premium: await premiumMod.isPremium(req.guild.id).catch(() => false), can: await canBuild(req), bots: await templates.rivals(discord.getRestClient(), req.guild.id).catch(() => []),
       owner: req.guild.ownerId === req.session.user.id, wipe: req.guild.ownerId === req.session.user.id ? wipe.publicJob(await wipe.getJob(req.guild.id)) : null });
   });
   // Personalizar una plantilla (body.spec = null: volver a la original)
@@ -997,14 +997,14 @@ function createApp() {
     } catch (err) { res.status(400).json({ error: err.message }); }
   });
   // Por tandas cortas: el panel llama hasta que acaba y va enseñando el progreso
-  api.post('/guilds/:guildId/templates/build', writeLimit, guildAccess, onlyBuilders, buildTry((req) => templates.build(discord.getRestClient(), req.guild.id, { id: req.body?.id ? String(req.body.id) : undefined, by: req.session.user.username, ms: 4500 })));
-  api.post('/guilds/:guildId/templates/undo', writeLimit, guildAccess, onlyBuilders, buildTry((req) => templates.undo(discord.getRestClient(), req.guild.id, { by: req.session.user.username, ms: 4500 })));
+  api.post('/guilds/:guildId/templates/build', writeLimit, guildAccess, onlyBuilders, buildTry((req) => templates.build(discord.getRestClient(), req.guild.id, { id: req.body?.id ? String(req.body.id) : undefined, by: req.session.user.username, ms: 4500, okBots: req.body?.okBots === true })));
+  api.post('/guilds/:guildId/templates/undo', writeLimit, guildAccess, onlyBuilders, buildTry((req) => templates.undo(discord.getRestClient(), req.guild.id, { by: req.session.user.username, ms: 4500, okBots: req.body?.okBots === true })));
 
   // ───── Eliminar todos los canales (solo el dueño; lo comprueba el módulo con Discord) ─────
   api.post('/guilds/:guildId/wipe', writeLimit, guildAccess, async (req, res) => {
     try {
       const word = typeof req.body?.word === 'string' ? req.body.word.trim().toUpperCase() : null;
-      res.json({ ok: true, job: await wipe.run(discord.getRestClient(), req.guild.id, { uid: req.session.user.id, by: req.session.user.username, word }) });
+      res.json({ ok: true, job: await wipe.run(discord.getRestClient(), req.guild.id, { uid: req.session.user.id, by: req.session.user.username, word, okBots: req.body?.okBots === true }) });
     } catch (err) { res.status(400).json({ error: err.message }); }
   });
   api.delete('/guilds/:guildId/wipe', writeLimit, guildAccess, async (req, res) => {
@@ -1376,7 +1376,7 @@ function createApp() {
     await backup.take(discord.getRestClient(), req.guild.id, { by: req.session.user.username });
     return { backups: await backup.list(req.guild.id) };
   }));
-  api.get('/guilds/:guildId/backups/:sid', guildAccess, onlySecurity, safely((req) => backup.diff(discord.getRestClient(), req.guild.id, cleanSid(req.params.sid))));
+  api.get('/guilds/:guildId/backups/:sid', guildAccess, onlySecurity, safely(async (req) => ({ ...(await backup.diff(discord.getRestClient(), req.guild.id, cleanSid(req.params.sid))), bots: await require('../bot/modules/templates').rivals(discord.getRestClient(), req.guild.id).catch(() => []) })));
   api.post('/guilds/:guildId/backups/:sid/restore', writeLimit, guildAccess, onlySecurity, safely(async (req) => {
     const r = await backup.restore(discord.getRestClient(), req.guild.id, cleanSid(req.params.sid), { by: req.session.user.username, ms: 35_000 });
     console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) recuperó una copia en ${req.guild.id}: ${r.channels} canales, ${r.roles} roles, ${r.failed.length} fallos`);

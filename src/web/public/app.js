@@ -756,6 +756,18 @@
   }
 
   // ───────── Plantillas de servidor (Premium) ─────────
+  /** Aviso de los bots que pueden banear a ASTRIX. `ask`: hay que marcar la casilla para poder seguir. */
+  function rivalBox(bots, ask = true) {
+    if (!bots?.length) return null;
+    const tick = h('input', { type: 'checkbox', onchange: () => sync() });
+    const el = h('div.callout.warn.rival', h('div.callout-icon', '⚠️'), h('div.grow',
+      h('b', 'Hay bots que pueden banear a ASTRIX'), h('p', { translate: 'no' }, bots.join(' · ')),
+      h('p', 'Pueden tomar tantos cambios seguidos por un ataque, y algunos lo banean en todos sus servidores a la vez. Pon a ASTRIX en su lista blanca o quítalos antes.'),
+      ask ? h('label.tpl-chk', tick, 'Ya lo he hecho') : null));
+    const sync = () => { const b = el.closest('.modal')?.querySelector('.btns .btn:last-child'); if (b && ask) b.disabled = !tick.checked; };
+    if (ask) queueMicrotask(sync);
+    return el;
+  }
   /** El mismo nombre que pondrá el bot. */
   const tplName = (x, style, cat) => (cat ? style.frame.replace('{}', () => (x.emoji ? `${x.emoji} ${x.label}` : x.label)) : x.emoji ? `${x.emoji}${style.sep}${x.label}` : x.label);
   const TPL_SEPS = [['┃', '📜┃normas'], ['・', '📜・normas'], ['│', '📜│normas'], ['»', '📜»normas'], ['-', '📜-normas'], ['', '📜normas']];
@@ -895,7 +907,7 @@
       let job;
       try {
         for (;;) {
-          job = (await api('POST', `/guilds/${gid}/templates/${undoing ? 'undo' : 'build'}`, id ? { id } : {})).job;
+          job = (await api('POST', `/guilds/${gid}/templates/${undoing ? 'undo' : 'build'}`, { ...(id ? { id } : {}), okBots: true })).job;
           id = undefined;
           const pct = undoing ? 100 - Math.round((job.done / start) * 100) : Math.round((job.done / job.total) * 100);
           fill.style.width = `${pct}%`;
@@ -923,10 +935,10 @@
     const undo = () => modal('↩️ Deshacer la plantilla', h('div',
       h('p', `Se borran los ${d.job.channels} canales, las ${d.job.cats} categorías y los roles que creó.`),
       h('p', h('b', 'También se pierden los mensajes que se hayan escrito en esos canales.')),
-      h('p.muted', 'Lo que tenías de antes no se toca.')), { okText: 'Sí, deshacer', danger: true }).then((ok) => { if (ok) work(true); });
+      h('p.muted', 'Lo que tenías de antes no se toca.'), rivalBox(d.bots)), { okText: 'Sí, deshacer', danger: true }).then((ok) => { if (ok) work(true); });
     const build = (t) => modal(`Montar ${t.name}`, h('div',
       h('p', `Se van a crear ${t.roles} roles, ${t.cats} categorías y ${t.channels} canales en ${G.guild.name}.`),
-      h('p', 'Solo se añade: no se borra ni se cambia nada de lo que ya tienes. Después lo puedes deshacer.')), { okText: 'Montar ahora' }).then((ok) => { if (ok) work(false, t.id); });
+      h('p', 'Solo se añade: no se borra ni se cambia nada de lo que ya tienes. Después lo puedes deshacer.'), rivalBox(d.bots)), { okText: 'Montar ahora' }).then((ok) => { if (ok) work(false, t.id); });
 
     /** Eliminar todos los canales: por tandas, y se puede parar en cualquier momento. */
     const wipeAll = async (word) => {
@@ -941,7 +953,7 @@
       try {
         let job;
         do {
-          job = (await api('POST', `/guilds/${gid}/wipe`, word ? { word } : {})).job;
+          job = (await api('POST', `/guilds/${gid}/wipe`, word ? { word, okBots: true } : {})).job;
           word = null;
           start = job.total;
           const pct = Math.round(((job.total - job.left) / job.total) * 100);
@@ -973,10 +985,11 @@
         h('p', 'Se eliminan todos los canales y categorías de ', h('b', { translate: 'no' }, G.guild.name), n ? h('span', ` (unos ${n})`) : null, '.'),
         h('p', h('b', 'Los mensajes se pierden para siempre: la copia no los guarda.')),
         h('p.muted', 'Los roles y los miembros no se tocan. Antes se guarda una copia para poder recuperar los canales con sus permisos.'),
-        h('label.tpl-f', h('span', 'Para confirmar, escribe ', h('b', { translate: 'no' }, 'BORRAR')), inp)), { okText: 'Eliminar todos', danger: true });
+        h('label.tpl-f', h('span', 'Para confirmar, escribe ', h('b', { translate: 'no' }, 'BORRAR')), inp), rivalBox(d.bots)), { okText: 'Eliminar todos', danger: true });
       const ok = inp.closest('.modal').querySelector('.btns .btn.danger');
-      const sync = () => { ok.disabled = inp.value.trim().toUpperCase() !== 'BORRAR'; };
-      inp.addEventListener('input', sync); sync();
+      const tick = inp.closest('.modal').querySelector('.rival input');
+      const sync = () => { ok.disabled = inp.value.trim().toUpperCase() !== 'BORRAR' || !!(tick && !tick.checked); };
+      inp.addEventListener('input', sync); tick?.addEventListener('change', sync); setTimeout(sync);
       p.then((yes) => { if (yes) wipeAll(inp.value); });
     };
     const dangerBox = () => h('section.tpl-danger',
@@ -2012,7 +2025,7 @@
         h('p', 'Se vuelven a crear con sus permisos y en su sitio. No se borra ni se cambia nada de lo que hay ahora.'),
         d.channels.length ? h('div.bk-miss', h('b', `Canales (${d.channels.length})`), h('div', d.channels.slice(0, 40).map((c) => h('span.bk-tag', `${ICON[c.type] || '#'} ${c.name}`)), d.channels.length > 40 ? h('span.bk-tag', `+${d.channels.length - 40}`) : null)) : null,
         d.roles.length ? h('div.bk-miss', h('b', `Roles (${d.roles.length})`), h('div', d.roles.slice(0, 40).map((r) => h('span.bk-tag', `@${r.name}`)), d.roles.length > 40 ? h('span.bk-tag', `+${d.roles.length - 40}`) : null)) : null,
-        h('p.help', 'Los mensajes de esos canales no se pueden recuperar, y los roles hay que volver a darlos a la gente.')), {
+        h('p.help', 'Los mensajes de esos canales no se pueden recuperar, y los roles hay que volver a darlos a la gente.'), rivalBox(d.bots, false)), {
         okText: `Recuperar ${n}`,
         onOk: async () => {
           const r = await restoreAll(b.id);
