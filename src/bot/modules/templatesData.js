@@ -26,6 +26,8 @@ const staffCat = (...extra) => ({
   ch: ['!📌 avisos-staff|Avisos de la administración para el equipo', '#🔨 chat-moderación', '#🔨 chat-soporte', '#⚖️ sanciones|Qué se ha sancionado y por qué', ...extra, '~🎙️ Reunión staff', '~☕ Descanso staff'],
 });
 const logsCat = { name: '📡 REGISTROS', see: ['mod'], ch: ['!🗂️ registros|ASTRIX apunta aquí lo que pasa en el servidor', '!🚨 alertas-seguridad|Avisos de seguridad de ASTRIX'] };
+/** Zona para relajarse: dos de texto y cuatro de voz. */
+const chill = (...extra) => ({ name: '🌙 ZONA CHILL', ch: ['#🌙 chat-chill|Para hablar tranquilos, sin prisas', '#🎶 recomienda-música|Pasa lo que estás escuchando', ...extra, '~🌙 Chill 1', '~🌊 Chill 2', '~🎧 Lofi y música', '~🔥 Hoguera'] });
 const USE = {
   'logs.channel': '🗂️ registros', 'security.alertChannel': '🚨 alertas-seguridad', 'welcome.channel': '🛬 bienvenidas', 'goodbye.channel': '🛫 despedidas',
   'suggestions.channel': '💡 sugerencias', 'tickets.panelChannel': '🎫✨ abrir-ticket', 'rules.channel': '📜 normas', 'verification.channel': '✅ verificación',
@@ -45,6 +47,8 @@ const TEMPLATES = [
       { name: '💬 COMUNIDAD', ch: ['#💬 general', '#📸 fotos-y-clips', '#🎭 buscar-rol|Encuentra gente para tus escenas', '#💡 sugerencias', '#🤖 comandos', '~🛋️ Sala de estar', '~🎧 Música'] },
       { name: '🪪 TU PERSONAJE', ch: ['!🗝️ cómo-entrar', '#📝 whitelist|Solicita tu whitelist', '#🪪 documentación|DNI, carnet y licencias', '#📖 historias'] },
       { name: '🏙️ CIUDAD', ch: ['#📰 noticias', '#🚗 compraventa|Coches, casas y objetos', '#💼 ofertas-de-trabajo', '#📱 redes-sociales', '~🌆 Rol centro', '~🌴 Rol afueras', '~🏁 Rol carretera'] },
+      { name: '🎬 ESCENAS', ch: Array.from({ length: 8 }, (_, i) => `~🎬 Escena ${i + 1}`) },
+      chill(),
       { name: '🚓 POLICÍA', see: ['policia', 'jefe'], ch: ['!📌 órdenes-policía', '#👮 chat-policía', '#🗃️ informes', '#🔎 búsqueda-y-captura', '~📻 Radio patrulla', '~🚁 Radio operativo'] },
       { name: '🤠 SHERIFF', see: ['sheriff', 'jefe'], ch: ['!⭐ órdenes-sheriff', '#🤠 chat-sheriff', '~📻 Radio sheriff'] },
       { name: '🚒 EMERGENCIAS', see: ['bomberos', 'ems', 'jefe'], ch: ['!🆘 avisos-emergencias', '#🔥 bomberos', '#🩺 sanitarios', '~📻 Radio emergencias'] },
@@ -64,6 +68,7 @@ const TEMPLATES = [
       { name: '🎯 INTERESES', ch: ['#🎮 juegos', '#🎵 música', '#🍿 series-y-pelis', '#⚽ deportes', '#🍕 comida', '#💻 tecnología'] },
       { name: '🎉 EVENTOS', ch: ['!📅 próximos-eventos', '!🎁 sorteos', '#📊 encuestas', '#💡 sugerencias'] },
       { name: '🔊 VOZ', ch: ['~🛋️ Sala de estar', '~🎮 Jugando', '~🎧 Música', '~🌙 Tranquilos', '~👯 Dúo|2', '~🍻 Grupo|5'] },
+      chill(),
       { name: '💎 ZONA VIP', see: ['vip'], ch: ['#💎 chat-vip', '~🥂 Sala VIP'] },
       help(), staffCat(), logsCat,
     ],
@@ -78,6 +83,7 @@ const TEMPLATES = [
       { name: '🎯 BUSCAR EQUIPO', ch: ['#🔫 shooters', '#⛏️ minecraft', '#🧱 roblox', '#⚽ deportivos', '#🏎️ carreras', '#🎲 otros-juegos'] },
       { name: '🏆 TORNEOS', ch: ['!📅 calendario', '#✍️ inscripciones', '#🥇 resultados'] },
       { name: '🔊 SALAS', ch: ['~🚪 Lobby', '~✌️ Dúo 1|2', '~✌️ Dúo 2|2', '~🔺 Trío|3', '~🍀 Escuadra 1|4', '~🍀 Escuadra 2|4', '~🖐️ Equipo|5'] },
+      chill(),
       help(), staffCat(), logsCat,
     ],
   },
