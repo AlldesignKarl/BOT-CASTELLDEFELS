@@ -15,7 +15,7 @@ const db = require('../../database');
 const EVERY_MS = 12 * 3_600_000;
 const AUTO_TTL = 90 * 86_400_000;
 const MANUAL_TTL = 365 * 86_400_000;
-const KEEP = { auto: 4, manual: 3, safe: 2 };
+const KEEP = { auto: 4, manual: 3, safe: 2, wipe: 2 }; // wipe: la de antes de eliminar todos los canales
 const PER_RUN = 5; // servidores por pasada, de uno en uno
 const listKey = (gid) => `backup:${gid}`;
 const dataKey = (gid, id) => `backup:${gid}:${id}`;
@@ -49,7 +49,7 @@ async function isLocked(gid) {
 }
 
 /** Guarda una copia. `by` = quién la pide (null = automática). */
-async function take(client, gid, { by = null, now = Date.now() } = {}) {
+async function take(client, gid, { by = null, now = Date.now(), kind = by ? 'manual' : 'auto' } = {}) {
   if (await isLocked(gid)) {
     if (by) throw new Error('El servidor está cerrado: los permisos no son los normales. Ábrelo y haz la copia después.');
     return { skipped: 'cerrado' };
@@ -59,16 +59,18 @@ async function take(client, gid, { by = null, now = Date.now() } = {}) {
     roles: roles.map((r) => pick(r, ROLE_KEYS)),
     channels: channels.map((c) => ({ ...pick(c, CHANNEL_KEYS), ow: (c.permission_overwrites || []).map((o) => [o.id, o.type, String(o.allow), String(o.deny)]) })),
   };
-  const meta = { id: now.toString(36), at: now, kind: by ? 'manual' : 'auto', by, channels: channels.length, roles: Math.max(0, roles.length - 1) };
+  const meta = { id: now.toString(36), at: now, kind, by, channels: channels.length, roles: Math.max(0, roles.length - 1) };
   let cur = await list(gid);
   // Si de golpe falta mucho (algo ha pasado), la copia anterior se aparta para que no se pierda al rotar
   const last = cur[0];
   if (last && last.kind === 'auto' && (meta.channels < last.channels * 0.7 || meta.roles < last.roles * 0.7)) last.kind = 'safe';
   await db.kvSet(dataKey(gid, meta.id), { z: pack(data) }, by ? MANUAL_TTL : AUTO_TTL);
   cur = [meta, ...cur];
+  // De las de antes de vaciar el servidor, la más completa se queda siempre: parar y volver a empezar hace copias cada vez más pequeñas
+  const best = cur.filter((x) => x.kind === 'wipe').reduce((m, x) => (!m || x.channels > m.channels ? x : m), null);
   const seen = {};
   const drop = [];
-  const keep = cur.filter((x) => { seen[x.kind] = (seen[x.kind] || 0) + 1; if (seen[x.kind] <= KEEP[x.kind]) return true; drop.push(x); return false; });
+  const keep = cur.filter((x) => { seen[x.kind] = (seen[x.kind] || 0) + 1; if (x === best || seen[x.kind] <= KEEP[x.kind]) return true; drop.push(x); return false; });
   await saveList(gid, keep);
   for (const x of drop) await db.kvDel(dataKey(gid, x.id));
   return meta;

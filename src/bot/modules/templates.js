@@ -518,4 +518,4 @@ const components = {
   },
 };
 
-module.exports = { list, customize, resolve, find, getJob, publicJob, build, undo, command, components, REASON, TEMPLATES, sizes };
+module.exports = { lockKey, live, botPerms, restFor, waitOf, errText, list, customize, resolve, find, getJob, publicJob, build, undo, command, components, REASON, TEMPLATES, sizes };

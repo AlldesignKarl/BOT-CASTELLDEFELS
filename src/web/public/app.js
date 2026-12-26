@@ -928,6 +928,64 @@
       h('p', `Se van a crear ${t.roles} roles, ${t.cats} categorías y ${t.channels} canales en ${G.guild.name}.`),
       h('p', 'Solo se añade: no se borra ni se cambia nada de lo que ya tienes. Después lo puedes deshacer.')), { okText: 'Montar ahora' }).then((ok) => { if (ok) work(false, t.id); });
 
+    /** Eliminar todos los canales: por tandas, y se puede parar en cualquier momento. */
+    const wipeAll = async (word) => {
+      let stopped = false;
+      let start = d.wipe?.total || 0;
+      const fill = h('i', { style: 'width:0%' });
+      const count = h('b', '0 %');
+      const what = h('p', 'Guardando una copia de seguridad…');
+      const halt = h('button.btn', { type: 'button', onclick: () => { stopped = true; halt.disabled = true; what.textContent = 'Parando…'; } }, '✋ Parar');
+      box.replaceChildren(h('div.tpl-run', { style: '--dc:#f43f5e', role: 'status' }, h('div.tpl-run-ic', emo('🗑️')), h('h2', 'Eliminando todos los canales'), what, h('div.tpl-bar', fill), count, halt));
+      window.addEventListener('beforeunload', leaving);
+      try {
+        let job;
+        do {
+          job = (await api('POST', `/guilds/${gid}/wipe`, word ? { word } : {})).job;
+          word = null;
+          start = job.total;
+          const pct = Math.round(((job.total - job.left) / job.total) * 100);
+          fill.style.width = `${pct}%`;
+          count.textContent = `${pct} %`;
+          if (!stopped) what.textContent = job.wait ? `Discord pide esperar ${job.wait} s. Sigo solo.` : `Eliminados ${job.total - job.left} de ${job.total}`;
+          for (let s = Math.min(job.wait, 600); s > 0 && !stopped; s--) await new Promise((r) => { setTimeout(r, 1000); });
+        } while (!job.done && !stopped && here());
+        if (stopped && !job.done) await api('DELETE', `/guilds/${gid}/wipe`);
+        await reloadGuild();
+        toast(job.done ? `Eliminados ${start - job.failed.length} canales` : `Parado: quedan ${job.left} sin tocar`);
+        await refresh();
+        if (here()) {
+          box.querySelector('.tpl-danger')?.scrollIntoView({ block: 'start' });
+          if (job.failed.length) {
+            modal('Algunos no se han podido eliminar', h('div', h('ul', job.failed.map((x) => h('li', h('b', { translate: 'no' }, x.name), ': ', h('span', x.why)))),
+              job.failed.some((x) => /Comunidad/.test(x.why)) ? h('p', 'Para quitarlos: en Discord, Ajustes del servidor → Comunidad → Desactivar, y vuelve a probar.') : null), { okText: 'Entendido' });
+          }
+        }
+      } catch (e) {
+        toast(e.message, 'error');
+        await refresh().catch(() => {});
+      } finally { window.removeEventListener('beforeunload', leaving); }
+    };
+    const askWipe = () => {
+      const n = G.channels?.length;
+      const inp = h('input.input', { type: 'text', autocomplete: 'off', autocapitalize: 'characters', 'aria-label': 'Escribe BORRAR para confirmar' });
+      const p = modal('🗑️ Eliminar todos los canales', h('div.tpl-form',
+        h('p', 'Se eliminan todos los canales y categorías de ', h('b', { translate: 'no' }, G.guild.name), n ? h('span', ` (unos ${n})`) : null, '.'),
+        h('p', h('b', 'Los mensajes se pierden para siempre: la copia no los guarda.')),
+        h('p.muted', 'Los roles y los miembros no se tocan. Antes se guarda una copia para poder recuperar los canales con sus permisos.'),
+        h('label.tpl-f', h('span', 'Para confirmar, escribe ', h('b', { translate: 'no' }, 'BORRAR')), inp)), { okText: 'Eliminar todos', danger: true });
+      const ok = inp.closest('.modal').querySelector('.btns .btn.danger');
+      const sync = () => { ok.disabled = inp.value.trim().toUpperCase() !== 'BORRAR'; };
+      inp.addEventListener('input', sync); sync();
+      p.then((yes) => { if (yes) wipeAll(inp.value); });
+    };
+    const dangerBox = () => h('section.tpl-danger',
+      h('div.tpl-danger-top', h('span.tpl-ic', { style: '--dc:#f43f5e' }, emo('🗑️')),
+        h('div.grow', h('h3', 'Eliminar todos los canales'), h('p.muted', 'Para empezar de cero. Antes de borrar se guarda una copia, y los canales se pueden recuperar aquí abajo. Los mensajes no.')),
+        d.wipe ? h('div.tpl-act', h('button.btn.small.danger', { onclick: () => wipeAll(null) }, `Seguir (quedan ${d.wipe.left})`), h('button.btn.small', { onclick: (e) => busy(e.currentTarget, async () => { await api('DELETE', `/guilds/${gid}/wipe`); await refresh(); }).catch((x) => toast(x.message, 'error')) }, 'No borrar más'))
+          : h('button.btn.danger', { disabled: !d.owner, onclick: askWipe }, 'Eliminar todos')),
+      d.owner ? backupBox(gid) : h('p.help.muted', 'Solo lo puede usar el dueño del servidor en Discord.'));
+
     let sel = d.job?.tpl || d.templates[0].id;
     const customize = (t) => templateEditor(box, gid, t, (list) => { if (list) d.templates = list; draw(); box.querySelector('.tpl-view').scrollIntoView({ block: 'start' }); });
     const half = () => d.job && d.job.status !== 'done';
@@ -958,7 +1016,8 @@
             h('div.tpl-gos', d.premium ? h('button.btn.primary.tpl-go', { disabled: !!why, onclick: () => build(t) }, '🚀 Montar en mi servidor')
               : h('button.btn.primary.tpl-go', { onclick: () => go(`#/g/${gid}/premium`) }, '⭐ Consíguelo con Premium'),
               d.premium && d.can ? h('button.btn.tpl-edit', { onclick: () => customize(t) }, '✏️ Personalizar') : null),
-            why ? h('p.help.muted', why) : h('p.help.muted', 'También en Discord, con el comando /plantilla.'))));
+            why ? h('p.help.muted', why) : h('p.help.muted', 'También en Discord, con el comando /plantilla.'))),
+        dangerBox());
     };
     draw();
   }
@@ -1932,7 +1991,7 @@
     const url = `/guilds/${guildId}/backups`;
     const listEl = h('div.bk-list', h('div.help', 'Cargando las copias…'));
     const when = (t) => new Date(t).toLocaleString(LOC(), { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
-    const KIND = { auto: ['🕒', 'Automática'], manual: ['💾', 'Hecha a mano'], safe: ['🛟', 'Guardada antes de un cambio grande'] };
+    const KIND = { auto: ['🕒', 'Automática'], manual: ['💾', 'Hecha a mano'], safe: ['🛟', 'Guardada antes de un cambio grande'], wipe: ['🧨', 'De antes de eliminar todos los canales'] };
     const ICON = { 0: '#', 2: '🔊', 4: '📁', 5: '📢', 13: '🎙️', 15: '💬', 16: '🖼️' };
     const restoreAll = async (id) => {
       const sum = { roles: 0, channels: 0, config: 0, failed: [], noPerms: [] };

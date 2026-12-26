@@ -15,7 +15,7 @@ const { loadConfig } = require('../../config');
 const logs = require('./logs');
 const automod = require('./automod');
 const freeze = require('./freeze');
-const PLANTILLA = require('./templates').REASON;
+const PROPIO = [require('./templates').REASON, require('./wipe').REASON];
 const guard = require('./guard');
 
 const CFG_TTL = 60 * 60_000;
@@ -129,7 +129,7 @@ async function pollAudit(client, gid, cfg, st, { getGuild, now }) {
     // Aunque haya dos instancias a la vez, cada entrada se procesa una sola vez
     if (!(await db.lock(`al:${gid}:${e.id}`, 3 * 86_400_000))) continue;
     claimed.push(e);
-    if (e.user_id === botId && e.reason?.startsWith(PLANTILLA)) continue; // montar una plantilla: un solo aviso, no uno por canal
+    if (e.user_id === botId && PROPIO.some((r) => e.reason?.startsWith(r))) continue; // montar una plantilla o vaciar el servidor: un solo aviso, no uno por canal
     const item = logs.describe(e, ctx);
     if (!item) continue;
     if (item.strike && punishOn && item.offender && now - logs.snowflakeTime(e.id) < STRIKE_MAX_AGE) {

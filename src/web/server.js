@@ -974,6 +974,7 @@ function createApp() {
 
   // ───── Plantillas de servidor (Premium) ─────
   const templates = require('../bot/modules/templates');
+  const wipe = require('../bot/modules/wipe');
   const canBuild = async (req) => (await canTouchSecurity(req))
     || !!(await req.guild.members.fetch({ user: req.session.user.id, force: true }).catch(() => null))?.permissions.has(PermissionFlagsBits.Administrator);
   const onlyBuilders = async (req, res, next) => ((await canBuild(req)) ? next()
@@ -985,7 +986,8 @@ function createApp() {
   };
   api.get('/guilds/:guildId/templates', guildAccess, async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.json({ templates: await templates.list(req.guild.id), job: templates.publicJob(await templates.getJob(req.guild.id)), premium: await premiumMod.isPremium(req.guild.id).catch(() => false), can: await canBuild(req) });
+    res.json({ templates: await templates.list(req.guild.id), job: templates.publicJob(await templates.getJob(req.guild.id)), premium: await premiumMod.isPremium(req.guild.id).catch(() => false), can: await canBuild(req),
+      owner: req.guild.ownerId === req.session.user.id, wipe: req.guild.ownerId === req.session.user.id ? wipe.publicJob(await wipe.getJob(req.guild.id)) : null });
   });
   // Personalizar una plantilla (body.spec = null: volver a la original)
   api.post('/guilds/:guildId/templates/custom', writeLimit, guildAccess, onlyBuilders, async (req, res) => {
@@ -997,6 +999,17 @@ function createApp() {
   // Por tandas cortas: el panel llama hasta que acaba y va enseñando el progreso
   api.post('/guilds/:guildId/templates/build', writeLimit, guildAccess, onlyBuilders, buildTry((req) => templates.build(discord.getRestClient(), req.guild.id, { id: req.body?.id ? String(req.body.id) : undefined, by: req.session.user.username, ms: 4500 })));
   api.post('/guilds/:guildId/templates/undo', writeLimit, guildAccess, onlyBuilders, buildTry((req) => templates.undo(discord.getRestClient(), req.guild.id, { by: req.session.user.username, ms: 4500 })));
+
+  // ───── Eliminar todos los canales (solo el dueño; lo comprueba el módulo con Discord) ─────
+  api.post('/guilds/:guildId/wipe', writeLimit, guildAccess, async (req, res) => {
+    try {
+      const word = typeof req.body?.word === 'string' ? req.body.word.trim().toUpperCase() : null;
+      res.json({ ok: true, job: await wipe.run(discord.getRestClient(), req.guild.id, { uid: req.session.user.id, by: req.session.user.username, word }) });
+    } catch (err) { res.status(400).json({ error: err.message }); }
+  });
+  api.delete('/guilds/:guildId/wipe', writeLimit, guildAccess, async (req, res) => {
+    try { await wipe.stop(discord.getRestClient(), req.guild.id, { uid: req.session.user.id }); res.json({ ok: true }); } catch (err) { res.status(400).json({ error: err.message }); }
+  });
 
   // ───── ASTRIX Premium ─────
   api.get('/guilds/:guildId/premium', guildAccess, async (req, res) => {
