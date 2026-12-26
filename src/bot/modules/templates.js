@@ -9,7 +9,7 @@
  */
 const { Routes, REST, PermissionFlagsBits: P, MessageFlags } = require('discord.js');
 const db = require('../../database');
-const { VERSION, TEMPLATES, USE, SEPS, FRAMES, STYLE, assemble } = require('./templatesData');
+const { namesOf, VERSION, TEMPLATES, USE, SEPS, FRAMES, STYLE, assemble } = require('./templatesData');
 
 const REASON = 'ASTRIX · Plantilla'; // modWatch no apunta uno a uno en los registros lo que lleva este motivo
 const key = (gid) => `tpl:${gid}`;
@@ -90,10 +90,16 @@ function clean(base, raw) {
   return { roles, cats, style };
 }
 
-/** Categorías que la plantilla original ha ganado después de que este servidor la personalizara. */
+/** Categorías y canales que la plantilla original ha ganado después de que este servidor la personalizara. */
 function newsOf(base, draft) {
   if (!draft) return [];
-  return base.cats.filter((c) => c.since > (draft.v || 1) && !draft.cats.some((x) => alike(x.label, c.label)));
+  const later = (x) => (x.since || 1) > (draft.v || 1);
+  return base.cats.map((c) => {
+    const mine = draft.cats.find((x) => alike(x.label, c.label));
+    if (later(c)) return mine ? null : { cat: c, ch: c.ch, mine: null };
+    const ch = mine ? c.ch.filter((x) => later(x) && !mine.ch.some((y) => alike(y.label, x.label))) : [];
+    return ch.length ? { cat: c, ch, mine } : null;
+  }).filter(Boolean);
 }
 /** `add`: se añaden a la suya; si no, no se vuelven a ofrecer. */
 async function takeNews(gid, id, add) {
@@ -103,7 +109,8 @@ async function takeNews(gid, id, add) {
   if (!mine) throw new Error('Esa plantilla no está personalizada.');
   if (!(await require('./premium').isPremium(gid))) throw new Error('Las plantillas de servidor son de ⭐ ASTRIX Premium. Actívalo en la página Premium.');
   const cats = [...mine.cats];
-  for (const c of add ? newsOf(base, mine) : []) {
+  for (const { cat: c, ch, mine: old } of add ? newsOf(base, mine) : []) {
+    if (old) { cats[cats.indexOf(old)] = { ...old, ch: [...old.ch, ...ch] }; continue; }
     const before = base.cats[base.cats.indexOf(c) - 1];
     const at = before ? cats.findIndex((x) => alike(x.label, before.label)) : -1;
     cats.splice(at < 0 ? cats.length : at + 1, 0, c);
@@ -128,7 +135,7 @@ const list = async (gid) => { const mine = (await drafts(gid)) || {}; return (aw
   spec: { style: t.style, roles: t.roles.map(({ name, ...r }) => r), cats: t.cats.map(({ name, ch, ...c }) => ({ ...c, ch: ch.map(({ name: _, ...x }) => x) })) },
   tree: t.cats.map((c) => ({ name: c.name, private: !!c.see, ch: c.ch.map((x) => ({ name: x.name, voice: x.type === 2, ro: x.ro })) })),
   roleList: t.roles.map((r) => ({ name: r.name, color: r.color })),
-  news: newsOf(find(t.id), mine[t.id]).map((c) => ({ name: c.name, n: c.ch.length })),
+  news: newsOf(find(t.id), mine[t.id]).map((x) => ({ name: x.cat.name, n: x.ch.length })),
 })); };
 
 /** Lo que se está montando: se guarda con el trabajo, así un cambio a mitad no lo descuadra. */
@@ -136,17 +143,22 @@ const specOf = (j) => { const t = find(j.tpl); return t && j.spec ? { ...t, ...a
 
 const extras = (j) => Object.keys(j.moreChans || {}).length + Object.keys(j.moreCats || {}).length;
 
+/** ¿Es este, aunque se montara con otro estilo de nombres? */
+const named = (x, cat = false) => { const l = namesOf(x, cat); return (name) => l.some((n) => alike(n, name)); };
+const roleIn = (roles, r) => roles.find((x) => x.name === r.name && !x.managed) || roles.find((x) => !x.managed && named(r)(x.name));
+
 /** Lo que el servidor ya tiene de la plantilla, por su nombre. `own`: lo que creó ASTRIX (vale aunque lo hayan movido). */
 function present(t, channels, own = new Set()) {
   const used = new Set();
   const take = (ok) => { const c = channels.filter((x) => !used.has(x.id) && ok(x)).sort((a, b) => own.has(b.id) - own.has(a.id))[0]; if (c) used.add(c.id); return c?.id; };
   const have = { cats: {}, chans: {} };
-  t.cats.forEach((c, ci) => { const id = take((x) => x.type === CATEGORY && alike(x.name, c.name)); if (id) have.cats[ci] = id; });
+  t.cats.forEach((c, ci) => { const is = named(c, true); const id = take((x) => x.type === CATEGORY && is(x.name)); if (id) have.cats[ci] = id; });
   for (const near of [true, false]) {
     t.cats.forEach((c, ci) => c.ch.forEach((ch, i) => {
       const k = `${ci}.${i}`;
       if (have.chans[k] || (near && !have.cats[ci])) return;
-      const id = take((x) => (x.type === 2) === (ch.type === 2) && x.type !== CATEGORY && alike(x.name, ch.name) && (near ? x.parent_id === have.cats[ci] : own.has(x.id)));
+      const is = named(ch);
+      const id = take((x) => (x.type === 2) === (ch.type === 2) && x.type !== CATEGORY && is(x.name) && (near ? x.parent_id === have.cats[ci] : own.has(x.id)));
       if (id) have.chans[k] = id;
     }));
   }
@@ -172,7 +184,7 @@ async function missing(client, gid, id) {
   const now = await live(client, gid);
   const { have, installed, moved } = compare(t, now, await getJob(gid));
   if (!installed) return { installed, roles: [], cats: [], channels: 0, total: 0 };
-  const roles = t.roles.filter((r) => !now.roles.some((x) => x.name === r.name && !x.managed)).map((r) => ({ k: `r.${r.key}`, name: r.name }));
+  const roles = t.roles.filter((r) => !roleIn(now.roles, r)).map((r) => ({ k: `r.${r.key}`, name: r.name }));
   const cats = t.cats.map((c, ci) => ({ k: String(ci), name: c.name, fresh: !have.cats[ci], ch: c.ch.map((x, i) => ({ k: `${ci}.${i}`, name: x.name, voice: x.type === 2 })).filter((x) => !have.chans[x.k]) }))
     .filter((c) => (c.fresh && !moved.includes(c.k)) || c.ch.length);
   const channels = cats.reduce((n, c) => n + c.ch.length, 0);
@@ -267,7 +279,7 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null, s
       const next = { tpl: t.id, by, at: Date.now(), status: 'building', roles, own: (prev?.own || []).filter((x) => now.roles.some((r) => r.id === x)), cats: {}, chans: {}, failed: [], noPerms: [], spec };
       if (installed) {
         // Los roles que ya estaban se usan, pero no son del montaje: al deshacer se quedan
-        for (const r of t.roles) { const x = next.roles[r.key] ? null : now.roles.find((y) => y.name === r.name && !y.managed); if (x) next.roles[r.key] = x.id; }
+        for (const r of t.roles) { const x = next.roles[r.key] ? null : roleIn(now.roles, r); if (x) next.roles[r.key] = x.id; }
         const off = new Set([...moved, ...(Array.isArray(skip) ? skip : []).map(String)]);
         const keys = [...t.roles.map((r) => `r.${r.key}`).filter((k) => !next.roles[k.slice(2)]), ...t.cats.flatMap((c, ci) => [String(ci), ...c.ch.map((_, i) => `${ci}.${i}`)]).filter((k) => !have.cats[k] && !have.chans[k])];
         Object.assign(next, have, {
@@ -353,16 +365,19 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null, s
         job.sorted = true;
       }
       // 2) Categorías y canales, en orden
+      const spots = {};
       for (const [ci, cat] of t.cats.entries()) {
         if (skipped.has(String(ci))) continue;
         if (!job.cats[ci]) {
           const twin = orphan(now.channels, (x) => x.type === CATEGORY && x.name === cat.name);
           // Si se añade a lo que ya había: justo detrás de la categoría anterior, no al final
-          const spot = job.add ? now.channels.find((x) => x.id === job.cats[ci - 1])?.position : undefined;
+          let spot;
+          for (let p = ci - 1; job.add && p >= 0 && spot === undefined; p--) spot = spots[p] ?? now.channels.find((x) => x.id === job.cats[p])?.position;
           const c = twin || await call(cat.name, () => rest.post(Routes.guildChannels(gid), { body: { name: cat.name, type: CATEGORY, permission_overwrites: overwrites(cat, { type: CATEGORY }, gid, job, bot), ...(spot === undefined ? {} : { position: spot }) }, reason }), (n) => n.channels.find((x) => !used.has(x.id) && x.type === CATEGORY && x.name === cat.name && !now.channels.some((y) => y.id === x.id)));
           if (!c) continue;
           used.add(c.id);
           job.cats[ci] = c.id;
+          if (job.add) spots[ci] = spot;
           await step(cat.name);
         }
         for (const [i, ch] of cat.ch.entries()) {

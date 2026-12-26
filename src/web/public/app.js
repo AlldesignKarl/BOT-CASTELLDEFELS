@@ -790,9 +790,10 @@
     return el;
   }
   /** El mismo nombre que pondrá el bot. */
-  const tplName = (x, style, cat) => (cat ? style.frame.replace('{}', () => (x.emoji ? `${x.emoji} ${x.label}` : x.label)) : x.emoji ? `${x.emoji}${style.sep}${x.label}` : x.label);
-  const TPL_SEPS = [['┃', '📜┃normas'], ['・', '📜・normas'], ['│', '📜│normas'], ['»', '📜»normas'], ['-', '📜-normas'], ['', '📜normas']];
-  const TPL_FRAMES = [['━━ {} ━━', '━━ 📢 INFO ━━'], ['╭・{}', '╭・📢 INFO'], ['【 {} 】', '【 📢 INFO 】'], ['▬▬ {} ▬▬', '▬▬ 📢 INFO ▬▬'], ['{}', '📢 INFO']];
+  const tplName = (x, style, cat) => (cat ? style.frame.replace(/\{e?\}/g, (m) => (m === '{e}' ? x.emoji || '' : x.emoji && !style.frame.includes('{e}') ? `${x.emoji} ${x.label}` : x.label))
+    : !x.emoji ? x.label : style.sep.includes('{}') ? style.sep.replace('{}', () => x.emoji) + x.label : `${x.emoji}${style.sep}${x.label}`);
+  const TPL_SEPS = [['┃', '📜┃normas'], ['・', '📜・normas'], ['│', '📜│normas'], ['»', '📜»normas'], ['-', '📜-normas'], ['', '📜normas'], ['┊〔{}〕', '┊〔📜〕normas']];
+  const TPL_FRAMES = [['━━ {} ━━', '━━ 📢 INFO ━━'], ['╭・{}', '╭・📢 INFO'], ['【 {} 】', '【 📢 INFO 】'], ['▬▬ {} ▬▬', '▬▬ 📢 INFO ▬▬'], ['{}', '📢 INFO'], ['{e}═══『{}』═══{e}', '📢═══『INFO』═══📢']];
 
   /** Editor de una plantilla. `done(plantillas | null)`: guardada, o cerrada sin guardar. */
   function templateEditor(box, gid, t, done) {

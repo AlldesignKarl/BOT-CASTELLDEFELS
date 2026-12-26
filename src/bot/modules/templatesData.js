@@ -5,6 +5,7 @@
  * Canales:  '#' texto · '!' texto donde solo publica el staff · '~' voz · '^' voz donde solo entra el staff
  *           (a los demás los mueven ellos).  Con '|' va la descripción, o el máximo de gente si es de voz.
  * Categoría con `see`: solo la ven esos roles (más el dueño y la administración).
+ * `since`: en qué versión llegó; `add`: canales que ganó una categoría que ya existía.
  * `USE`: qué ajuste de ASTRIX se rellena con cada canal, si estaba vacío.
  *
  * Los adornos (┃ y ━━) se ponen solos al final del archivo; cada servidor puede cambiarlo todo en el panel. En los nombres de canal Discord no admite emojis
@@ -44,17 +45,26 @@ const TEMPLATES = [
       ['civil', '🏙️ Ciudadano', '#CBD5E1', null, true], ['avisos', '🔔 Avisos de apertura', '#64748B', null, false]],
     cats: [
       info('!🟢 estado-servidor|Cuándo abrimos y cuándo cerramos', '!🔗 enlaces', '#✅ verificación'),
+      { since: 3, name: '🔷 IMPORTANTE', ch: ['!🤫 spoilers|Un adelanto de lo que viene', '!🔨 actualizaciones|Lo que cambia en el servidor', '!📊 encuestas|Vota y decide', '!🏴‍☠️ black-list|Quién no puede entrar, y por qué', '#🟢 activity-check|Pasa por aquí cuando el staff lo pida'] },
       { name: '💬 COMUNIDAD', ch: ['#💬 general', '#📸 fotos-y-clips', '#🎭 buscar-rol|Encuentra gente para tus escenas', '#💡 sugerencias', '#🤖 comandos', '~🛋️ Sala de estar', '~🎧 Música'] },
+      { since: 3, name: '🥳 EVENTOS', ch: ['!🎉 eventos|Qué hay y cuándo', '!🎁 sorteos', '~🎊 Escenario'] },
       { name: '🪪 TU PERSONAJE', ch: ['!🗝️ cómo-entrar', '#📝 whitelist|Solicita tu whitelist', '#🪪 documentación|DNI, carnet y licencias', '#📖 historias'] },
       { name: '🏙️ CIUDAD', ch: ['#📰 noticias', '#🚗 compraventa|Coches, casas y objetos', '#💼 ofertas-de-trabajo', '#📱 redes-sociales', '~🌆 Rol centro', '~🌴 Rol afueras', '~🏁 Rol carretera'] },
       { since: 2, name: '🎬 ESCENAS', ch: Array.from({ length: 8 }, (_, i) => `~🎬 Escena ${i + 1}`) },
       chill(),
+      { since: 3, name: '🚨 CORPORACIONES', ch: ['!📣 anuncios-corporaciones', '#🏛️ asuntos-internos|Quejas sobre la actuación de una corporación', '!👮 policía-nacional', '!🛡️ guardia-civil', '!🚨 policía-municipal', '!🚑 summa-112', '!👩‍🚒 bomberos', '!🦺 protección-civil', '!🛣️ conservación-de-carreteras', '!🪖 fae'] },
+      { since: 3, name: '📻 RADIOS', see: ['policia', 'sheriff', 'bomberos', 'ems', 'obras', 'jefe'], ch: ['~🚨 Radio conjunta', '~🚓 Radio CNP', '~🚓 Radio GC', '~🚓 Radio PMM', '~👩‍🚒 Radio bomberos', '~🚑 Radio SUMMA', '~🛻 Radio conservación'] },
       { name: '🚓 POLICÍA', see: ['policia', 'jefe'], ch: ['!📌 órdenes-policía', '#👮 chat-policía', '#🗃️ informes', '#🔎 búsqueda-y-captura', '~📻 Radio patrulla', '~🚁 Radio operativo'] },
       { name: '🤠 SHERIFF', see: ['sheriff', 'jefe'], ch: ['!⭐ órdenes-sheriff', '#🤠 chat-sheriff', '~📻 Radio sheriff'] },
       { name: '🚒 EMERGENCIAS', see: ['bomberos', 'ems', 'jefe'], ch: ['!🆘 avisos-emergencias', '#🔥 bomberos', '#🩺 sanitarios', '~📻 Radio emergencias'] },
       { name: '🔧 SERVICIOS', see: ['mecanico', 'obras', 'jefe'], ch: ['#🔧 taller-mecánico', '#🚧 obras-públicas', '~📻 Radio servicios'] },
       { name: '🥷 BANDAS', see: ['banda'], ch: ['#🥷 chat-bandas', '#🗺️ territorios', '~🤫 Reunión bandas'] },
-      help('#📢 denuncias|Cuenta qué pasó y adjunta pruebas'),
+      { since: 3, name: '☠️ FACCIONES ILEGALES', ch: ['!📜 servidor-facciones-ilegales|Cómo entrar en su servidor', '!📣 anuncios-fi', '#💰 robos|Avisa de un robo y organiza la escena', '!☠️ ck|Personajes que han muerto para siempre'] },
+      { since: 3, name: '🤝 ALIANZAS', ch: ['!📋 requisitos-alianzas', '!🤝 alianzas', '!📝 plantilla-alianzas|El mensaje que tiene que publicar el otro servidor'] },
+      { since: 3, name: '💸 DONACIONES', ch: ['!👤 comprar-pj|Personajes extra y cómo conseguirlos', '!🚀 boosteos|Gracias a quien mejora el servidor'] },
+      { since: 3, name: '♨️ OTROS', ch: ['#💎 highlights|Las mejores jugadas y momentos', '!🗺️ mapa-erlc', '!♨️ horarios-de-apertura'] },
+      { ...help('#📢 denuncias|Cuenta qué pasó y adjunta pruebas'), add: { since: 3, ch: ['^🔨 Soporte 3', '^🔨 Soporte 4', '^🔨 Soporte 5'] } },
+      { since: 3, name: '⛔ MODERACIÓN', ch: ['!🔺 info-sanciones|Qué se sanciona y con cuánto', '!⛔ sanciones|Sanciones públicas'] },
       staffCat('#📋 revisar-whitelist'), logsCat,
     ],
   },
@@ -155,19 +165,23 @@ const TEMPLATES = [
 ];
 
 // ───────── Nombres: el emoji y el texto van por separado para poder cambiarlos en el panel ─────────
-const SEPS = ['┃', '・', '│', '»', '-', ''];
-const FRAMES = ['━━ {} ━━', '╭・{}', '【 {} 】', '▬▬ {} ▬▬', '{}'];
-/** Sube al añadir categorías a las plantillas (con `since`): así se ofrecen a quien ya había personalizado la suya. */
-const VERSION = 2;
+const SEPS = ['┃', '・', '│', '»', '-', '', '┊〔{}〕'];
+const FRAMES = ['━━ {} ━━', '╭・{}', '【 {} 】', '▬▬ {} ▬▬', '{}', '{e}═══『{}』═══{e}'];
+/** Sube al añadir categorías o canales a las plantillas (con `since`): así se ofrecen a quien ya había personalizado la suya. */
+const VERSION = 3;
 const STYLE = { sep: '┃', frame: '━━ {} ━━' };
-const join = (x, sep) => (x.emoji ? `${x.emoji}${sep}${x.label}` : x.label);
+/** Con `{}` en el separador, el emoji va dentro; con `{e}` en el marco, el emoji va a los lados. */
+const join = (x, sep) => (!x.emoji ? x.label : sep.includes('{}') ? sep.replace('{}', () => x.emoji) + x.label : `${x.emoji}${sep}${x.label}`);
+const title = (x, frame) => frame.replace(/\{e?\}/g, (m) => (m === '{e}' ? x.emoji || '' : frame.includes('{e}') ? x.label : join(x, ' '))).slice(0, 100);
+/** Todos los nombres que puede tener según el estilo: sirve para reconocerlo en un servidor montado con otro. */
+const namesOf = (x, cat = false) => (cat ? FRAMES.map((f) => title(x, f)) : SEPS.map((s) => join(x, s).slice(0, 100)));
 
 /** Rellena `name` en roles, categorías y canales según el estilo. */
 function assemble({ roles, cats, style = STYLE }) {
   return {
     style,
     roles: roles.map((r) => ({ ...r, name: join(r, style.sep) })),
-    cats: cats.map((c) => ({ ...c, name: style.frame.replace('{}', () => join(c, ' ')).slice(0, 100), ch: c.ch.map((x) => ({ ...x, name: join(x, style.sep).slice(0, 100) })) })),
+    cats: cats.map((c) => ({ ...c, name: title(c, style.frame), ch: c.ch.map((x) => ({ ...x, name: join(x, style.sep).slice(0, 100) })) })),
   };
 }
 
@@ -183,8 +197,8 @@ function channel(raw) {
 for (const t of TEMPLATES) {
   Object.assign(t, assemble({
     roles: t.roles.map(([key, name, color, perms, hoist]) => ({ key, ...cut(name), color, perms, hoist })),
-    cats: t.cats.map((c) => ({ ...cut(c.name), since: c.since || 1, see: c.see || null, ch: c.ch.map(channel) })),
+    cats: t.cats.map((c) => ({ ...cut(c.name), since: c.since || 1, see: c.see || null, ch: [...c.ch.map(channel), ...(c.add?.ch || []).map((x) => ({ ...channel(x), since: c.add.since }))] })),
   }));
 }
 
-module.exports = { VERSION, TEMPLATES, USE, SEPS, FRAMES, STYLE, assemble };
+module.exports = { namesOf, VERSION, TEMPLATES, USE, SEPS, FRAMES, STYLE, assemble };
