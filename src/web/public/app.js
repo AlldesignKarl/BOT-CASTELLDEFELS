@@ -996,37 +996,41 @@
       try { d.templates = (await api('POST', `/guilds/${gid}/templates/news`, { id: t.id, add })).templates; if (add) toast('Añadidas a tu plantilla'); await refresh(); } catch (err) { toast(err.message, 'error'); }
     });
 
-    /** Eliminar todos los canales: por tandas, y se puede parar en cualquier momento. */
-    const wipeAll = async (word) => {
+    /** Eliminar todos los canales (o todos los roles): por tandas, y se puede parar en cualquier momento. */
+    const WIPE = {
+      channels: { emoji: '🗑️', title: 'Eliminar todos los canales', now: 'Eliminando todos los canales', job: () => d.wipe, done: (n) => `Eliminados ${n} canales`, help: 'Para empezar de cero. Antes de borrar se guarda una copia, y los canales se pueden recuperar aquí abajo. Los mensajes no.' },
+      roles: { emoji: '🎭', title: 'Eliminar todos los roles', now: 'Eliminando todos los roles', job: () => d.wipeRoles, done: (n) => `Eliminados ${n} roles`, help: 'Antes se guarda una copia y se pueden recuperar aquí abajo. Quién tenía cada rol no se guarda.' },
+    };
+    const wipeAll = async (kind, word) => {
+      const K = WIPE[kind];
       let stopped = false;
-      let start = d.wipe?.total || 0;
       const fill = h('i', { style: 'width:0%' });
       const count = h('b', '0 %');
       const what = h('p', 'Guardando una copia de seguridad…');
       const halt = h('button.btn', { type: 'button', onclick: () => { stopped = true; halt.disabled = true; what.textContent = 'Parando…'; } }, '✋ Parar');
-      box.replaceChildren(h('div.tpl-run', { style: '--dc:#f43f5e', role: 'status' }, h('div.tpl-run-ic', emo('🗑️')), h('h2', 'Eliminando todos los canales'), what, h('div.tpl-bar', fill), count, halt));
+      box.replaceChildren(h('div.tpl-run', { style: '--dc:#f43f5e', role: 'status' }, h('div.tpl-run-ic', emo(K.emoji)), h('h2', K.now), what, h('div.tpl-bar', fill), count, halt));
       window.addEventListener('beforeunload', leaving);
       try {
         let job;
         do {
-          job = (await api('POST', `/guilds/${gid}/wipe`, word ? { word } : {})).job;
+          job = (await api('POST', `/guilds/${gid}/wipe`, { what: kind, ...(word ? { word } : {}) })).job;
           word = null;
-          start = job.total;
           const pct = Math.round(((job.total - job.left) / job.total) * 100);
           fill.style.width = `${pct}%`;
           count.textContent = `${pct} %`;
           if (!stopped) what.textContent = job.wait ? `Discord pide esperar ${job.wait} s. Sigo solo.` : `Eliminados ${job.total - job.left} de ${job.total}`;
           for (let s = Math.min(job.wait, 600); s > 0 && !stopped; s--) await new Promise((r) => { setTimeout(r, 1000); });
         } while (!job.done && !stopped && here());
-        if (stopped && !job.done) await api('DELETE', `/guilds/${gid}/wipe`);
+        if (stopped && !job.done) await api('DELETE', `/guilds/${gid}/wipe?what=${kind}`);
         await reloadGuild();
-        toast(job.done ? `Eliminados ${start - job.failed.length} canales` : `Parado: quedan ${job.left} sin tocar`);
+        toast(job.done ? K.done(job.gone) : `Parado: quedan ${job.left} sin tocar`);
         await refresh();
         if (here()) {
           box.querySelector('.tpl-danger')?.scrollIntoView({ block: 'start' });
           if (job.failed.length) {
             modal('Algunos no se han podido eliminar', h('div', h('ul', job.failed.map((x) => h('li', h('b', { translate: 'no' }, x.name), ': ', h('span', x.why)))),
-              job.failed.some((x) => /Comunidad/.test(x.why)) ? h('p', 'Para quitarlos: en Discord, Ajustes del servidor → Comunidad → Desactivar, y vuelve a probar.') : null), { okText: 'Entendido' });
+              job.failed.some((x) => /Comunidad/.test(x.why)) ? h('p', 'Para quitarlos: en Discord, Ajustes del servidor → Comunidad → Desactivar, y vuelve a probar.') : null,
+              job.failed.some((x) => /por encima/.test(x.why)) ? h('p', 'Para quitarlos: en Discord, Ajustes del servidor → Roles, sube el rol de ASTRIX arriba del todo y vuelve a probar.') : null), { okText: 'Entendido' });
           }
         }
       } catch (e) {
@@ -1034,23 +1038,27 @@
         await refresh().catch(() => {});
       } finally { window.removeEventListener('beforeunload', leaving); }
     };
-    const askWipe = () => {
-      const n = G.channels?.length;
+    const askWipe = (kind) => {
+      const n = (kind === 'roles' ? G.roles : G.channels)?.length;
       const inp = h('input.input', { type: 'text', autocomplete: 'off', autocapitalize: 'characters', 'aria-label': 'Escribe BORRAR para confirmar' });
       const gate = gateBox(gid, d, () => inp.value.trim().toUpperCase() === 'BORRAR');
       inp.addEventListener('input', gate.sync);
-      const p = modal('🗑️ Eliminar todos los canales', h('div.tpl-form',
-        h('p', 'Se eliminan todos los canales y categorías de ', h('b', { translate: 'no' }, G.guild.name), n ? h('span', ` (unos ${n})`) : null, '.'),
-        h('p', h('b', 'Los mensajes se pierden para siempre: la copia no los guarda.')),
-        h('p.muted', 'Los roles y los miembros no se tocan. Antes se guarda una copia para poder recuperar los canales con sus permisos.'),
+      const p = modal(`${WIPE[kind].emoji} ${WIPE[kind].title}`, h('div.tpl-form',
+        h('p', kind === 'roles' ? 'Se eliminan todos los roles de ' : 'Se eliminan todos los canales y categorías de ', h('b', { translate: 'no' }, G.guild.name), n ? h('span', ` (unos ${n})`) : null, '.'),
+        h('p', h('b', kind === 'roles' ? 'Todo el mundo se queda sin sus roles, también tu staff. La copia guarda los roles, pero no quién los tenía.' : 'Los mensajes se pierden para siempre: la copia no los guarda.')),
+        h('p.muted', kind === 'roles' ? 'Los canales no se tocan. Los roles de los bots y el de Boosters se quedan: Discord no deja borrarlos.' : 'Los roles y los miembros no se tocan. Antes se guarda una copia para poder recuperar los canales con sus permisos.'),
         h('label.tpl-f', h('span', 'Para confirmar, escribe ', h('b', { translate: 'no' }, 'BORRAR')), inp), gate), { okText: 'Eliminar todos', danger: true });
-      p.then((yes) => { if (yes) wipeAll(inp.value); });
+      p.then((yes) => { if (yes) wipeAll(kind, inp.value); });
     };
-    const dangerBox = () => h('section.tpl-danger',
-      h('div.tpl-danger-top', h('span.tpl-ic', { style: '--dc:#f43f5e' }, emo('🗑️')),
-        h('div.grow', h('h3', 'Eliminar todos los canales'), h('p.muted', 'Para empezar de cero. Antes de borrar se guarda una copia, y los canales se pueden recuperar aquí abajo. Los mensajes no.')),
-        d.wipe ? h('div.tpl-act', h('button.btn.small.danger', { onclick: () => wipeAll(null) }, `Seguir (quedan ${d.wipe.left})`), h('button.btn.small', { onclick: (e) => busy(e.currentTarget, async () => { await api('DELETE', `/guilds/${gid}/wipe`); await refresh(); }).catch((x) => toast(x.message, 'error')) }, 'No borrar más'))
-          : h('button.btn.danger', { disabled: !d.owner, onclick: askWipe }, 'Eliminar todos')),
+    const dangerRow = (kind) => {
+      const K = WIPE[kind];
+      const j = K.job();
+      return h(`div.tpl-danger-top.k-${kind}`, h('span.tpl-ic', { style: '--dc:#f43f5e' }, emo(K.emoji)),
+        h('div.grow', h('h3', K.title), h('p.muted', K.help)),
+        j ? h('div.tpl-act', h('button.btn.small.danger', { onclick: () => wipeAll(kind, null) }, `Seguir (quedan ${j.left})`), h('button.btn.small', { onclick: (e) => busy(e.currentTarget, async () => { await api('DELETE', `/guilds/${gid}/wipe?what=${kind}`); await refresh(); }).catch((x) => toast(x.message, 'error')) }, 'No borrar más'))
+          : h('button.btn.danger', { disabled: !d.owner, onclick: () => askWipe(kind) }, 'Eliminar todos'));
+    };
+    const dangerBox = () => h('section.tpl-danger', dangerRow('channels'), dangerRow('roles'),
       d.owner ? backupBox(gid) : h('p.help.muted', 'Solo lo puede usar el dueño del servidor en Discord.'));
 
     let sel = d.job?.tpl || d.templates[0].id;
@@ -2174,14 +2182,14 @@
     const url = `/guilds/${guildId}/backups`;
     const listEl = h('div.bk-list', h('div.help', 'Cargando las copias…'));
     const when = (t) => new Date(t).toLocaleString(LOC(), { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
-    const KIND = { auto: ['🕒', 'Automática'], manual: ['💾', 'Hecha a mano'], safe: ['🛟', 'Guardada antes de un cambio grande'], wipe: ['🧨', 'De antes de eliminar todos los canales'] };
+    const KIND = { auto: ['🕒', 'Automática'], manual: ['💾', 'Hecha a mano'], safe: ['🛟', 'Guardada antes de un cambio grande'], wipe: ['🧨', 'De antes de eliminar todos los canales'], wiperoles: ['🎭', 'De antes de eliminar todos los roles'] };
     const ICON = { 0: '#', 2: '🔊', 4: '📁', 5: '📢', 13: '🎙️', 15: '💬', 16: '🖼️' };
     const restoreAll = async (id) => {
-      const sum = { roles: 0, channels: 0, config: 0, failed: [], noPerms: [] };
+      const sum = { roles: 0, channels: 0, config: 0, access: 0, failed: [], noPerms: [] };
       for (let i = 0; i < 12; i++) {
         const r = await api('POST', `${url}/${id}/restore`, { more: i > 0 });
-        sum.roles += r.roles; sum.channels += r.channels; sum.config += r.config; sum.failed = r.failed; sum.noPerms.push(...r.noPerms);
-        if (!r.left || !(r.roles + r.channels)) break;
+        sum.roles += r.roles; sum.channels += r.channels; sum.config += r.config; sum.access += r.access || 0; sum.failed = r.failed; sum.noPerms.push(...r.noPerms);
+        if (!r.left || !(r.roles + r.channels + (r.access || 0))) break;
         toast(`Recuperando… quedan ${r.left}`);
       }
       return sum;
@@ -2190,13 +2198,14 @@
       let d;
       try { d = await api('GET', `${url}/${b.id}`); } catch (err) { toast(err.message, 'error'); return; }
       const n = d.roles.length + d.channels.length;
-      if (!n) { toast('No falta nada: todos los canales y roles de esa copia siguen en el servidor.'); return; }
+      if (!n && !d.access) { toast('No falta nada: todos los canales y roles de esa copia siguen en el servidor.'); return; }
       modal('♻️ Recuperar lo que falta', h('div',
         h('p', 'Se vuelven a crear con sus permisos y en su sitio. No se borra ni se cambia nada de lo que hay ahora.'),
+        d.access ? h('p', `Hay ${d.access} canales donde los roles recuperados todavía no tienen su acceso: se les devuelve.`) : null,
         d.channels.length ? h('div.bk-miss', h('b', `Canales (${d.channels.length})`), h('div', d.channels.slice(0, 40).map((c) => h('span.bk-tag', `${ICON[c.type] || '#'} ${c.name}`)), d.channels.length > 40 ? h('span.bk-tag', `+${d.channels.length - 40}`) : null)) : null,
         d.roles.length ? h('div.bk-miss', h('b', `Roles (${d.roles.length})`), h('div', d.roles.slice(0, 40).map((r) => h('span.bk-tag', `@${r.name}`)), d.roles.length > 40 ? h('span.bk-tag', `+${d.roles.length - 40}`) : null)) : null,
         h('p.help', 'Los mensajes de esos canales no se pueden recuperar, y los roles hay que volver a darlos a la gente.'), gateBox(guildId, d)), {
-        okText: `Recuperar ${n}`,
+        okText: n ? `Recuperar ${n}` : 'Devolver el acceso',
         onOk: async () => {
           const r = await restoreAll(b.id);
           toast(`Recuperado: ${r.channels} canal(es) y ${r.roles} rol(es)`);

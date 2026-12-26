@@ -34,6 +34,15 @@ const sizes = (t) => ({ roles: t.roles.length, cats: t.cats.length, channels: t.
 const total = (t) => { const s = sizes(t); return s.roles + s.cats + s.channels; };
 const getJob = (gid) => db.kvGet(key(gid));
 const saveJob = (gid, job) => db.kvSet(key(gid), job, KEEP);
+/** Lo que se recupera de una copia tiene otro ID: que «Deshacer» y «Añadir lo que falta» lo sigan reconociendo. */
+async function remapJob(gid, map) {
+  if (!(await getJob(gid)) || !(await db.lock(lockKey(gid), 15_000))) return;
+  try {
+    const text = JSON.stringify(await getJob(gid));
+    const next = text.replace(/"(\d{16,21})"/g, (all, x) => (Object.hasOwn(map, x) ? `"${map[x]}"` : all));
+    if (next !== text) await saveJob(gid, JSON.parse(next));
+  } finally { await db.kvDel(lockKey(gid)).catch(() => {}); }
+}
 const made = (j) => Object.keys(j.roles).length + Object.keys(j.cats).length + Object.keys(j.chans).length;
 const errText = (e) => (e?.code === 50013 || e?.status === 403 ? 'al bot le falta permiso' : String(e?.message || e).slice(0, 100));
 
@@ -455,7 +464,7 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null, s
         }
       }
       if (job.top) await toTop(rest, client, gid, job.cats[0], reason);
-      const set = await connect(gid, t, job, new Set(now.channels.map((c) => c.id)));
+      const set = await connect(gid, t, job, new Set([...now.channels, ...now.roles].map((c) => c.id)));
       if (set.honeypot?.channel) await armTrap(gid, set, job);
       for (const [m, v] of Object.entries(job.config || {})) set[m] = { ...v, ...set[m] };
       job.config = set;
@@ -525,7 +534,8 @@ async function connect(gid, t, job, before) {
   for (const [path, value] of Object.entries(want)) {
     const [m, f] = path.split('.');
     let cur = cfg[m]?.[f];
-    if (path === TRAP && cur && !before.has(cur)) cur = null; // apuntaba a un canal que ya no existe
+    // Apuntaba a algo que ya no existe (se vació el servidor, por ejemplo): como si no hubiera nada
+    if (Array.isArray(cur) ? cur.length && !cur.some((x) => before.has(x)) : typeof cur === 'string' && !before.has(cur)) cur = null;
     // Roles que llegan después: se suman a los de la plantilla que ya estaban puestos
     if (Array.isArray(cur) && cur.length && Array.isArray(value) && cur.some((x) => value.includes(x)) && value.some((x) => !cur.includes(x))) {
       grow(m, f, cur, value);
@@ -537,6 +547,7 @@ async function connect(gid, t, job, before) {
   // Los roles de dueño y administración de la plantilla no llevan «Administrador»: sin esto, la trampa los banearía
   if (mods.honeypot && !cfg.honeypot.exemptRoles?.length && want['general.adminRoles'].length) mods.honeypot.exemptRoles = want['general.adminRoles'];
   const safe = cfg.honeypot?.exemptRoles || [];
+  if (safe.length && !safe.some((x) => before.has(x)) && want['general.adminRoles'].length) (mods.honeypot = mods.honeypot || {}).exemptRoles = want['general.adminRoles']; // los de antes se borraron
   if (!mods.honeypot && safe.some((x) => want['general.adminRoles'].includes(x)) && want['general.adminRoles'].some((x) => !safe.includes(x))) grow('honeypot', 'exemptRoles', safe, want['general.adminRoles']);
   if (mods.logs && !cfg.logs.enabled) mods.logs.enabled = true; // vienen apagados: sin esto el canal nuevo se quedaría vacío
   for (const [m, partial] of Object.entries(mods)) await patchModule(gid, m, { ...partial, ...more[m] });
@@ -758,4 +769,4 @@ const components = {
   },
 };
 
-module.exports = { missing, takeNews, lockKey, live, botPerms, restFor, waitOf, errText, list, customize, resolve, find, getJob, publicJob, build, undo, command, components, REASON, TEMPLATES, sizes };
+module.exports = { remapJob, placeRoles, missing, takeNews, lockKey, live, botPerms, restFor, waitOf, errText, list, customize, resolve, find, getJob, publicJob, build, undo, command, components, REASON, TEMPLATES, sizes };

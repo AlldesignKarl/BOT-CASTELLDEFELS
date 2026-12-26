@@ -2,7 +2,7 @@
  * Copia de seguridad del servidor: canales, categorías, roles y permisos.
  *
  *  - Se guarda sola cada 12 h (dos lecturas a Discord y una escritura, comprimida) y a mano desde el panel.
- *  - Recuperar NUNCA borra ni cambia nada: solo vuelve a crear los canales y roles que ya no están.
+ *  - Recuperar NUNCA borra ni cambia nada: solo vuelve a crear los canales y roles que ya no están (y les devuelve su acceso).
  *  - Tras un antinuke se recupera solo lo que haya borrado el atacante (guard.js).
  *  - Los canales y roles nuevos tienen otro ID: la configuración del bot se actualiza para que siga funcionando.
  *
@@ -15,7 +15,7 @@ const db = require('../../database');
 const EVERY_MS = 12 * 3_600_000;
 const AUTO_TTL = 90 * 86_400_000;
 const MANUAL_TTL = 365 * 86_400_000;
-const KEEP = { auto: 4, manual: 3, safe: 2, wipe: 2 }; // wipe: la de antes de eliminar todos los canales
+const KEEP = { auto: 4, manual: 3, safe: 2, wipe: 2, wiperoles: 2 }; // las de antes de eliminar todos los canales o todos los roles
 const PER_RUN = 5; // servidores por pasada, de uno en uno
 const listKey = (gid) => `backup:${gid}`;
 const dataKey = (gid, id) => `backup:${gid}:${id}`;
@@ -67,10 +67,11 @@ async function take(client, gid, { by = null, now = Date.now(), kind = by ? 'man
   await db.kvSet(dataKey(gid, meta.id), { z: pack(data) }, by ? MANUAL_TTL : AUTO_TTL);
   cur = [meta, ...cur];
   // De las de antes de vaciar el servidor, la más completa se queda siempre: parar y volver a empezar hace copias cada vez más pequeñas
-  const best = cur.filter((x) => x.kind === 'wipe').reduce((m, x) => (!m || x.channels > m.channels ? x : m), null);
+  const top = (kind, n) => cur.filter((x) => x.kind === kind).reduce((m, x) => (!m || x[n] > m[n] ? x : m), null);
+  const best = [top('wipe', 'channels'), top('wiperoles', 'roles')];
   const seen = {};
   const drop = [];
-  const keep = cur.filter((x) => { seen[x.kind] = (seen[x.kind] || 0) + 1; if (x === best || seen[x.kind] <= KEEP[x.kind]) return true; drop.push(x); return false; });
+  const keep = cur.filter((x) => { seen[x.kind] = (seen[x.kind] || 0) + 1; if (best.includes(x) || seen[x.kind] <= KEEP[x.kind]) return true; drop.push(x); return false; });
   await saveList(gid, keep);
   for (const x of drop) await db.kvDel(dataKey(gid, x.id));
   return meta;
@@ -116,11 +117,30 @@ function plan(snap, cur, map, gid, gone = null) {
   return { ...res, missing: { roles, channels } };
 }
 
+/**
+ * Al borrar un rol, Discord lo quita también de los canales: el que se vuelve a crear no entraría en ninguno.
+ * Devuelve, por canal que sigue en pie, los permisos de los roles recuperados que faltan. Lo que haya ahora no se cambia.
+ */
+function lostAccess(snap, now, p, want = () => true) {
+  const cur = new Map(now.map((c) => [c.id, c]));
+  const out = [];
+  for (const c of snap.channels) {
+    const ch = cur.get(p.channels.get(c.id));
+    if (!ch) continue;
+    const has = new Set((ch.permission_overwrites || []).map((o) => o.id));
+    const add = (c.ow || []).filter(([oid, type]) => type === 0 && p.roles.has(oid) && p.roles.get(oid) !== oid && !has.has(p.roles.get(oid)) && want({ id: oid }))
+      .map(([oid, type, allow, deny]) => ({ id: p.roles.get(oid), type, allow, deny }));
+    if (add.length) out.push({ ch, add });
+  }
+  return out;
+}
+
 async function diff(client, gid, id) {
   const [snap, cur, m] = await Promise.all([load(gid, id), live(client, gid), db.kvGet(mapKey(gid))]);
   const p = plan(snap, cur, m?.map || {}, gid);
   const parent = new Map(snap.channels.filter((c) => c.type === CATEGORY).map((c) => [c.id, c.name]));
   return {
+    access: lostAccess(snap, cur.channels, p).length,
     roles: p.missing.roles.sort((a, b) => b.position - a.position).map((r) => ({ name: r.name, color: r.color || 0 })),
     channels: p.missing.channels.map((c) => ({ name: c.name, type: c.type, parent: parent.get(c.parent_id) || null })),
   };
@@ -159,7 +179,7 @@ async function restore(client, gid, id, { only = null, by = null, ms = 40_000, m
     const p = plan(snap, cur, map, gid, only);
     const want = (x) => !only || only.has(x.id);
     const reason = `ASTRIX · Copia de seguridad${by ? ` (${by})` : ''}`.slice(0, 400);
-    const out = { roles: 0, channels: 0, failed: [], left: 0, noPerms: [], created: [], config: 0 };
+    const out = { roles: 0, channels: 0, failed: [], left: 0, noPerms: [], created: [], config: 0, access: 0 };
     const fresh = {};
     const done = (old, now, kind) => { map[old] = now; fresh[old] = now; p[kind].set(old, now); out[kind]++; };
 
@@ -179,10 +199,16 @@ async function restore(client, gid, id, { only = null, by = null, ms = 40_000, m
           out.noPerms.push(r.name);
         }
         done(r.id, made.id, 'roles');
-        newRoles.push({ id: made.id, position: r.position });
+        newRoles.push(made.id);
       } catch (err) { out.failed.push(`@${r.name}: ${errText(err)}`); }
     }
-    if (newRoles.length) await client.rest.patch(Routes.guildRoles(gid), { body: newRoles, reason }).catch(() => {});
+    if (newRoles.length) {
+      // En su orden respecto a los que hay ahora: las posiciones de la copia ya no valen si faltan roles o ASTRIX se ha movido
+      const templates = require('./templates');
+      const order = [...snap.roles].sort((a, b) => b.position - a.position || (BigInt(a.id) < BigInt(b.id) ? -1 : 1)).map((r) => ({ key: r.id }));
+      const job = { roles: Object.fromEntries(p.roles), added: newRoles, failed: out.failed };
+      await templates.botPerms(client, gid, cur.roles).then((bot) => templates.placeRoles(client.rest, client, gid, { roles: order }, job, bot, reason)).catch((e) => out.failed.push(`Orden de los roles: ${errText(e)}`));
+    }
 
     // 2) Categorías primero y después el resto, en su orden y con sus permisos
     const chans = p.missing.channels.filter(want).sort((a, b) => (b.type === CATEGORY) - (a.type === CATEGORY) || a.position - b.position);
@@ -209,9 +235,22 @@ async function restore(client, gid, id, { only = null, by = null, ms = 40_000, m
         out.created.push({ ...made, permission_overwrites: made.permission_overwrites || ow });
       } catch (err) { out.failed.push(`#${c.name}: ${errText(err)}`); }
     }
+    // 3) Los roles recuperados vuelven a entrar en los canales que seguían en pie. Con el servidor cerrado no: podrían escribir
+    if (p.missing.roles.filter(want).length ? newRoles.length : lostAccess(snap, cur.channels, p, want).length) {
+      const locked = await isLocked(gid);
+      for (const { ch, add } of locked ? [] : lostAccess(snap, (await live(client, gid)).channels, p, want)) {
+        if (Date.now() > until) { out.left++; continue; }
+        const keep = (ch.permission_overwrites || []).map((o) => ({ id: o.id, type: o.type, allow: o.allow, deny: o.deny }));
+        try {
+          await client.rest.patch(Routes.channel(ch.id), { body: { permission_overwrites: [...keep, ...add] }, reason });
+          out.access++;
+        } catch (err) { out.failed.push(`#${ch.name}: ${errText(err)}`); }
+      }
+    }
     if (Object.keys(fresh).length) {
       await db.kvSet(mapKey(gid), { map: Object.fromEntries(Object.entries(map).slice(-3000)) }, MANUAL_TTL);
       out.config = await remapConfig(gid, fresh).catch((e) => { console.error('[copia] configuración', e?.message || e); return 0; });
+      await require('./templates').remapJob(gid, fresh).catch((e) => console.error('[copia] plantilla', e?.message || e));
       // Si el servidor está cerrado por el ataque, lo recuperado también se cierra
       await require('./lockdown').lockNew(client, gid, out.created).catch((e) => console.error('[copia] cierre', e?.message || e));
     }

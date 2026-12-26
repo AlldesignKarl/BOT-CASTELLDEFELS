@@ -991,7 +991,8 @@ function createApp() {
     res.set('Cache-Control', 'no-store');
     res.json({ templates: await templates.list(req.guild.id), job: templates.publicJob(await templates.getJob(req.guild.id)), premium: await premiumMod.isPremium(req.guild.id).catch(() => false), can: await canBuild(req), gate: await botOrder.view(discord.getRestClient(), req.guild.id),
       gap: await templates.getJob(req.guild.id).then((j) => (j?.status === 'done' ? templates.missing(discord.getRestClient(), req.guild.id, j.tpl) : null)).catch(() => null),
-      owner: req.guild.ownerId === req.session.user.id, wipe: req.guild.ownerId === req.session.user.id ? wipe.publicJob(await wipe.getJob(req.guild.id)) : null });
+      owner: req.guild.ownerId === req.session.user.id, wipe: req.guild.ownerId === req.session.user.id ? wipe.publicJob(await wipe.getJob(req.guild.id)) : null,
+      wipeRoles: req.guild.ownerId === req.session.user.id ? wipe.publicJob(await wipe.getJob(req.guild.id, 'roles')) : null });
   });
   // Si ya está montada, qué le falta
   api.get('/guilds/:guildId/templates/:id/missing', writeLimit, guildAccess, async (req, res) => {
@@ -1014,15 +1015,15 @@ function createApp() {
   api.post('/guilds/:guildId/templates/build', writeLimit, guildAccess, onlyBuilders, buildTry((req) => templates.build(discord.getRestClient(), req.guild.id, { id: req.body?.id ? String(req.body.id) : undefined, by: req.session.user.username, ms: 4500, skip: Array.isArray(req.body?.skip) ? req.body.skip.slice(0, 400).map(String) : [] })));
   api.post('/guilds/:guildId/templates/undo', writeLimit, guildAccess, onlyBuilders, buildTry((req) => templates.undo(discord.getRestClient(), req.guild.id, { by: req.session.user.username, ms: 4500 })));
 
-  // ───── Eliminar todos los canales (solo el dueño; lo comprueba el módulo con Discord) ─────
+  // ───── Eliminar todos los canales o todos los roles (solo el dueño; lo comprueba el módulo con Discord) ─────
   api.post('/guilds/:guildId/wipe', writeLimit, guildAccess, async (req, res) => {
     try {
       const word = typeof req.body?.word === 'string' ? req.body.word.trim().toUpperCase() : null;
-      res.json({ ok: true, job: await wipe.run(discord.getRestClient(), req.guild.id, { uid: req.session.user.id, by: req.session.user.username, word }) });
+      res.json({ ok: true, job: await wipe.run(discord.getRestClient(), req.guild.id, { uid: req.session.user.id, by: req.session.user.username, word, what: req.body?.what === 'roles' ? 'roles' : 'channels' }) });
     } catch (err) { res.status(400).json({ error: err.message }); }
   });
   api.delete('/guilds/:guildId/wipe', writeLimit, guildAccess, async (req, res) => {
-    try { await wipe.stop(discord.getRestClient(), req.guild.id, { uid: req.session.user.id }); res.json({ ok: true }); } catch (err) { res.status(400).json({ error: err.message }); }
+    try { await wipe.stop(discord.getRestClient(), req.guild.id, { uid: req.session.user.id, what: req.query.what === 'roles' ? 'roles' : 'channels' }); res.json({ ok: true }); } catch (err) { res.status(400).json({ error: err.message }); }
   });
 
   // ───── ASTRIX Premium ─────
@@ -1419,7 +1420,7 @@ function createApp() {
   api.post('/guilds/:guildId/backups/:sid/restore', writeLimit, guildAccess, onlySecurity, safely(async (req) => {
     const r = await backup.restore(discord.getRestClient(), req.guild.id, cleanSid(req.params.sid), { by: req.session.user.username, ms: 35_000, more: req.body?.more === true });
     console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) recuperó una copia en ${req.guild.id}: ${r.channels} canales, ${r.roles} roles, ${r.failed.length} fallos`);
-    return { roles: r.roles, channels: r.channels, failed: r.failed.slice(0, 10), left: r.left, noPerms: r.noPerms, config: r.config };
+    return { roles: r.roles, channels: r.channels, failed: r.failed.slice(0, 10), left: r.left, noPerms: r.noPerms, config: r.config, access: r.access };
   }));
   api.delete('/guilds/:guildId/backups/:sid', writeLimit, guildAccess, onlySecurity, safely(async (req) => {
     await backup.remove(req.guild.id, cleanSid(req.params.sid));

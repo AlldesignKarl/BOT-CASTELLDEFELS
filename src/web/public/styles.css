@@ -1563,6 +1563,7 @@ html.i18n-wait #app { visibility: hidden; }
 .tpl-danger { display: grid; gap: 16px; padding: 20px; border-radius: 20px; background: linear-gradient(160deg, rgba(244, 63, 94, .09), #0b0b0b 55%); border: 1px solid rgba(244, 63, 94, .32); scroll-margin-top: 90px; }
 .tpl-danger > * { margin: 0; min-width: 0; }
 .tpl-danger-top { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.tpl-danger-top + .tpl-danger-top { padding-top: 16px; border-top: 1px solid rgba(244, 63, 94, .18); }
 .tpl-danger-top .grow { min-width: 220px; }
 .tpl-danger-top h3, .tpl-danger-top p { margin: 0; }
 .tpl-danger-top .tpl-ic { flex: none; margin: 0; width: 50px; height: 50px; }

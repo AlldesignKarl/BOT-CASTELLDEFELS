@@ -15,7 +15,7 @@ const { loadConfig } = require('../../config');
 const logs = require('./logs');
 const automod = require('./automod');
 const freeze = require('./freeze');
-const PROPIO = [require('./templates').REASON, require('./wipe').REASON];
+const PROPIO = [require('./templates').REASON, require('./wipe').REASON, require('./wipe').ROLES_REASON];
 const guard = require('./guard');
 
 const CFG_TTL = 60 * 60_000;
