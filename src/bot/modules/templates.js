@@ -9,7 +9,7 @@
  */
 const { Routes, REST, PermissionFlagsBits: P, MessageFlags } = require('discord.js');
 const db = require('../../database');
-const { TEMPLATES, USE, SEPS, FRAMES, STYLE, assemble } = require('./templatesData');
+const { VERSION, TEMPLATES, USE, SEPS, FRAMES, STYLE, assemble } = require('./templatesData');
 
 const REASON = 'ASTRIX · Plantilla'; // modWatch no apunta uno a uno en los registros lo que lleva este motivo
 const key = (gid) => `tpl:${gid}`;
@@ -26,6 +26,7 @@ const MOD = SOP | P.KickMembers | P.ManageNicknames | P.DeafenMembers | P.ViewAu
 const PRESETS = { sop: SOP, mod: MOD, alta: MOD | P.BanMembers | P.ManageGuild | P.ManageChannels | P.ManageRoles | P.MentionEveryone };
 
 const big = (v) => BigInt(v || 0);
+const alike = (a, b) => String(a).normalize('NFC').toLowerCase() === String(b).normalize('NFC').toLowerCase();
 const find = (id) => TEMPLATES.find((t) => t.id === id) || null;
 const sizes = (t) => ({ roles: t.roles.length, cats: t.cats.length, channels: t.cats.reduce((n, c) => n + c.ch.length, 0) });
 const total = (t) => { const s = sizes(t); return s.roles + s.cats + s.channels; };
@@ -89,32 +90,99 @@ function clean(base, raw) {
   return { roles, cats, style };
 }
 
+/** Categorías que la plantilla original ha ganado después de que este servidor la personalizara. */
+function newsOf(base, draft) {
+  if (!draft) return [];
+  return base.cats.filter((c) => c.since > (draft.v || 1) && !draft.cats.some((x) => alike(x.label, c.label)));
+}
+/** `add`: se añaden a la suya; si no, no se vuelven a ofrecer. */
+async function takeNews(gid, id, add) {
+  const base = find(id);
+  const all0 = (await drafts(gid)) || {};
+  const mine = base && Object.hasOwn(all0, id) ? all0[id] : null;
+  if (!mine) throw new Error('Esa plantilla no está personalizada.');
+  if (!(await require('./premium').isPremium(gid))) throw new Error('Las plantillas de servidor son de ⭐ ASTRIX Premium. Actívalo en la página Premium.');
+  const cats = [...mine.cats];
+  for (const c of add ? newsOf(base, mine) : []) {
+    const before = base.cats[base.cats.indexOf(c) - 1];
+    const at = before ? cats.findIndex((x) => alike(x.label, before.label)) : -1;
+    cats.splice(at < 0 ? cats.length : at + 1, 0, c);
+  }
+  await require('../../config').setState(gid, 'tplDrafts', { ...all0, [id]: { ...clean(base, { ...mine, cats }), v: VERSION } });
+}
+
 async function customize(gid, id, raw) {
   const base = find(id);
   if (!base) throw new Error('Esa plantilla no existe.');
   const next = { ...(await drafts(gid)) };
   if (raw === null) delete next[id]; else {
     if (!(await require('./premium').isPremium(gid))) throw new Error('Las plantillas de servidor son de ⭐ ASTRIX Premium. Actívalo en la página Premium.');
-    next[id] = clean(base, raw);
+    next[id] = { ...clean(base, raw), v: next[id] ? next[id].v || 1 : VERSION };
   }
   await require('../../config').setState(gid, 'tplDrafts', next);
 }
 
 /** Lo que enseña el panel. */
-const list = async (gid) => (await all(gid)).map((t) => ({
+const list = async (gid) => { const mine = (await drafts(gid)) || {}; return (await all(gid)).map((t) => ({
   id: t.id, icon: t.icon, name: t.name, desc: t.desc, color: t.color, ...sizes(t), custom: !!t.custom,
   spec: { style: t.style, roles: t.roles.map(({ name, ...r }) => r), cats: t.cats.map(({ name, ch, ...c }) => ({ ...c, ch: ch.map(({ name: _, ...x }) => x) })) },
   tree: t.cats.map((c) => ({ name: c.name, private: !!c.see, ch: c.ch.map((x) => ({ name: x.name, voice: x.type === 2, ro: x.ro })) })),
   roleList: t.roles.map((r) => ({ name: r.name, color: r.color })),
-}));
+  news: newsOf(find(t.id), mine[t.id]).map((c) => ({ name: c.name, n: c.ch.length })),
+})); };
 
 /** Lo que se está montando: se guarda con el trabajo, así un cambio a mitad no lo descuadra. */
 const specOf = (j) => { const t = find(j.tpl); return t && j.spec ? { ...t, ...assemble(j.spec) } : t; };
 
+const extras = (j) => Object.keys(j.moreChans || {}).length + Object.keys(j.moreCats || {}).length;
+
+/** Lo que el servidor ya tiene de la plantilla, por su nombre. `own`: lo que creó ASTRIX (vale aunque lo hayan movido). */
+function present(t, channels, own = new Set()) {
+  const used = new Set();
+  const take = (ok) => { const c = channels.filter((x) => !used.has(x.id) && ok(x)).sort((a, b) => own.has(b.id) - own.has(a.id))[0]; if (c) used.add(c.id); return c?.id; };
+  const have = { cats: {}, chans: {} };
+  t.cats.forEach((c, ci) => { const id = take((x) => x.type === CATEGORY && alike(x.name, c.name)); if (id) have.cats[ci] = id; });
+  for (const near of [true, false]) {
+    t.cats.forEach((c, ci) => c.ch.forEach((ch, i) => {
+      const k = `${ci}.${i}`;
+      if (have.chans[k] || (near && !have.cats[ci])) return;
+      const id = take((x) => (x.type === 2) === (ch.type === 2) && x.type !== CATEGORY && alike(x.name, ch.name) && (near ? x.parent_id === have.cats[ci] : own.has(x.id)));
+      if (id) have.chans[k] = id;
+    }));
+  }
+  return have;
+}
+
+/** Compara la plantilla con el servidor: si ya está montada y qué le falta. */
+function compare(t, now, job) {
+  const prev = job?.tpl === t.id && job.status === 'done' ? job : null;
+  const own = new Set(prev ? [prev.cats, prev.chans, prev.moreCats || {}, prev.moreChans || {}].flatMap((x) => Object.values(x)).filter((id) => !(prev.foreign || []).includes(id)) : []);
+  const have = present(t, now.channels, own);
+  const n = Object.keys(have.cats).length;
+  const installed = prev ? n + Object.keys(have.chans).length > 0 : t.cats.length > 0 && n >= Math.max(2, t.cats.length / 2);
+  // Una categoría con otro nombre, pero con todos sus canales, no falta
+  const moved = t.cats.flatMap((c, ci) => (!have.cats[ci] && c.ch.length && c.ch.every((_, i) => have.chans[`${ci}.${i}`]) ? [String(ci)] : []));
+  return { prev, own, have, installed, moved };
+}
+
+/** Para enseñar lo que falta antes de añadirlo. `installed: false`: no está montada, se monta entera. */
+async function missing(client, gid, id) {
+  const t = await resolve(gid, id);
+  if (!t) throw new Error('Esa plantilla no existe.');
+  const now = await live(client, gid);
+  const { have, installed, moved } = compare(t, now, await getJob(gid));
+  if (!installed) return { installed, roles: [], cats: [], channels: 0, total: 0 };
+  const roles = t.roles.filter((r) => !now.roles.some((x) => x.name === r.name && !x.managed)).map((r) => ({ k: `r.${r.key}`, name: r.name }));
+  const cats = t.cats.map((c, ci) => ({ k: String(ci), name: c.name, fresh: !have.cats[ci], ch: c.ch.map((x, i) => ({ k: `${ci}.${i}`, name: x.name, voice: x.type === 2 })).filter((x) => !have.chans[x.k]) }))
+    .filter((c) => (c.fresh && !moved.includes(c.k)) || c.ch.length);
+  const channels = cats.reduce((n, c) => n + c.ch.length, 0);
+  return { installed, roles, cats, channels, total: roles.length + channels + cats.filter((c) => c.fresh).length };
+}
+
 function publicJob(j) {
   if (!j) return null;
   const t = specOf(j);
-  return { tpl: j.tpl, name: t?.name || j.tpl, icon: t?.icon || '🧩', status: j.status, at: j.at, by: j.by || null, done: made(j), total: t ? total(t) : made(j), roles: Object.keys(j.roles).length, cats: Object.keys(j.cats).length, channels: Object.keys(j.chans).length, failed: (j.failed || []).slice(0, 8), noPerms: j.noPerms || [], step: j.step || null, wait: j.wait || 0 };
+  return { tpl: j.tpl, name: t?.name || j.tpl, icon: t?.icon || '🧩', status: j.status, at: j.at, by: j.by || null, done: made(j) + (j.status === 'building' ? 0 : extras(j)), total: t ? total(t) - (j.skip || []).length : made(j), roles: Object.keys(j.roles).length, cats: Object.keys(j.cats).length, channels: Object.keys(j.chans).length, failed: (j.failed || []).slice(0, 8), noPerms: j.noPerms || [], step: j.step || null, wait: j.wait || 0 };
 }
 
 /** Peticiones propias: si Discord manda esperar mucho, se para y se sigue luego (en vez de quedarse colgado). */
@@ -144,7 +212,7 @@ function check(t, now, bot, job) {
   const miss = [[P.ManageChannels, '«Gestionar canales»'], [P.ManageRoles, '«Gestionar roles»']].filter(([b]) => !bot.admin && !(bot.bits & b)).map((x) => x[1]);
   if (miss.length) throw new Error(`A ASTRIX le falta ${miss.join(' y ')}. Dale esos permisos (o Administrador) a su rol y vuelve a probar.`);
   const s = sizes(t);
-  const more = s.cats + s.channels - Object.keys(job.cats).length - Object.keys(job.chans).length;
+  const more = s.cats + s.channels - (job.skip || []).filter((k) => !k.startsWith('r.')).length - Object.keys(job.cats).length - Object.keys(job.chans).length;
   if (now.channels.length + more > MAX_CHANNELS) throw new Error(`No caben: Discord deja ${MAX_CHANNELS} canales por servidor, ya hay ${now.channels.length} y esta plantilla añade ${more}.`);
   if (now.roles.length + s.roles - Object.keys(job.roles).length > MAX_ROLES) throw new Error(`No caben: Discord deja ${MAX_ROLES} roles por servidor y ya hay ${now.roles.length}.`);
 }
@@ -165,11 +233,20 @@ function overwrites(cat, ch, gid, job, bot) {
   return out;
 }
 
+/** Lo que ASTRIX creó y ya no encaja con la plantilla (renombrado, por ejemplo): se apunta aparte para poder deshacerlo. */
+function leftover(job, have, now) {
+  const on = new Set(now.channels.map((c) => c.id));
+  const kept = new Set([...Object.values(have.cats), ...Object.values(have.chans)]);
+  const rest = (...l) => Object.fromEntries(l.flatMap((x) => Object.values(x || {})).filter((id) => on.has(id) && !kept.has(id) && !(job.foreign || []).includes(id)).map((id) => [id, id]));
+  return { moreCats: rest(job.cats, job.moreCats), moreChans: rest(job.chans, job.moreChans) };
+}
+
 /**
  * Monta la plantilla (o sigue la que se quedó a medias). `ms`: tiempo máximo de esta pasada.
+ * Si ya está montada, solo añade lo que falta (menos `skip`).
  * Devuelve el trabajo: status 'done', o 'building' si falta (se llama otra vez).
  */
-async function build(client, gid, { id, by = null, ms = 40_000, onStep = null } = {}) {
+async function build(client, gid, { id, by = null, ms = 40_000, onStep = null, skip = [] } = {}) {
   const until = Date.now() + ms;
   let job = await getJob(gid);
   const going = job && ['building', 'undoing'].includes(job.status);
@@ -183,7 +260,30 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null } 
     await require('./botOrder').ensure(client, gid, { fresh: !going });
     const now = await live(client, gid);
     const bot = await botPerms(client, gid, now.roles);
-    if (!going) job = { tpl: t.id, by, at: Date.now(), status: 'building', roles: {}, own: [], cats: {}, chans: {}, failed: [], noPerms: [], ...(t.custom ? { spec: { roles: t.roles, cats: t.cats, style: t.style } } : {}) };
+    const spec = { roles: t.roles, cats: t.cats, style: t.style };
+    if (!going) {
+      const { prev, own, have, installed, moved } = compare(t, now, job);
+      const roles = Object.fromEntries(Object.entries(prev?.roles || {}).filter(([k, v]) => t.roles.some((r) => r.key === k) && now.roles.some((r) => r.id === v)));
+      const next = { tpl: t.id, by, at: Date.now(), status: 'building', roles, own: (prev?.own || []).filter((x) => now.roles.some((r) => r.id === x)), cats: {}, chans: {}, failed: [], noPerms: [], spec };
+      if (installed) {
+        // Los roles que ya estaban se usan, pero no son del montaje: al deshacer se quedan
+        for (const r of t.roles) { const x = next.roles[r.key] ? null : now.roles.find((y) => y.name === r.name && !y.managed); if (x) next.roles[r.key] = x.id; }
+        const off = new Set([...moved, ...(Array.isArray(skip) ? skip : []).map(String)]);
+        const keys = [...t.roles.map((r) => `r.${r.key}`).filter((k) => !next.roles[k.slice(2)]), ...t.cats.flatMap((c, ci) => [String(ci), ...c.ch.map((_, i) => `${ci}.${i}`)]).filter((k) => !have.cats[k] && !have.chans[k])];
+        Object.assign(next, have, {
+          add: true, sorted: true, config: prev?.config || null, ...(prev ? leftover(prev, have, now) : {}),
+          foreign: [...Object.values(have.cats), ...Object.values(have.chans)].filter((x) => !own.has(x)),
+          skip: keys.filter((k) => off.has(k) || (!k.startsWith('r.') && off.has(k.split('.')[0]))),
+        });
+        if (keys.length === next.skip.length) throw new Error('No falta nada: esta plantilla ya está entera en tu servidor.');
+      }
+      job = next;
+    }
+    if (going && !job.spec) { // de antes de guardar la plantilla con el trabajo: puede haber ganado categorías desde entonces
+      const own = new Set([...Object.values(job.cats), ...Object.values(job.chans)]);
+      const have = present(t, now.channels.filter((c) => own.has(c.id)), own);
+      Object.assign(job, leftover(job, have, now), have, { spec });
+    }
     job.high = t.roles.filter((r) => r.perms === 'alta').map((r) => r.key);
     check(t, now, bot, job);
     job.wait = 0;
@@ -191,7 +291,8 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null } 
 
     const rest = restFor(client);
     const { snowflakeTime } = require('./logs');
-    const used = new Set([...Object.values(job.roles), ...Object.values(job.cats), ...Object.values(job.chans)]);
+    const used = new Set([job.roles, job.cats, job.chans, job.moreCats || {}, job.moreChans || {}].flatMap((x) => Object.values(x)));
+    const skipped = new Set(job.skip || []);
     // Si la pasada anterior se cortó justo después de crear algo, se aprovecha en vez de crearlo dos veces
     const orphan = (items, same) => (going ? items.find((x) => !used.has(x.id) && snowflakeTime(x.id) > job.at - 5000 && same(x)) : null);
     let since = 0;
@@ -231,7 +332,7 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null } 
     try {
       // 1) Roles
       for (const r of t.roles) {
-        if (job.roles[r.key]) continue;
+        if (job.roles[r.key] || skipped.has(`r.${r.key}`)) continue;
         let role = now.roles.find((x) => x.name === r.name && !x.managed);
         const old = role && !(snowflakeTime(role.id) > job.at - 5000);
         if (!role) {
@@ -253,9 +354,12 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null } 
       }
       // 2) Categorías y canales, en orden
       for (const [ci, cat] of t.cats.entries()) {
+        if (skipped.has(String(ci))) continue;
         if (!job.cats[ci]) {
           const twin = orphan(now.channels, (x) => x.type === CATEGORY && x.name === cat.name);
-          const c = twin || await call(cat.name, () => rest.post(Routes.guildChannels(gid), { body: { name: cat.name, type: CATEGORY, permission_overwrites: overwrites(cat, { type: CATEGORY }, gid, job, bot) }, reason }), (n) => n.channels.find((x) => !used.has(x.id) && x.type === CATEGORY && x.name === cat.name && !now.channels.some((y) => y.id === x.id)));
+          // Si se añade a lo que ya había: justo detrás de la categoría anterior, no al final
+          const spot = job.add ? now.channels.find((x) => x.id === job.cats[ci - 1])?.position : undefined;
+          const c = twin || await call(cat.name, () => rest.post(Routes.guildChannels(gid), { body: { name: cat.name, type: CATEGORY, permission_overwrites: overwrites(cat, { type: CATEGORY }, gid, job, bot), ...(spot === undefined ? {} : { position: spot }) }, reason }), (n) => n.channels.find((x) => !used.has(x.id) && x.type === CATEGORY && x.name === cat.name && !now.channels.some((y) => y.id === x.id)));
           if (!c) continue;
           used.add(c.id);
           job.cats[ci] = c.id;
@@ -263,7 +367,7 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null } 
         }
         for (const [i, ch] of cat.ch.entries()) {
           const k = `${ci}.${i}`;
-          if (job.chans[k]) continue;
+          if (job.chans[k] || skipped.has(k)) continue;
           const twin = orphan(now.channels, (x) => x.parent_id === job.cats[ci] && x.type === ch.type && x.name === ch.name);
           const body = { name: ch.name, type: ch.type, parent_id: job.cats[ci], permission_overwrites: overwrites(cat, ch, gid, job, bot) };
           if (ch.topic) body.topic = ch.topic;
@@ -275,10 +379,12 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null } 
           await step(cat.name);
         }
       }
-      job.config = await connect(gid, t, job);
+      const set = await connect(gid, t, job);
+      for (const [m, v] of Object.entries(job.config || {})) set[m] = { ...v, ...set[m] };
+      job.config = set;
       job.status = 'done';
       job.step = null;
-      await summary(client, gid, `🧩 Plantilla montada: ${t.name}`, `${Object.keys(job.roles).length} roles, ${Object.keys(job.cats).length} categorías y ${Object.keys(job.chans).length} canales.`, job.by);
+      await summary(client, gid, job.add ? `🧩 Añadido lo que faltaba: ${t.name}` : `🧩 Plantilla montada: ${t.name}`, `${Object.keys(job.roles).length} roles, ${Object.keys(job.cats).length} categorías y ${Object.keys(job.chans).length} canales.`, job.by);
     } catch (err) {
       if (err !== STOP) { await saveJob(gid, job); throw err; }
     }
@@ -333,8 +439,7 @@ async function undo(client, gid, { by = null, ms = 40_000, onStep = null } = {})
     const rest = restFor(client);
     const reason = `${REASON} deshecha${by ? ` (${by})` : ''}`;
     const left = [
-      ...Object.entries(job.chans).map(([k, v]) => ['chans', k, Routes.channel(v)]),
-      ...Object.entries(job.cats).map(([k, v]) => ['cats', k, Routes.channel(v)]),
+      ...['chans', 'moreChans', 'cats', 'moreCats'].flatMap((kind) => Object.entries(job[kind] || {}).map(([k, v]) => [kind, k, (job.foreign || []).includes(v) ? null : Routes.channel(v)])),
       ...Object.entries(job.roles).map(([k, v]) => ['roles', k, job.own.includes(v) ? Routes.guildRole(gid, v) : null]),
     ];
     let n = 0;
@@ -417,17 +522,18 @@ async function home(interaction) {
   });
 }
 
-function preview(interaction, t) {
+async function preview(interaction, t) {
   const s = sizes(t);
+  const gap = await missing(interaction.client, interaction.guildId, t.id).catch(() => null);
   const full = t.cats.map((c) => `**${c.name}**${c.see ? ' · privada' : ''}\n${c.ch.map((x) => (x.type === 2 ? x.name : `\`${x.name}\``)).join(' ')}`);
   const tree = full.filter((x, i) => full.slice(0, i + 1).join('\n').length < 2900); // el mensaje tiene un máximo
   if (tree.length < full.length) tree.push(`-# …y ${full.length - tree.length} categorías más`);
   return message(interaction, {
     title: `${t.icon} ${t.name}`,
     head: [['cian', `▌ ${s.cats} CATEGORÍAS ▸ ${s.channels} CANALES ▸ ${s.roles} ROLES`], ['amarillo', '▌ TODAVÍA NO SE HA CREADO NADA']],
-    lines: [t.desc, '', ...tree, '', `**Roles:** ${t.roles.map((r) => r.name).join(' · ').slice(0, 700)}`, '', '➕ Se añade a lo que ya tienes. No se borra nada.'],
+    lines: [t.desc, '', ...tree, '', `**Roles:** ${t.roles.map((r) => r.name).join(' · ').slice(0, 700)}`, '', !gap?.installed ? '➕ Se añade a lo que ya tienes. No se borra nada.' : gap.total ? `➕ **Ya la tienes montada. Falta:** ${[...gap.roles, ...gap.cats].map((x) => (x.ch?.length ? `${x.name} (${x.ch.length})` : x.name)).join(' · ').slice(0, 500)}` : '✅ Ya la tienes montada y no le falta nada.'],
     scene: t.scene, color: t.color, sub: [t.name, `${s.channels} canales y ${s.roles} roles listos para usar`], pills: [[`${s.cats} CATEGORÍAS`, t.color], [`${s.channels} CANALES`, t.color], [`${s.roles} ROLES`, t.color]],
-    components: [row(btn(`go:${t.id}`, 'Montar en mi servidor', '🚀', 3), btn('home', 'Ver otras', '↩️'))],
+    components: [row(gap?.installed ? (gap.total ? btn(`go:${t.id}`, 'Añadir lo que falta', '➕', 3) : null) : btn(`go:${t.id}`, 'Montar en mi servidor', '🚀', 3), btn('home', 'Ver otras', '↩️'))],
   });
 }
 
@@ -521,4 +627,4 @@ const components = {
   },
 };
 
-module.exports = { lockKey, live, botPerms, restFor, waitOf, errText, list, customize, resolve, find, getJob, publicJob, build, undo, command, components, REASON, TEMPLATES, sizes };
+module.exports = { missing, takeNews, lockKey, live, botPerms, restFor, waitOf, errText, list, customize, resolve, find, getJob, publicJob, build, undo, command, components, REASON, TEMPLATES, sizes };

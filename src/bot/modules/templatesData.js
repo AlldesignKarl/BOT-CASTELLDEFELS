@@ -27,7 +27,7 @@ const staffCat = (...extra) => ({
 });
 const logsCat = { name: '📡 REGISTROS', see: ['mod'], ch: ['!🗂️ registros|ASTRIX apunta aquí lo que pasa en el servidor', '!🚨 alertas-seguridad|Avisos de seguridad de ASTRIX'] };
 /** Zona para relajarse: dos de texto y cuatro de voz. */
-const chill = (...extra) => ({ name: '🌙 ZONA CHILL', ch: ['#🌙 chat-chill|Para hablar tranquilos, sin prisas', '#🎶 recomienda-música|Pasa lo que estás escuchando', ...extra, '~🌙 Chill 1', '~🌊 Chill 2', '~🎧 Lofi y música', '~🔥 Hoguera'] });
+const chill = (...extra) => ({ since: 2, name: '🌙 ZONA CHILL', ch: ['#🌙 chat-chill|Para hablar tranquilos, sin prisas', '#🎶 recomienda-música|Pasa lo que estás escuchando', ...extra, '~🌙 Chill 1', '~🌊 Chill 2', '~🎧 Lofi y música', '~🔥 Hoguera'] });
 const USE = {
   'logs.channel': '🗂️ registros', 'security.alertChannel': '🚨 alertas-seguridad', 'welcome.channel': '🛬 bienvenidas', 'goodbye.channel': '🛫 despedidas',
   'suggestions.channel': '💡 sugerencias', 'tickets.panelChannel': '🎫✨ abrir-ticket', 'rules.channel': '📜 normas', 'verification.channel': '✅ verificación',
@@ -47,7 +47,7 @@ const TEMPLATES = [
       { name: '💬 COMUNIDAD', ch: ['#💬 general', '#📸 fotos-y-clips', '#🎭 buscar-rol|Encuentra gente para tus escenas', '#💡 sugerencias', '#🤖 comandos', '~🛋️ Sala de estar', '~🎧 Música'] },
       { name: '🪪 TU PERSONAJE', ch: ['!🗝️ cómo-entrar', '#📝 whitelist|Solicita tu whitelist', '#🪪 documentación|DNI, carnet y licencias', '#📖 historias'] },
       { name: '🏙️ CIUDAD', ch: ['#📰 noticias', '#🚗 compraventa|Coches, casas y objetos', '#💼 ofertas-de-trabajo', '#📱 redes-sociales', '~🌆 Rol centro', '~🌴 Rol afueras', '~🏁 Rol carretera'] },
-      { name: '🎬 ESCENAS', ch: Array.from({ length: 8 }, (_, i) => `~🎬 Escena ${i + 1}`) },
+      { since: 2, name: '🎬 ESCENAS', ch: Array.from({ length: 8 }, (_, i) => `~🎬 Escena ${i + 1}`) },
       chill(),
       { name: '🚓 POLICÍA', see: ['policia', 'jefe'], ch: ['!📌 órdenes-policía', '#👮 chat-policía', '#🗃️ informes', '#🔎 búsqueda-y-captura', '~📻 Radio patrulla', '~🚁 Radio operativo'] },
       { name: '🤠 SHERIFF', see: ['sheriff', 'jefe'], ch: ['!⭐ órdenes-sheriff', '#🤠 chat-sheriff', '~📻 Radio sheriff'] },
@@ -157,6 +157,8 @@ const TEMPLATES = [
 // ───────── Nombres: el emoji y el texto van por separado para poder cambiarlos en el panel ─────────
 const SEPS = ['┃', '・', '│', '»', '-', ''];
 const FRAMES = ['━━ {} ━━', '╭・{}', '【 {} 】', '▬▬ {} ▬▬', '{}'];
+/** Sube al añadir categorías a las plantillas (con `since`): así se ofrecen a quien ya había personalizado la suya. */
+const VERSION = 2;
 const STYLE = { sep: '┃', frame: '━━ {} ━━' };
 const join = (x, sep) => (x.emoji ? `${x.emoji}${sep}${x.label}` : x.label);
 
@@ -181,8 +183,8 @@ function channel(raw) {
 for (const t of TEMPLATES) {
   Object.assign(t, assemble({
     roles: t.roles.map(([key, name, color, perms, hoist]) => ({ key, ...cut(name), color, perms, hoist })),
-    cats: t.cats.map((c) => ({ ...cut(c.name), see: c.see || null, ch: c.ch.map(channel) })),
+    cats: t.cats.map((c) => ({ ...cut(c.name), since: c.since || 1, see: c.see || null, ch: c.ch.map(channel) })),
   }));
 }
 
-module.exports = { TEMPLATES, USE, SEPS, FRAMES, STYLE, assemble };
+module.exports = { VERSION, TEMPLATES, USE, SEPS, FRAMES, STYLE, assemble };

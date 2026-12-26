@@ -913,7 +913,7 @@
     const leaving = (e) => { e.preventDefault(); };
 
     /** Va pidiendo tandas hasta que acaba y enseña el progreso de verdad. */
-    const work = async (undoing, id) => {
+    const work = async (undoing, id, skip = null) => {
       const t = d.templates.find((x) => x.id === (id || d.job?.tpl));
       const start = undoing ? Math.max(1, d.job.done) : null;
       const fill = h('i', { style: 'width:0%' });
@@ -921,14 +921,14 @@
       const what = h('p', undoing ? 'Borrando lo que creó la plantilla…' : 'Creando los roles…');
       box.replaceChildren(h('div.tpl-run', { style: `--dc:${t?.color || '#38bdf8'}`, role: 'status' },
         h('div.tpl-run-ic', emo(undoing ? '🧹' : t.icon)),
-        h('h2', undoing ? 'Deshaciendo la plantilla' : `Montando ${t.name}`), what,
+        h('h2', undoing ? 'Deshaciendo la plantilla' : skip ? `Añadiendo lo que falta de ${t.name}` : `Montando ${t.name}`), what,
         h('div.tpl-bar', fill), count,
         h('p.help.muted', 'No cierres esta página. Si se corta, puedes seguir donde se quedó.')));
       window.addEventListener('beforeunload', leaving);
       let job;
       try {
         for (;;) {
-          job = (await api('POST', `/guilds/${gid}/templates/${undoing ? 'undo' : 'build'}`, id ? { id } : {})).job;
+          job = (await api('POST', `/guilds/${gid}/templates/${undoing ? 'undo' : 'build'}`, id ? { id, ...(skip ? { skip } : {}) } : {})).job;
           id = undefined;
           const pct = undoing ? 100 - Math.round((job.done / start) * 100) : Math.round((job.done / job.total) * 100);
           fill.style.width = `${pct}%`;
@@ -941,7 +941,7 @@
           }
         }
         await reloadGuild();
-        toast(undoing ? 'Plantilla deshecha' : '¡Servidor montado!');
+        toast(undoing ? 'Plantilla deshecha' : skip ? 'Añadido: ya está en tu Discord' : '¡Servidor montado!');
         await refresh();
         if (!undoing && here() && (job.failed.length || job.noPerms.length)) {
           modal('Montado, con algún detalle', h('div',
@@ -960,6 +960,36 @@
     const build = (t) => modal(`Montar ${t.name}`, h('div',
       h('p', `Se van a crear ${t.roles} roles, ${t.cats} categorías y ${t.channels} canales en ${G.guild.name}.`),
       h('p', 'Solo se añade: no se borra ni se cambia nada de lo que ya tienes. Después lo puedes deshacer.'), gateBox(gid, d)), { okText: 'Montar ahora' }).then((ok) => { if (ok) work(false, t.id); });
+    /** Ya montada: solo lo que falta, y se puede desmarcar lo que no quieras. */
+    const addMissing = (t, gap) => {
+      if (!gap.total) return modal(t.name, h('p', 'No falta nada: esta plantilla ya está entera en tu servidor.'), { okText: 'Entendido' });
+      const boxes = [];
+      const tick = (k, text, kids = [], cls = '') => {
+        const inp = h('input', { type: 'checkbox', checked: true, onchange: () => { kids.forEach((x) => { x.checked = inp.checked; }); if (inp.checked && inp.up) inp.up.checked = true; gate.sync(); } });
+        kids.forEach((x) => { x.up = inp; });
+        boxes.push([k, inp]);
+        return [inp, h(`label.tpl-chk${cls}`, inp, h('span', { translate: 'no' }, text))];
+      };
+      const gate = gateBox(gid, d, () => boxes.some(([k, x]) => k && x.checked));
+      const rows = [
+        ...(gap.roles.length ? [h('b', 'Roles'), ...gap.roles.map((r) => tick(r.k, r.name)[1])] : []),
+        ...gap.cats.map((c) => {
+          const kids = c.ch.map((x) => tick(x.k, `${x.voice ? '🔊' : '#'} ${x.name}`, [], '.sub'));
+          const top = c.fresh ? tick(c.k, c.name, kids.map((x) => x[0]))[1] : h('b', { translate: 'no' }, c.name);
+          return h('div.tpl-gap-c', top, kids.map((x) => x[1]));
+        })];
+      return modal(`Añadir lo que falta de ${t.name}`, h('div',
+        h('p', 'Ya la tienes montada. Solo se crea lo que marques aquí; lo demás no se toca.'),
+        h('div.tpl-gap', rows), gate), { okText: 'Añadir a mi Discord' }).then((ok) => { if (ok) work(false, t.id, boxes.filter(([, x]) => !x.checked).map(([k]) => k)); });
+    };
+    const mount = (t) => async (e) => busy(e.currentTarget, async () => {
+      let gap;
+      try { gap = await api('GET', `/guilds/${gid}/templates/${t.id}/missing`); } catch (err) { toast(err.message, 'error'); return; }
+      if (gap.installed) addMissing(t, gap); else build(t);
+    });
+    const news = (t, add) => async (e) => busy(e.currentTarget, async () => {
+      try { d.templates = (await api('POST', `/guilds/${gid}/templates/news`, { id: t.id, add })).templates; if (add) toast('Añadidas a tu plantilla'); await refresh(); } catch (err) { toast(err.message, 'error'); }
+    });
 
     /** Eliminar todos los canales: por tandas, y se puede parar en cualquier momento. */
     const wipeAll = async (word) => {
@@ -1029,8 +1059,10 @@
         heroBox('templates', tile('🧩', 'Comunidad', 'lg'), h('div.grow', h('h2', 'Plantillas de servidor'), h('p', 'Elige una y ASTRIX crea los roles, las categorías y los canales, con sus permisos ya puestos.')), h('span.badge.tpl-prem', '⭐ Premium')),
         ...(j ? [h(`div.callout${half() ? '.warn' : '.ok'}`, h('div.callout-icon', half() ? '⏸️' : '✅'),
           h('div.grow', h('b', half() ? `${j.name} se quedó a medias` : `${j.name} está montada`),
-            h('p', j.status === 'undoing' ? `Quedan ${j.done} cosas por borrar.` : half() ? `Van ${j.done} de ${j.total}. Se puede seguir donde se quedó.` : 'Da los roles a tu gente: nadie los tiene todavía.')),
+            h('p', j.status === 'undoing' ? `Quedan ${j.done} cosas por borrar.` : half() ? `Van ${j.done} de ${j.total}. Se puede seguir donde se quedó.` : 'Da los roles a tu gente: nadie los tiene todavía.'),
+            d.gap?.total ? h('p', h('b', 'Hay cosas de la plantilla que no están en tu Discord: '), h('span', { translate: 'no' }, [...d.gap.roles, ...d.gap.cats].slice(0, 8).map((x) => x.name).join(' · '))) : null),
           d.can ? h('div.tpl-act', half() && j.status === 'building' ? h('button.btn.small.primary', { onclick: () => work(false) }, 'Seguir') : null,
+            d.gap?.total && d.premium && !half() ? h('button.btn.small.primary.tpl-add', { onclick: () => addMissing(d.templates.find((x) => x.id === j.tpl), d.gap) }, '➕ Añadir lo que falta') : null,
             h('button.btn.small', { onclick: undo }, j.status === 'undoing' ? 'Terminar de deshacer' : 'Deshacer')) : null)] : []),
         h('div.tpl-grid', d.templates.map((x) => h(`button.tpl-card${x.id === sel ? '.on' : ''}`, { type: 'button', style: `--dc:${x.color}`, 'aria-pressed': String(x.id === sel), 'data-tpl': x.id,
           onclick: () => { sel = x.id; draw(); if (innerWidth < 900) box.querySelector('.tpl-view').scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
@@ -1042,10 +1074,12 @@
               c.ch.map((x) => h('div.tpl-ch', h('span.tpl-hash', x.voice ? '🔊' : '#'), h('span', x.name)))))),
           h('div.tpl-info',
             h('div.tpl-ic.big', emo(t.icon)), h('h3', t.name), h('p', t.desc),
+            t.news?.length && d.premium && d.can ? h('div.callout.tpl-news', h('div.callout-icon', '✨'), h('div.grow', h('b', 'La plantilla original trae novedades'), h('p', { translate: 'no' }, t.news.map((x) => `${x.name} (${x.n})`).join(' · ')), h('p', 'La tuya está personalizada, por eso no las tiene todavía.'),
+              h('div.tpl-act', h('button.btn.small.primary', { onclick: news(t, true) }, 'Añadirlas a la mía'), h('button.btn.small.ghost', { onclick: news(t, false) }, 'No, gracias')))) : null,
             h('div.tpl-nums', [[t.cats, 'categorías'], [t.channels, 'canales'], [t.roles, 'roles']].map(([n, l]) => h('div', h('b', String(n)), h('small', l)))),
             h('div.tpl-roles', { translate: 'no' }, t.roleList.map((r) => h('span', { style: `--rc:${r.color}` }, r.name))),
             h('ul.tpl-ok', h('li', 'Solo añade: no borra nada de lo que ya tienes'), h('li', 'Los canales del staff y de cada grupo ya salen privados'), h('li', 'Registros, alertas y bienvenida se conectan solos si no los tenías puestos'), h('li', 'Se deshace con un botón')),
-            h('div.tpl-gos', d.premium ? h('button.btn.primary.tpl-go', { disabled: !!why, onclick: () => build(t) }, '🚀 Montar en mi servidor')
+            h('div.tpl-gos', d.premium ? h('button.btn.primary.tpl-go', { disabled: !!why, onclick: mount(t) }, j && !half() && j.tpl === t.id ? '➕ Añadir lo que falta' : '🚀 Montar en mi servidor')
               : h('button.btn.primary.tpl-go', { onclick: () => go(`#/g/${gid}/premium`) }, '⭐ Consíguelo con Premium'),
               d.premium && d.can ? h('button.btn.tpl-edit', { onclick: () => customize(t) }, '✏️ Personalizar') : null),
             why ? h('p.help.muted', why) : h('p.help.muted', 'También en Discord, con el comando /plantilla.'))),
