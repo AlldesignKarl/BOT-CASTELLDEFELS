@@ -9,7 +9,7 @@
  */
 const { Routes, REST, PermissionFlagsBits: P, MessageFlags } = require('discord.js');
 const db = require('../../database');
-const { TEMPLATES, USE } = require('./templatesData');
+const { TEMPLATES, USE, SEPS, FRAMES, STYLE, assemble } = require('./templatesData');
 
 const REASON = 'ASTRIX · Plantilla'; // modWatch no apunta uno a uno en los registros lo que lleva este motivo
 const key = (gid) => `tpl:${gid}`;
@@ -24,7 +24,6 @@ const SEE = P.ViewChannel | P.ReadMessageHistory;
 const SOP = P.ManageMessages | P.ModerateMembers | P.MuteMembers | P.MoveMembers | P.ManageThreads;
 const MOD = SOP | P.KickMembers | P.ManageNicknames | P.DeafenMembers | P.ViewAuditLog;
 const PRESETS = { sop: SOP, mod: MOD, alta: MOD | P.BanMembers | P.ManageGuild | P.ManageChannels | P.ManageRoles | P.MentionEveryone };
-const HIGH = ['dueno', 'admin'];
 
 const big = (v) => BigInt(v || 0);
 const find = (id) => TEMPLATES.find((t) => t.id === id) || null;
@@ -35,16 +34,86 @@ const saveJob = (gid, job) => db.kvSet(key(gid), job, KEEP);
 const made = (j) => Object.keys(j.roles).length + Object.keys(j.cats).length + Object.keys(j.chans).length;
 const errText = (e) => (e?.code === 50013 || e?.status === 403 ? 'al bot le falta permiso' : String(e?.message || e).slice(0, 100));
 
+// ───────────────────────── Personalizar (panel → «Plantillas» → «Personalizar») ─────────────────────────
+const LIMITS = { cats: 40, perCat: 50, channels: 200, roles: 60 };
+const drafts = (gid) => require('../../config').getState(gid, 'tplDrafts', {});
+
+/** La plantilla tal como la ha dejado este servidor (o la original). */
+async function resolve(gid, id) {
+  const base = find(id);
+  const mine = base && (await drafts(gid))?.[id];
+  return mine ? { ...base, ...assemble(mine), custom: true } : base;
+}
+const all = async (gid) => { const d = (await drafts(gid)) || {}; return TEMPLATES.map((t) => (d[t.id] ? { ...t, ...assemble(d[t.id]), custom: true } : t)); };
+
+const str = (v, max) => (typeof v === 'string' ? v : '').normalize('NFC').replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+const emojiOf = (v) => str(v, 60).replace(/<a?:\w+:\d+>|[\s@<>`a-z]/gi, '').slice(0, 16);
+/** Discord guarda los canales de texto en minúsculas, con guiones y sin signos. */
+const textName = (v) => str(v, 80).toLowerCase().replace(/[!-,./:-@[-^`{-~]/g, '').replace(/ +/g, '-').replace(/-{2,}/g, '-').replace(/^-|-$/g, '');
+
+/** Limpia y comprueba lo que llega del panel. */
+function clean(base, raw) {
+  const arr = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
+  const style = { sep: SEPS.includes(raw?.style?.sep) ? raw.style.sep : STYLE.sep, frame: FRAMES.includes(raw?.style?.frame) ? raw.style.frame : STYLE.frame };
+  const known = new Set(base.roles.map((r) => r.key));
+  const keys = new Set();
+  const roles = arr(raw?.roles).map((r) => {
+    const label = str(r.label, 80);
+    if (!label) throw new Error('Hay un rol sin nombre.');
+    if (!(known.has(r.key) || /^n\d{1,5}$/.test(r.key)) || keys.has(r.key)) throw new Error(`El rol «${label}» no es válido. Vuelve a crearlo.`);
+    keys.add(r.key);
+    return { key: r.key, emoji: emojiOf(r.emoji), label, color: /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : '#99AAB5', perms: Object.hasOwn(PRESETS, r.perms || '') ? r.perms : null, hoist: !!r.hoist };
+  });
+  const uses = new Set();
+  const cats = arr(raw?.cats).map((c) => {
+    const label = str(c.label, 80);
+    if (!label) throw new Error('Hay una categoría sin nombre.');
+    const ch = arr(c.ch).map((x) => {
+      const type = x.type === 2 ? 2 : 0;
+      const name = type === 2 ? str(x.label, 80) : textName(x.label);
+      if (!name) throw new Error(`Hay un canal sin nombre en «${label}».`);
+      const use = Object.hasOwn(USE, x.use || '') && type === 0 && !uses.has(x.use) ? x.use : null;
+      if (use) uses.add(use);
+      return { emoji: emojiOf(x.emoji), label: name, type, ro: !!x.ro, topic: type === 0 ? str(x.topic, 1000) || null : null, max: type === 2 ? Math.min(99, Math.max(0, Math.floor(Number(x.max)) || 0)) : 0, use };
+    });
+    if (ch.length > LIMITS.perCat) throw new Error(`«${label}» tiene ${ch.length} canales y Discord deja ${LIMITS.perCat} por categoría.`);
+    return { emoji: emojiOf(c.emoji), label, see: Array.isArray(c.see) ? [...new Set(c.see)].filter((k) => keys.has(k)) : null, ch };
+  });
+  const n = cats.reduce((a, c) => a + c.ch.length, 0);
+  if (!cats.length && !roles.length) throw new Error('La plantilla está vacía.');
+  if (cats.length > LIMITS.cats || n > LIMITS.channels || roles.length > LIMITS.roles) throw new Error(`Es demasiado grande: como mucho ${LIMITS.cats} categorías, ${LIMITS.channels} canales y ${LIMITS.roles} roles.`);
+  const names = assemble({ roles, cats, style }).roles.map((r) => r.name.toLowerCase());
+  const twice = names.find((x, i) => names.indexOf(x) !== i);
+  if (twice) throw new Error(`Hay dos roles que se llaman «${twice}».`);
+  if (names.some((x) => /^@?(everyone|here)$/.test(x))) throw new Error('Un rol no se puede llamar «everyone» ni «here».');
+  return { roles, cats, style };
+}
+
+async function customize(gid, id, raw) {
+  const base = find(id);
+  if (!base) throw new Error('Esa plantilla no existe.');
+  const next = { ...(await drafts(gid)) };
+  if (raw === null) delete next[id]; else {
+    if (!(await require('./premium').isPremium(gid))) throw new Error('Las plantillas de servidor son de ⭐ ASTRIX Premium. Actívalo en la página Premium.');
+    next[id] = clean(base, raw);
+  }
+  await require('../../config').setState(gid, 'tplDrafts', next);
+}
+
 /** Lo que enseña el panel. */
-const list = () => TEMPLATES.map((t) => ({
-  id: t.id, icon: t.icon, name: t.name, desc: t.desc, color: t.color, ...sizes(t),
+const list = async (gid) => (await all(gid)).map((t) => ({
+  id: t.id, icon: t.icon, name: t.name, desc: t.desc, color: t.color, ...sizes(t), custom: !!t.custom,
+  spec: { style: t.style, roles: t.roles.map(({ name, ...r }) => r), cats: t.cats.map(({ name, ch, ...c }) => ({ ...c, ch: ch.map(({ name: _, ...x }) => x) })) },
   tree: t.cats.map((c) => ({ name: c.name, private: !!c.see, ch: c.ch.map((x) => ({ name: x.name, voice: x.type === 2, ro: x.ro })) })),
   roleList: t.roles.map((r) => ({ name: r.name, color: r.color })),
 }));
 
+/** Lo que se está montando: se guarda con el trabajo, así un cambio a mitad no lo descuadra. */
+const specOf = (j) => { const t = find(j.tpl); return t && j.spec ? { ...t, ...assemble(j.spec) } : t; };
+
 function publicJob(j) {
   if (!j) return null;
-  const t = find(j.tpl);
+  const t = specOf(j);
   return { tpl: j.tpl, name: t?.name || j.tpl, icon: t?.icon || '🧩', status: j.status, at: j.at, by: j.by || null, done: made(j), total: t ? total(t) : made(j), roles: Object.keys(j.roles).length, cats: Object.keys(j.cats).length, channels: Object.keys(j.chans).length, failed: (j.failed || []).slice(0, 8), noPerms: j.noPerms || [], step: j.step || null, wait: j.wait || 0 };
 }
 
@@ -83,7 +152,7 @@ function check(t, now, bot, job) {
 /** Permisos de cada canal: quién lo ve y quién puede escribir. */
 function overwrites(cat, ch, gid, job, bot) {
   const closed = ch.ro ? (ch.type === 2 ? P.Connect : TALK) : 0n; // solo publica (o entra, si es de voz) el staff
-  const staff = [...HIGH, ...(ch.ro && !cat.see ? (ch.type === 2 ? ['mod', 'soporte'] : ['mod']) : [])].map((k) => job.roles[k]).filter(Boolean);
+  const staff = [...(job.high || ['dueno', 'admin']), ...(ch.ro && !cat.see ? (ch.type === 2 ? ['mod', 'soporte'] : ['mod']) : [])].filter((k) => Object.hasOwn(job.roles, k)).map((k) => job.roles[k]);
   const can = bot.admin ? ~0n : bot.bits;
   const out = [];
   const add = (id, type, allow, deny) => out.push({ id, type, allow: String(allow & can), deny: String(deny & can) });
@@ -105,7 +174,7 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null } 
   let job = await getJob(gid);
   const going = job && ['building', 'undoing'].includes(job.status);
   if (going && (job.status === 'undoing' || (id && id !== job.tpl))) throw new Error(job.status === 'undoing' ? 'Se está deshaciendo la plantilla anterior. Termina de deshacerla primero.' : `Hay otra plantilla a medias (${find(job.tpl)?.name || job.tpl}). Termínala o deshazla antes de montar esta.`);
-  const t = find(going ? job.tpl : id);
+  const t = going ? specOf(job) : await resolve(gid, id);
   if (!t) throw new Error('Esa plantilla no existe.');
   if (!going && !(await require('./premium').isPremium(gid))) throw new Error('Las plantillas de servidor son de ⭐ ASTRIX Premium. Actívalo en la página Premium.');
   if ((await require('./lockdown').status(gid)).guild) throw new Error('El servidor está cerrado por el modo de emergencia. Ábrelo antes de montar la plantilla.');
@@ -113,7 +182,8 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null } 
   try {
     const now = await live(client, gid);
     const bot = await botPerms(client, gid, now.roles);
-    if (!going) job = { tpl: t.id, by, at: Date.now(), status: 'building', roles: {}, own: [], cats: {}, chans: {}, failed: [], noPerms: [] };
+    if (!going) job = { tpl: t.id, by, at: Date.now(), status: 'building', roles: {}, own: [], cats: {}, chans: {}, failed: [], noPerms: [], ...(t.custom ? { spec: { roles: t.roles, cats: t.cats, style: t.style } } : {}) };
+    job.high = t.roles.filter((r) => r.perms === 'alta').map((r) => r.key);
     check(t, now, bot, job);
     job.wait = 0;
     await saveJob(gid, job);
@@ -197,7 +267,7 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null } 
           const body = { name: ch.name, type: ch.type, parent_id: job.cats[ci], permission_overwrites: overwrites(cat, ch, gid, job, bot) };
           if (ch.topic) body.topic = ch.topic;
           if (ch.max) body.user_limit = ch.max;
-          const c = twin || await call(ch.name, () => rest.post(Routes.guildChannels(gid), { body, reason }), (n) => n.channels.find((x) => x.parent_id === job.cats[ci] && x.type === ch.type && x.name === ch.name));
+          const c = twin || await call(ch.name, () => rest.post(Routes.guildChannels(gid), { body, reason }), (n) => n.channels.find((x) => !used.has(x.id) && x.parent_id === job.cats[ci] && x.type === ch.type && x.name === ch.name));
           if (!c) continue;
           used.add(c.id);
           job.chans[k] = c.id;
@@ -222,9 +292,9 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null } 
 async function connect(gid, t, job) {
   const { loadConfig, patchModule } = require('../../config');
   const cfg = await loadConfig(gid);
-  const byName = new Map(t.cats.flatMap((c, ci) => c.ch.map((x, i) => [x.name, job.chans[`${ci}.${i}`]])));
+  const byUse = new Map(t.cats.flatMap((c, ci) => c.ch.map((x, i) => [x.use, job.chans[`${ci}.${i}`]])));
   const own = (keys) => keys.map((k) => job.roles[k]).filter((id) => id && job.own.includes(id));
-  const want = { ...Object.fromEntries(Object.entries(USE).map(([path, name]) => [path, byName.get(name)])), 'general.adminRoles': own(HIGH), 'general.staffRoles': own(['mod', 'soporte']) };
+  const want = { ...Object.fromEntries(Object.keys(USE).map((path) => [path, byUse.get(path)])), 'general.adminRoles': own(job.high || []), 'general.staffRoles': own(['mod', 'soporte']) };
   const mods = {};
   for (const [path, value] of Object.entries(want)) {
     const [m, f] = path.split('.');
@@ -324,10 +394,10 @@ async function message(interaction, { title, head, lines, components = [], color
   return { embeds: [embed], components, files, attachments: [] };
 }
 
-function menu() {
+function menu(items) {
   return row({
     type: 3, custom_id: 'tpl:pick', placeholder: 'Elige una plantilla para verla…',
-    options: TEMPLATES.map((t) => { const s = sizes(t); return { value: t.id, label: t.name, description: `${s.cats} categorías · ${s.channels} canales · ${s.roles} roles`, emoji: { name: t.icon } }; }),
+    options: items.map((t) => { const s = sizes(t); return { value: t.id, label: t.name, description: `${t.custom ? '✏️ Personalizada · ' : ''}${s.cats} categorías · ${s.channels} canales · ${s.roles} roles`, emoji: { name: t.icon } }; }),
   });
 }
 
@@ -338,20 +408,22 @@ async function home(interaction) {
     title: '🧩 Monta tu servidor en un momento',
     head: [['cian', '▌ ASTRIX PREMIUM ▸ PLANTILLAS'], ['verde', '▌ ROLES + CATEGORÍAS + CANALES + PERMISOS']],
     lines: ['Elige abajo una plantilla y te enseño lo que trae **antes de tocar nada**.', '',
-      '➜ ➕ Solo **añade**: no borra ni cambia lo que ya tienes.', '➜ 🔒 Los canales del staff ya salen privados.', '➜ ↩️ Si no te gusta, se deshace con un botón.',
+      '➜ ➕ Solo **añade**: no borra ni cambia lo que ya tienes.', '➜ 🔒 Los canales del staff ya salen privados.', '➜ ✏️ ¿Quieres otros emojis o canales? Cámbialos en el panel → **Plantillas** → «Personalizar».', '➜ ↩️ Si no te gusta, se deshace con un botón.',
       half ? `\n⚠️ **${job.icon} ${job.name}** se quedó a medias (${job.done} de ${job.total}).` : job ? `\n📌 La última que montaste: **${job.icon} ${job.name}**.` : null],
     scene: 'rocket', sub: ['Plantillas', 'Tu servidor montado en un momento'], pills: [[`${TEMPLATES.length} PLANTILLAS`, '#38BDF8'], ['PREMIUM', '#FFB020']],
-    components: [half ? null : menu(), job ? row(half && job.status === 'building' ? btn('more', 'Seguir', '▶️', 3) : null, btn('undo', half && job.status === 'undoing' ? 'Terminar de deshacer' : 'Deshacer la última', '↩️')) : null].filter(Boolean),
+    components: [half ? null : menu(await all(interaction.guildId)), job ? row(half && job.status === 'building' ? btn('more', 'Seguir', '▶️', 3) : null, btn('undo', half && job.status === 'undoing' ? 'Terminar de deshacer' : 'Deshacer la última', '↩️')) : null].filter(Boolean),
   });
 }
 
 function preview(interaction, t) {
   const s = sizes(t);
-  const tree = t.cats.map((c) => `**${c.name}**${c.see ? ' · privada' : ''}\n${c.ch.map((x) => (x.type === 2 ? x.name : `\`${x.name}\``)).join(' ')}`);
+  const full = t.cats.map((c) => `**${c.name}**${c.see ? ' · privada' : ''}\n${c.ch.map((x) => (x.type === 2 ? x.name : `\`${x.name}\``)).join(' ')}`);
+  const tree = full.filter((x, i) => full.slice(0, i + 1).join('\n').length < 2900); // el mensaje tiene un máximo
+  if (tree.length < full.length) tree.push(`-# …y ${full.length - tree.length} categorías más`);
   return message(interaction, {
     title: `${t.icon} ${t.name}`,
     head: [['cian', `▌ ${s.cats} CATEGORÍAS ▸ ${s.channels} CANALES ▸ ${s.roles} ROLES`], ['amarillo', '▌ TODAVÍA NO SE HA CREADO NADA']],
-    lines: [t.desc, '', ...tree, '', `**Roles:** ${t.roles.map((r) => r.name).join(' · ')}`, '', '➕ Se añade a lo que ya tienes. No se borra nada.'],
+    lines: [t.desc, '', ...tree, '', `**Roles:** ${t.roles.map((r) => r.name).join(' · ').slice(0, 700)}`, '', '➕ Se añade a lo que ya tienes. No se borra nada.'],
     scene: t.scene, color: t.color, sub: [t.name, `${s.channels} canales y ${s.roles} roles listos para usar`], pills: [[`${s.cats} CATEGORÍAS`, t.color], [`${s.channels} CANALES`, t.color], [`${s.roles} ROLES`, t.color]],
     components: [row(btn(`go:${t.id}`, 'Montar en mi servidor', '🚀', 3), btn('home', 'Ver otras', '↩️'))],
   });
@@ -427,7 +499,7 @@ const components = {
     if (!allowed(interaction, cfg)) return interaction.reply({ content: DENY, flags: MessageFlags.Ephemeral });
     await interaction.deferUpdate();
     if (action === 'pick') {
-      const t = find(interaction.values[0]);
+      const t = await resolve(interaction.guildId, interaction.values[0]);
       return interaction.editReply(await (t ? preview(interaction, t) : home(interaction)));
     }
     if (action === 'go') return run(interaction, false, args[0]);
@@ -446,4 +518,4 @@ const components = {
   },
 };
 
-module.exports = { list, find, getJob, publicJob, build, undo, command, components, REASON, TEMPLATES, sizes };
+module.exports = { list, customize, resolve, find, getJob, publicJob, build, undo, command, components, REASON, TEMPLATES, sizes };

@@ -738,7 +738,133 @@
     return renderModule(main, mod);
   }
 
+  // ───────── Elegir un emoji ─────────
+  const EMOJIS = {
+    'Canales': '🛬 🛫 👋 📜 📣 📢 📌 🔔 🟢 🔴 🔗 ✅ 💬 🗨️ 💭 📸 🎬 🎞️ 😂 💡 🤖 📰 📝 ✍️ 📋 🗂️ 🗃️ 📁 📖 🔎 ❓ 🙋 🗝️ 🎨 📅 📊 🎁 🎉',
+    'Soporte y staff': '🔨 🪑 🎫 🎟️ ✨ 🛠️ ⚒️ 🎧 🛡️ 👑 🔱 ⚜️ ⭐ 🌟 🎖️ 🏅 ⚖️ 🚨 🆘 🔒 🔐 🔑 📡 👮 🕵️ 🧑‍⚖️ ⛔ 🚫 ⚠️ ⏳',
+    'Roleplay': '🚓 🚔 🚒 🚑 🤠 🥷 🕶️ 🚁 🚗 🏎️ 🏁 🚧 🔧 ⚙️ 🏙️ 🌆 🌃 🌴 🏦 🏥 🏠 🏰 💼 💰 💵 💊 🔫 🔥 🩺 📻 📱 🪪 🎭 🗺️ 🤫 ⛓️',
+    'Voz y ocio': '🔊 🎙️ 🎤 🎵 🎶 🛋️ ☕ 🍻 🥂 🍿 🍕 🌙 👯 👥 🎮 👾 🕹️ 🎲 🏆 🥇 ⚔️ 🎯 🍀 ⚽ 🏀 ⛏️ 🧱 🐺 🐾 🐉',
+    'Más': '💎 💜 💙 💚 💛 🧡 ❤️ 🖤 🤍 🌍 🌸 ⚡ 💥 🌈 ☀️ ❄️ 🍎 📚 🎒 🎓 🧮 🔬 🏛️ 💻 🖥️ 🛒 🛍️ 📦 🚚 💳 🧭 👀 💯 🤝 🧠 🚀',
+  };
+  /** Devuelve el emoji elegido, '' para quitarlo, o null si se cierra sin elegir. */
+  function pickEmoji(current = '') {
+    let picked = null;
+    const inp = h('input.input', { type: 'text', value: current, maxlength: 16, placeholder: 'Pega aquí cualquier emoji', 'aria-label': 'Emoji', style: 'font-size:20px' });
+    const body = h('div.emo-pick', inp, Object.entries(EMOJIS).map(([name, list]) => [h('small', name),
+      h('div.emo-grid', { translate: 'no' }, list.split(' ').map((e) => h(`button${e === current ? '.on' : ''}`, { type: 'button', 'aria-label': e, onclick: (ev) => { picked = e; ev.target.closest('.modal').querySelector('.btns .btn.primary').click(); } }, e)))]));
+    return modal('Elige un emoji', body, { okText: 'Usar este' }).then((ok) => (ok ? picked ?? inp.value.trim() : null));
+  }
+
   // ───────── Plantillas de servidor (Premium) ─────────
+  /** El mismo nombre que pondrá el bot. */
+  const tplName = (x, style, cat) => (cat ? style.frame.replace('{}', () => (x.emoji ? `${x.emoji} ${x.label}` : x.label)) : x.emoji ? `${x.emoji}${style.sep}${x.label}` : x.label);
+  const TPL_SEPS = [['┃', '📜┃normas'], ['・', '📜・normas'], ['│', '📜│normas'], ['»', '📜»normas'], ['-', '📜-normas'], ['', '📜normas']];
+  const TPL_FRAMES = [['━━ {} ━━', '━━ 📢 INFO ━━'], ['╭・{}', '╭・📢 INFO'], ['【 {} 】', '【 📢 INFO 】'], ['▬▬ {} ▬▬', '▬▬ 📢 INFO ▬▬'], ['{}', '📢 INFO']];
+
+  /** Editor de una plantilla. `done(plantillas | null)`: guardada, o cerrada sin guardar. */
+  function templateEditor(box, gid, t, done) {
+    let s = structuredClone(t.spec);
+    const first = JSON.stringify(s);
+    let n = Math.max(0, ...s.roles.map((r) => Number(/^n(\d+)$/.exec(r.key)?.[1]) || 0));
+    const swap = (list, i, d) => { if (list[i + d]) { [list[i], list[i + d]] = [list[i + d], list[i]]; draw(); } };
+    const mark = () => { state.dirty = JSON.stringify(s) !== first; count(); };
+    const nums = h('span.muted.tpl-ed-n');
+    const count = () => { nums.textContent = `${s.cats.length} categorías · ${s.cats.reduce((a, c) => a + c.ch.length, 0)} canales · ${s.roles.length} roles`; };
+    const opts = (list, value) => list.map(([v, l]) => h('option', { value: v, selected: v === value }, l));
+    const field = (label, el, help) => h('label.tpl-f', h('b', label), el, help ? h('small', help) : null);
+    const emoBtn = (x) => h('button.tpl-e', { type: 'button', translate: 'no', title: 'Cambiar emoji', 'aria-label': 'Cambiar emoji', onclick: async () => { const e = await pickEmoji(x.emoji); if (e !== null) { x.emoji = e; draw(); } } }, x.emoji || '＋');
+    const nameInp = (x, label, max = 80) => h('input.input', { type: 'text', value: x.label, maxlength: max, 'aria-label': label, translate: 'no', oninput: (e) => { x.label = e.target.value; mark(); } });
+    const ic = (icon, label, fn, off) => h('button.tpl-i', { type: 'button', title: label, 'aria-label': label, disabled: off, onclick: fn }, icon);
+
+    const editChannel = (ci, i) => {
+      const x = s.cats[ci].ch[i];
+      const kind = h('select.input', opts([['0', 'Texto: escribe todo el mundo'], ['0r', 'Texto: solo escribe el staff'], ['2', 'Voz: entra todo el mundo'], ['2r', 'Voz: solo entra el staff']], `${x.type}${x.ro ? 'r' : ''}`));
+      const topic = h('textarea.input', { rows: 2, maxlength: 1000 }); topic.value = x.topic || '';
+      const max = h('input.input', { type: 'number', min: 0, max: 99, value: x.max || 0 });
+      const cat = h('select.input', { translate: 'no' }, opts(s.cats.map((c, k) => [String(k), tplName(c, { frame: '{}' }, true)]), String(ci)));
+      const pos = h('input.input', { type: 'number', min: 1, max: 50, value: i + 1 });
+      const f1 = field('Descripción', topic, 'Sale arriba del canal.');
+      const f2 = field('Máximo de personas', max, '0 = sin límite');
+      const show = () => { const v = kind.value[0] === '2'; f1.hidden = v; f2.hidden = !v; };
+      kind.addEventListener('change', show); show();
+      modal('Ajustes del canal', h('div.tpl-form', field('Tipo', kind), f1, f2, field('Categoría', cat), field('Posición', pos)), { okText: 'Listo' }).then((ok) => {
+        if (!ok) return;
+        Object.assign(x, { type: Number(kind.value[0]), ro: kind.value.endsWith('r'), topic: topic.value.trim() || null, max: Number(max.value) || 0 });
+        s.cats[ci].ch.splice(i, 1);
+        const to = Number(cat.value);
+        s.cats[to].ch.splice(Math.max(0, to === ci || Number(pos.value) !== i + 1 ? Number(pos.value) - 1 : s.cats[to].ch.length), 0, x);
+        draw();
+      });
+    };
+    const editCat = (ci) => {
+      const c = s.cats[ci];
+      const priv = h('input', { type: 'checkbox', checked: !!c.see });
+      const who = h('div.tpl-who', s.roles.map((r) => h('label', h('input', { type: 'checkbox', value: r.key, checked: r.perms === 'alta' || !!c.see?.includes(r.key), disabled: r.perms === 'alta' }), h('span', { translate: 'no' }, tplName(r, s.style)))));
+      const f = field('Quién la ve', who, 'La administración siempre la ve.');
+      const show = () => { f.hidden = !priv.checked; };
+      priv.addEventListener('change', show); show();
+      const pos = h('input.input', { type: 'number', min: 1, max: s.cats.length, value: ci + 1 });
+      modal('Ajustes de la categoría', h('div.tpl-form', h('label.tpl-chk', priv, 'Privada: solo la ven los roles que elijas'), f, field('Posición', pos)), { okText: 'Listo' }).then((ok) => {
+        if (!ok) return;
+        c.see = priv.checked ? [...who.querySelectorAll('input:checked:not(:disabled)')].map((e) => e.value) : null;
+        s.cats.splice(ci, 1); s.cats.splice(Math.max(0, Number(pos.value) - 1), 0, c);
+        draw();
+      });
+    };
+    const editRole = (i) => {
+      const r = s.roles[i];
+      const perms = h('select.input', opts([['', 'Ninguno especial'], ['sop', 'Soporte: borrar mensajes, silenciar y mover'], ['mod', 'Moderación: lo anterior y expulsar'], ['alta', 'Administración: lo anterior, banear y gestionar el servidor']], r.perms || ''));
+      const hoist = h('input', { type: 'checkbox', checked: r.hoist });
+      const pos = h('input.input', { type: 'number', min: 1, max: s.roles.length, value: i + 1 });
+      modal('Ajustes del rol', h('div.tpl-form', field('Permisos', perms, 'Ningún rol lleva el permiso de Administrador.'), h('label.tpl-chk', hoist, 'Sale separado en la lista de miembros'), field('Posición', pos, '1 = el más alto')), { okText: 'Listo' }).then((ok) => {
+        if (!ok) return;
+        Object.assign(r, { perms: perms.value || null, hoist: hoist.checked });
+        s.roles.splice(i, 1); s.roles.splice(Math.max(0, Number(pos.value) - 1), 0, r);
+        draw();
+      });
+    };
+    const sure = (title, text, fn) => modal(title, h('p', text), { okText: 'Quitar', danger: true }).then((ok) => { if (ok) { fn(); draw(); } });
+    const focusNew = (sel) => { const e = [...box.querySelectorAll(sel)].pop(); e?.focus(); e?.select(); };
+
+    const body = h('div.tpl-ed-body');
+    const draw = () => {
+      const chips = (list, key) => h('div.tpl-styles', { translate: 'no' }, list.map(([v, ex]) => h(`button${s.style[key] === v ? '.on' : ''}`, { type: 'button', 'aria-pressed': String(s.style[key] === v), onclick: () => { s.style[key] = v; draw(); } }, ex)));
+      body.replaceChildren(
+        h('div.card.tpl-look', h('h3', 'Estilo de los nombres'), h('small.muted', 'Canales y roles'), chips(TPL_SEPS, 'sep'), h('small.muted', 'Categorías'), chips(TPL_FRAMES, 'frame')),
+        h('div.card', h('h3', 'Categorías y canales'),
+          s.cats.map((c, ci) => h('div.tpl-ec',
+            h('div.tpl-row.cat', emoBtn(c), nameInp(c, 'Nombre de la categoría'),
+              ic(c.see ? '🔒' : '👁️', c.see ? 'Privada: elegir quién la ve' : 'La ve todo el mundo: cambiar', () => editCat(ci)),
+              h('span.tpl-mv', ic('↑', 'Subir', () => swap(s.cats, ci, -1), !ci), ic('↓', 'Bajar', () => swap(s.cats, ci, 1), ci === s.cats.length - 1)),
+              ic('✕', 'Quitar categoría', () => (c.ch.length ? sure('Quitar categoría', `Se quita «${c.label}» de la plantilla, con sus ${c.ch.length} canales.`, () => s.cats.splice(ci, 1)) : (s.cats.splice(ci, 1), draw())))),
+            c.ch.map((x, i) => h('div.tpl-row', h('span.tpl-t', { title: x.type === 2 ? 'Voz' : 'Texto' }, x.type === 2 ? '🔊' : '#'), emoBtn(x), nameInp(x, 'Nombre del canal'),
+              ic('⚙️', 'Ajustes del canal', () => editChannel(ci, i)),
+              h('span.tpl-mv', ic('↑', 'Subir', () => swap(c.ch, i, -1), !i), ic('↓', 'Bajar', () => swap(c.ch, i, 1), i === c.ch.length - 1)),
+              ic('✕', 'Quitar canal', () => { c.ch.splice(i, 1); draw(); }))),
+            h('div.tpl-add', h('button.btn.small.ghost', { type: 'button', onclick: () => { c.ch.push({ emoji: '💬', label: 'nuevo-canal', type: 0, ro: false, topic: null, max: 0, use: null }); draw(); focusNew(`.tpl-ec:nth-of-type(${ci + 1}) .tpl-row input`); } }, '＋ Canal de texto'),
+              h('button.btn.small.ghost', { type: 'button', onclick: () => { c.ch.push({ emoji: '🔊', label: 'Nueva sala', type: 2, ro: false, topic: null, max: 0, use: null }); draw(); focusNew(`.tpl-ec:nth-of-type(${ci + 1}) .tpl-row input`); } }, '＋ Canal de voz')))),
+          h('button.btn.small', { type: 'button', onclick: () => { s.cats.push({ emoji: '📁', label: 'NUEVA CATEGORÍA', see: null, ch: [] }); draw(); focusNew('.tpl-row.cat input'); } }, '＋ Categoría')),
+        h('div.card', h('h3', 'Roles'),
+          s.roles.map((r, i) => h('div.tpl-row.role', h('input', { type: 'color', value: r.color, 'aria-label': 'Color del rol', oninput: (e) => { r.color = e.target.value; mark(); } }), emoBtn(r), nameInp(r, 'Nombre del rol'),
+            ic('⚙️', 'Ajustes del rol', () => editRole(i)),
+            h('span.tpl-mv', ic('↑', 'Subir', () => swap(s.roles, i, -1), !i), ic('↓', 'Bajar', () => swap(s.roles, i, 1), i === s.roles.length - 1)),
+            ic('✕', 'Quitar rol', () => { s.roles.splice(i, 1); for (const c of s.cats) if (c.see) c.see = c.see.filter((k) => k !== r.key); draw(); }))),
+          h('button.btn.small', { type: 'button', onclick: () => { s.roles.push({ key: `n${++n}`, emoji: '⭐', label: 'Nuevo rol', color: '#99aab5', perms: null, hoist: false }); draw(); focusNew('.tpl-row.role input[type=text]'); } }, '＋ Rol')));
+      mark();
+    };
+    const close = (list) => { state.dirty = false; done(list); };
+    const save = (spec, btn) => busy(btn, async () => { const r = await api('POST', `/guilds/${gid}/templates/custom`, { id: t.id, spec }); toast(spec ? 'Plantilla guardada' : 'Plantilla original recuperada'); close(r.templates); }).catch((e) => toast(e.message, 'error'));
+    box.replaceChildren(h('div.tpl-ed', { style: `--dc:${t.color}` },
+      h('div.tpl-ed-head', h('span.tpl-ic', emo(t.icon)), h('div.grow', h('h2', `Personalizar ${t.name}`), h('p.muted', 'Cambia lo que quieras. En tu Discord no se toca nada hasta que pulses «Montar».'))),
+      body,
+      h('div.tpl-ed-bar', nums, h('div.tpl-act',
+        t.custom ? h('button.btn.small.ghost', { type: 'button', onclick: (e) => { const b = e.currentTarget; modal('Volver a la original', h('p', 'Se pierden tus cambios en esta plantilla.'), { okText: 'Volver a la original', danger: true }).then((ok) => { if (ok) save(null, b); }); } }, 'Volver a la original') : null,
+        h('button.btn.small.ghost', { type: 'button', onclick: () => { if (!state.dirty || confirm('Tienes cambios sin guardar. ¿Salir sin guardar?')) close(null); } }, 'Cancelar'),
+        h('button.btn.small.primary', { type: 'button', onclick: (e) => save(s, e.currentTarget) }, 'Guardar plantilla')))));
+    draw();
+    box.firstChild.scrollIntoView({ block: 'start' });
+  }
+
   async function renderTemplates(main) {
     const G = state.guild;
     const gid = G.guild.id;
@@ -803,6 +929,7 @@
       h('p', 'Solo se añade: no se borra ni se cambia nada de lo que ya tienes. Después lo puedes deshacer.')), { okText: 'Montar ahora' }).then((ok) => { if (ok) work(false, t.id); });
 
     let sel = d.job?.tpl || d.templates[0].id;
+    const customize = (t) => templateEditor(box, gid, t, (list) => { if (list) d.templates = list; draw(); box.querySelector('.tpl-view').scrollIntoView({ block: 'start' }); });
     const half = () => d.job && d.job.status !== 'done';
     const draw = () => {
       const t = d.templates.find((x) => x.id === sel);
@@ -817,7 +944,7 @@
             h('button.btn.small', { onclick: undo }, j.status === 'undoing' ? 'Terminar de deshacer' : 'Deshacer')) : null)] : []),
         h('div.tpl-grid', d.templates.map((x) => h(`button.tpl-card${x.id === sel ? '.on' : ''}`, { type: 'button', style: `--dc:${x.color}`, 'aria-pressed': String(x.id === sel), 'data-tpl': x.id,
           onclick: () => { sel = x.id; draw(); if (innerWidth < 900) box.querySelector('.tpl-view').scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
-        h('span.tpl-ic', emo(x.icon)), h('b', x.name), h('small', `${x.channels} canales · ${x.roles} roles`)))),
+        h('span.tpl-ic', emo(x.icon)), h('b', x.name), h('small', `${x.channels} canales · ${x.roles} roles`), x.custom ? h('small.tpl-mine', '✏️ Personalizada') : null))),
         h('div.tpl-view', { style: `--dc:${t.color}` },
           h('div.tpl-side', { translate: 'no', tabindex: 0, 'aria-label': 'Vista previa de los canales' },
             h('div.tpl-srv', G.guild.name),
@@ -828,8 +955,9 @@
             h('div.tpl-nums', [[t.cats, 'categorías'], [t.channels, 'canales'], [t.roles, 'roles']].map(([n, l]) => h('div', h('b', String(n)), h('small', l)))),
             h('div.tpl-roles', { translate: 'no' }, t.roleList.map((r) => h('span', { style: `--rc:${r.color}` }, r.name))),
             h('ul.tpl-ok', h('li', 'Solo añade: no borra nada de lo que ya tienes'), h('li', 'Los canales del staff y de cada grupo ya salen privados'), h('li', 'Registros, alertas y bienvenida se conectan solos si no los tenías puestos'), h('li', 'Se deshace con un botón')),
-            d.premium ? h('button.btn.primary.tpl-go', { disabled: !!why, onclick: () => build(t) }, '🚀 Montar en mi servidor')
+            h('div.tpl-gos', d.premium ? h('button.btn.primary.tpl-go', { disabled: !!why, onclick: () => build(t) }, '🚀 Montar en mi servidor')
               : h('button.btn.primary.tpl-go', { onclick: () => go(`#/g/${gid}/premium`) }, '⭐ Consíguelo con Premium'),
+              d.premium && d.can ? h('button.btn.tpl-edit', { onclick: () => customize(t) }, '✏️ Personalizar') : null),
             why ? h('p.help.muted', why) : h('p.help.muted', 'También en Discord, con el comando /plantilla.'))));
     };
     draw();

@@ -985,7 +985,14 @@ function createApp() {
   };
   api.get('/guilds/:guildId/templates', guildAccess, async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.json({ templates: templates.list(), job: templates.publicJob(await templates.getJob(req.guild.id)), premium: await premiumMod.isPremium(req.guild.id).catch(() => false), can: await canBuild(req) });
+    res.json({ templates: await templates.list(req.guild.id), job: templates.publicJob(await templates.getJob(req.guild.id)), premium: await premiumMod.isPremium(req.guild.id).catch(() => false), can: await canBuild(req) });
+  });
+  // Personalizar una plantilla (body.spec = null: volver a la original)
+  api.post('/guilds/:guildId/templates/custom', writeLimit, guildAccess, onlyBuilders, async (req, res) => {
+    try {
+      await templates.customize(req.guild.id, String(req.body?.id || ''), req.body?.spec ?? null);
+      res.json({ ok: true, templates: await templates.list(req.guild.id) });
+    } catch (err) { res.status(400).json({ error: err.message }); }
   });
   // Por tandas cortas: el panel llama hasta que acaba y va enseñando el progreso
   api.post('/guilds/:guildId/templates/build', writeLimit, guildAccess, onlyBuilders, buildTry((req) => templates.build(discord.getRestClient(), req.guild.id, { id: req.body?.id ? String(req.body.id) : undefined, by: req.session.user.username, ms: 4500 })));

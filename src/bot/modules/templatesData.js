@@ -7,7 +7,7 @@
  * Categoría con `see`: solo la ven esos roles (más el dueño y la administración).
  * `USE`: qué ajuste de ASTRIX se rellena con cada canal, si estaba vacío.
  *
- * Los adornos (┃ y ━━) se ponen solos al final del archivo. En los nombres de canal Discord no admite emojis
+ * Los adornos (┃ y ━━) se ponen solos al final del archivo; cada servidor puede cambiarlo todo en el panel. En los nombres de canal Discord no admite emojis
  * propios, y no hay ningún emoji de ticket dorado: por eso va 🎫✨.
  */
 const STAFF = [
@@ -148,18 +148,35 @@ const TEMPLATES = [
   },
 ];
 
-/** '🛬 bienvenidas' → '🛬┃bienvenidas' */
-const deco = (s) => s.replace(' ', '┃');
-/** '!📜 normas|texto' → { name, type, ro, topic, max } */
+// ───────── Nombres: el emoji y el texto van por separado para poder cambiarlos en el panel ─────────
+const SEPS = ['┃', '・', '│', '»', '-', ''];
+const FRAMES = ['━━ {} ━━', '╭・{}', '【 {} 】', '▬▬ {} ▬▬', '{}'];
+const STYLE = { sep: '┃', frame: '━━ {} ━━' };
+const join = (x, sep) => (x.emoji ? `${x.emoji}${sep}${x.label}` : x.label);
+
+/** Rellena `name` en roles, categorías y canales según el estilo. */
+function assemble({ roles, cats, style = STYLE }) {
+  return {
+    style,
+    roles: roles.map((r) => ({ ...r, name: join(r, style.sep) })),
+    cats: cats.map((c) => ({ ...c, name: style.frame.replace('{}', () => join(c, ' ')).slice(0, 100), ch: c.ch.map((x) => ({ ...x, name: join(x, style.sep).slice(0, 100) })) })),
+  };
+}
+
+/** '🛬 bienvenidas' → { emoji, label } */
+const cut = (s) => { const i = s.indexOf(' '); return { emoji: s.slice(0, i), label: s.slice(i + 1) }; };
+const useOf = Object.fromEntries(Object.entries(USE).map(([path, name]) => [name, path]));
+/** '!📜 normas|texto' → { emoji, label, type, ro, topic, max, use } */
 function channel(raw) {
   const [name, extra] = raw.slice(1).split('|');
   const voice = '~^'.includes(raw[0]);
-  return { name: deco(name), type: voice ? 2 : 0, ro: '!^'.includes(raw[0]), topic: voice ? null : extra || null, max: voice ? Number(extra) || 0 : 0 };
+  return { ...cut(name), type: voice ? 2 : 0, ro: '!^'.includes(raw[0]), topic: voice ? null : extra || null, max: voice ? Number(extra) || 0 : 0, use: useOf[name] || null };
 }
 for (const t of TEMPLATES) {
-  t.roles = t.roles.map(([key, name, color, perms, hoist]) => ({ key, name: deco(name), color, perms, hoist }));
-  t.cats = t.cats.map((c) => ({ name: `━━ ${c.name} ━━`, see: c.see || null, ch: c.ch.map(channel) }));
+  Object.assign(t, assemble({
+    roles: t.roles.map(([key, name, color, perms, hoist]) => ({ key, ...cut(name), color, perms, hoist })),
+    cats: t.cats.map((c) => ({ ...cut(c.name), see: c.see || null, ch: c.ch.map(channel) })),
+  }));
 }
-for (const k of Object.keys(USE)) USE[k] = deco(USE[k]);
 
-module.exports = { TEMPLATES, USE };
+module.exports = { TEMPLATES, USE, SEPS, FRAMES, STYLE, assemble };
