@@ -43,6 +43,8 @@
   const LOC = () => (window.astrixI18n?.lang === 'en' ? 'en-GB' : 'es-ES');
   const langSwitch = (cls) => (window.astrixI18n ? window.astrixI18n.switcher(cls) : null);
   const fmtDate = (ms) => (ms ? new Date(Number(ms)).toLocaleString(LOC(), { dateStyle: 'short', timeStyle: 'short' }) : '—');
+  /** Espera en segundos → «47 min», «1 d 23 h». */
+  const fmtWait = (s) => (s < 100 ? `${s} s` : s < 5400 ? `${Math.ceil(s / 60)} min` : s < 86400 ? `${Math.ceil(s / 3600)} h` : `${Math.floor(s / 86400)} d ${Math.floor((s % 86400) / 3600)} h`);
   const fmtNum = (n) => Number(n || 0).toLocaleString(LOC());
   const slugGroup = (g) => `g-${String(g || 'datos').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()}`;
   // Iconos en 3D (Fluent Emoji de Microsoft, licencia MIT) guardados en /icons. Si falta uno, se ve el emoji normal.
@@ -935,17 +937,19 @@
           fill.style.width = `${pct}%`;
           count.textContent = `${pct} %`;
           if (!undoing) what.textContent = job.step === 'roles' ? `Creando los roles… (${job.roles})` : job.step === 'permisos' ? 'Dando acceso a los roles nuevos…' : `Creando categorías y canales… (${job.channels})`;
-          if (['done', 'undone'].includes(job.status) || !here()) break;
+          if (['done', 'undone'].includes(job.status) || !here() || job.long) break;
           if (job.wait) {
-            what.textContent = `Discord pide esperar ${job.wait} s. Sigo solo.`;
+            what.textContent = `Discord pide esperar ${fmtWait(job.wait)}. Sigo solo.`;
             await new Promise((r) => { setTimeout(r, Math.min(job.wait, 600) * 1000); });
           }
         }
         await reloadGuild();
-        toast(undoing ? 'Plantilla deshecha' : skip ? 'Añadido: ya está en tu Discord' : '¡Servidor montado!');
+        if (job.long) toast(`Discord no deja seguir aquí hasta el ${fmtDate(Date.now() + job.wait * 1000)}`, 'error');
+        else toast(undoing ? 'Plantilla deshecha' : skip ? 'Añadido: ya está en tu Discord' : '¡Servidor montado!');
         await refresh();
-        if (!undoing && here() && (job.failed.length || job.noPerms.length)) {
-          modal('Montado, con algún detalle', h('div',
+        if (!undoing && here() && !job.long && (job.failed.length || job.noPerms.length || job.later)) {
+          modal(job.later && !job.failed.length ? 'Montado: faltan unos roles' : 'Montado, con algún detalle', h('div',
+            job.later ? laterNote(job.later) : null,
             job.failed.length ? [h('p', 'Esto no se ha podido crear:'), h('ul', job.failed.map((x) => h('li', { translate: 'no' }, x)))] : null,
             job.noPerms.length ? h('p', `Roles creados sin todos sus permisos, porque ASTRIX no los tiene: ${job.noPerms.join(', ')}`) : null), { okText: 'Entendido' });
         }
@@ -954,7 +958,10 @@
         await refresh().catch(() => {});
       } finally { window.removeEventListener('beforeunload', leaving); }
     };
+    /** Roles que Discord no ha dejado crear todavía (tope de Discord, no de ASTRIX). */
+    const laterNote = (l) => h('div.tpl-later', h('p', h('b', `Faltan ${l.names.length} roles.`), ' ', h('span', `Discord no deja crear más roles en este servidor hasta el ${fmtDate(l.at)}. No tienes que hacer nada: ASTRIX los pone solo después.`)), h('p.muted', { translate: 'no' }, l.names.slice(0, 12).join(' · ') + (l.names.length > 12 ? ` +${l.names.length - 12}` : '')));
     const undo = () => modal('↩️ Deshacer la plantilla', h('div',
+      d.job.later || d.job.long ? h('p.tpl-trap', '⏳ ', h('span', 'Mejor no la deshagas ahora: Discord ha llegado a su tope de roles nuevos en este servidor y, si los borras, no podrás volver a crearlos hasta que pase la espera.')) : null,
       h('p', `Se borran los ${d.job.channels} canales, las ${d.job.cats} categorías y los roles que creó.`),
       h('p', h('b', 'También se pierden los mensajes que se hayan escrito en esos canales.')),
       h('p.muted', 'Lo que tenías de antes no se toca.'), gateBox(gid, d)), { okText: 'Sí, deshacer', danger: true }).then((ok) => { if (ok) work(true); });
@@ -1018,7 +1025,7 @@
           const pct = Math.round(((job.total - job.left) / job.total) * 100);
           fill.style.width = `${pct}%`;
           count.textContent = `${pct} %`;
-          if (!stopped) what.textContent = job.wait ? `Discord pide esperar ${job.wait} s. Sigo solo.` : `Eliminados ${job.total - job.left} de ${job.total}`;
+          if (!stopped) what.textContent = job.wait ? `Discord pide esperar ${fmtWait(job.wait)}. Sigo solo.` : `Eliminados ${job.total - job.left} de ${job.total}`;
           for (let s = Math.min(job.wait, 600); s > 0 && !stopped; s--) await new Promise((r) => { setTimeout(r, 1000); });
         } while (!job.done && !stopped && here());
         if (stopped && !job.done) await api('DELETE', `/guilds/${gid}/wipe?what=${kind}`);
@@ -1072,7 +1079,8 @@
         heroBox('templates', tile('🧩', 'Comunidad', 'lg'), h('div.grow', h('h2', 'Plantillas de servidor'), h('p', 'Elige una y ASTRIX crea los roles, las categorías y los canales, con sus permisos ya puestos.')), h('span.badge.tpl-prem', '⭐ Premium')),
         ...(j ? [h(`div.callout${half() ? '.warn' : '.ok'}`, h('div.callout-icon', half() ? '⏸️' : '✅'),
           h('div.grow', h('b', half() ? `${j.name} se quedó a medias` : `${j.name} está montada`),
-            h('p', j.status === 'undoing' ? `Quedan ${j.done} cosas por borrar.` : half() ? `Van ${j.done} de ${j.total}. Se puede seguir donde se quedó.` : 'Da los roles a tu gente: nadie los tiene todavía.'),
+            h('p', j.status === 'undoing' ? `Quedan ${j.done} cosas por borrar.` : half() && j.long ? `Van ${j.done} de ${j.total}. Discord pide esperar unas horas: ASTRIX sigue solo.` : half() ? `Van ${j.done} de ${j.total}. Se puede seguir donde se quedó.` : 'Da los roles a tu gente: nadie los tiene todavía.'),
+            j.later ? laterNote(j.later) : null,
             d.gap?.total ? h('p', h('b', 'Hay cosas de la plantilla que no están en tu Discord: '), h('span', { translate: 'no' }, [...d.gap.roles, ...d.gap.cats].slice(0, 8).map((x) => x.name).join(' · '))) : null),
           d.can ? h('div.tpl-act', half() && j.status === 'building' ? h('button.btn.small.primary', { onclick: () => work(false) }, 'Seguir') : null,
             d.gap?.total && d.premium && !half() ? h('button.btn.small.primary.tpl-add', { onclick: () => addMissing(d.templates.find((x) => x.id === j.tpl), d.gap) }, '➕ Añadir lo que falta') : null,

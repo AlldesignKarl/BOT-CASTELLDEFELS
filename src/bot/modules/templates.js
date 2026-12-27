@@ -33,6 +33,19 @@ const find = (id) => TEMPLATES.find((t) => t.id === id) || null;
 const sizes = (t) => ({ roles: t.roles.length, cats: t.cats.length, channels: t.cats.reduce((n, c) => n + c.ch.length, 0) });
 const total = (t) => { const s = sizes(t); return s.roles + s.cats + s.channels; };
 const getJob = (gid) => db.kvGet(key(gid));
+/**
+ * Discord solo deja crear unos cientos de roles cada dos días en cada servidor; pasado ese tope manda esperar hasta 48 h.
+ * No se puede saltar: se monta todo lo demás y lo pendiente se termina solo cuando Discord vuelve a dejar (`resumeLater`).
+ */
+const LONG = 5 * 60_000;
+const LATER = 'tpl:later'; // { servidor: { at, tries } }
+async function schedule(gid, at, tries = 0) {
+  const map = (await db.kvGet(LATER)) || {};
+  if (!at && !map[gid]) return;
+  if (at) map[gid] = { at, tries }; else delete map[gid];
+  await db.kvSet(LATER, map, KEEP);
+}
+const pending = (j) => (j?.later || []).filter((k) => !j.roles[k]);
 const saveJob = (gid, job) => db.kvSet(key(gid), job, KEEP);
 /** Lo que se recupera de una copia tiene otro ID: que «Deshacer» y «Añadir lo que falta» lo sigan reconociendo. */
 async function remapJob(gid, map) {
@@ -226,7 +239,9 @@ async function missing(client, gid, id) {
   const { have, installed, moved } = compare(t, now, await getJob(gid));
   const twice = await trapTwice(gid, t, now, have);
   if (!installed) return { installed, roles: [], cats: [], channels: 0, total: 0, trap: !twice.length && t.cats.some(hasTrap), hasTrap: twice.length > 0 };
-  const roles = t.roles.filter((r) => !roleIn(now.roles, r)).map((r) => ({ k: `r.${r.key}`, name: r.name }));
+  const job = await getJob(gid);
+  const wait = job?.tpl === id && job.rolesAt > Date.now() ? pending(job) : []; // estos ya los pone ASTRIX solo
+  const roles = t.roles.filter((r) => !roleIn(now.roles, r) && !wait.includes(r.key)).map((r) => ({ k: `r.${r.key}`, name: r.name }));
   const cats = t.cats.map((c, ci) => ({ k: String(ci), name: c.name, fresh: !have.cats[ci], ch: c.ch.map((x, i) => ({ k: `${ci}.${i}`, name: x.name, voice: x.type === 2 })).filter((x) => !have.chans[x.k] && !twice.includes(x.k)) }))
     .filter((c) => (c.fresh && !moved.includes(c.k) && !twice.includes(c.k)) || c.ch.length);
   const trap = cats.some((c) => c.ch.some((x) => { const [a, b] = x.k.split('.'); return t.cats[a].ch[b].use === TRAP; }));
@@ -237,14 +252,14 @@ async function missing(client, gid, id) {
 function publicJob(j) {
   if (!j) return null;
   const t = specOf(j);
-  return { trap: !!j.trap, tpl: j.tpl, name: t?.name || j.tpl, icon: t?.icon || '🧩', status: j.status, at: j.at, by: j.by || null, done: made(j) + (j.status === 'building' ? 0 : extras(j)), total: t ? total(t) - (j.skip || []).length : made(j), roles: Object.keys(j.roles).length, cats: Object.keys(j.cats).length, channels: Object.keys(j.chans).length, failed: (j.failed || []).slice(0, 8), noPerms: j.noPerms || [], step: j.step || null, wait: j.wait || 0 };
+  return { trap: !!j.trap, tpl: j.tpl, name: t?.name || j.tpl, icon: t?.icon || '🧩', status: j.status, at: j.at, by: j.by || null, done: made(j) + (j.status === 'building' ? 0 : extras(j)), total: t ? total(t) - (j.skip || []).length - pending(j).length : made(j), later: pending(j).length ? { at: j.rolesAt, names: pending(j).map((k) => t?.roles.find((r) => r.key === k)?.name || k) } : null, roles: Object.keys(j.roles).length, cats: Object.keys(j.cats).length, channels: Object.keys(j.chans).length, failed: (j.failed || []).slice(0, 8), noPerms: j.noPerms || [], step: j.step || null, wait: j.wait || 0, long: (j.wait || 0) * 1000 > LONG };
 }
 
 /** Peticiones propias: si Discord manda esperar mucho, se para y se sigue luego (en vez de quedarse colgado). */
-function restFor(client) {
+function restFor(client, retries = 0) {
   if (!client.rest?.options) return client.rest;
   // Sin reintentos automáticos: si Discord falla justo al crear, repetir a ciegas haría dos canales iguales
-  const rest = new REST({ ...client.rest.options, retries: 0, rejectOnRateLimit: (d) => Math.max(d.timeToReset || 0, d.retryAfter || 0) > 4000 });
+  const rest = new REST({ ...client.rest.options, retries, rejectOnRateLimit: (d) => Math.max(d.timeToReset || 0, d.retryAfter || 0) > 4000 });
   return rest.setToken(client.token || process.env.DISCORD_TOKEN);
 }
 const waitOf = (err) => (err?.name?.startsWith('RateLimitError') || err?.timeToReset ? Math.max(err.timeToReset || 0, err.retryAfter || 0, 1000) : 0);
@@ -305,16 +320,17 @@ function leftover(job, have, now) {
 /**
  * Monta la plantilla (o sigue la que se quedó a medias). `ms`: tiempo máximo de esta pasada.
  * Si ya está montada, solo añade lo que falta (menos `skip`).
+ * `auto`: solo termina los roles que Discord no dejó crear (ver `resumeLater`); nada de lo que se haya borrado después vuelve.
  * Devuelve el trabajo: status 'done', o 'building' si falta (se llama otra vez).
  */
-async function build(client, gid, { id, by = null, ms = 40_000, onStep = null, skip = [] } = {}) {
+async function build(client, gid, { id, by = null, ms = 40_000, onStep = null, skip = [], auto = false } = {}) {
   const until = Date.now() + ms;
   let job = await getJob(gid);
   const going = job && ['building', 'undoing'].includes(job.status);
   if (going && (job.status === 'undoing' || (id && id !== job.tpl))) throw new Error(job.status === 'undoing' ? 'Se está deshaciendo la plantilla anterior. Termina de deshacerla primero.' : `Hay otra plantilla a medias (${find(job.tpl)?.name || job.tpl}). Termínala o deshazla antes de montar esta.`);
-  const t = going ? specOf(job) : await resolve(gid, id);
+  const t = going || auto ? specOf(job) : await resolve(gid, id);
   if (!t) throw new Error('Esa plantilla no existe.');
-  if (!going && !(await require('./premium').isPremium(gid))) throw new Error('Las plantillas de servidor son de ⭐ ASTRIX Premium. Actívalo en la página Premium.');
+  if (!going && !auto && !(await require('./premium').isPremium(gid))) throw new Error('Las plantillas de servidor son de ⭐ ASTRIX Premium. Actívalo en la página Premium.');
   if ((await require('./lockdown').status(gid)).guild) throw new Error('El servidor está cerrado por el modo de emergencia. Ábrelo antes de montar la plantilla.');
   if (!(await db.lock(lockKey(gid), ms + 20_000))) throw new Error('Ya se está montando. Espera unos segundos.');
   try {
@@ -324,6 +340,7 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null, s
     const spec = { roles: t.roles, cats: t.cats, style: t.style };
     if (!going) {
       const { prev, own, have, installed, moved } = compare(t, now, job);
+      if (auto && !installed) { job.later = []; await saveJob(gid, job); return job; } // ya no queda nada de ella: no se vuelve a montar
       const twice = await trapTwice(gid, t, now, have);
       const roles = Object.fromEntries(Object.entries(prev?.roles || {}).filter(([k, v]) => t.roles.some((r) => r.key === k) && now.roles.some((r) => r.id === v)));
       const next = { tpl: t.id, by, at: Date.now(), status: 'building', roles, own: (prev?.own || []).filter((x) => now.roles.some((r) => r.id === x)), cats: {}, chans: {}, failed: [], noPerms: [], spec, skip: twice };
@@ -331,12 +348,15 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null, s
         // Los roles que ya estaban se usan, pero no son del montaje: al deshacer se quedan
         for (const r of t.roles) { const x = next.roles[r.key] ? null : roleIn(now.roles, r); if (x) next.roles[r.key] = x.id; }
         const off = new Set([...moved, ...twice, ...(Array.isArray(skip) ? skip : []).map(String)]);
+        const wanted = auto ? new Set(pending(prev).map((k) => `r.${k}`)) : null;
         const keys = [...t.roles.map((r) => `r.${r.key}`).filter((k) => !next.roles[k.slice(2)]), ...t.cats.flatMap((c, ci) => [String(ci), ...c.ch.map((_, i) => `${ci}.${i}`)]).filter((k) => !have.cats[k] && !have.chans[k])];
         Object.assign(next, have, {
-          add: true, config: prev?.config || null, ...(prev ? leftover(prev, have, now) : {}),
+          add: true, later0: !!pending(prev).length, config: prev?.config || null, ...(prev ? leftover(prev, have, now) : {}),
           foreign: [...Object.values(have.cats), ...Object.values(have.chans)].filter((x) => !own.has(x)),
-          skip: keys.filter((k) => off.has(k) || (!k.startsWith('r.') && off.has(k.split('.')[0]))),
+          skip: keys.filter((k) => (wanted && !wanted.has(k)) || off.has(k) || (!k.startsWith('r.') && off.has(k.split('.')[0]))),
         });
+        if (prev?.rolesAt > Date.now()) next.rolesAt = prev.rolesAt;
+        if (auto && keys.length === next.skip.length) { job.later = []; await saveJob(gid, job); return job; } // ya los ha creado alguien
         if (keys.length === next.skip.length) throw new Error('No falta nada: esta plantilla ya está entera en tu servidor.');
       }
       job = next;
@@ -349,6 +369,7 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null, s
     job.high = t.roles.filter((r) => r.perms === 'alta').map((r) => r.key);
     check(t, now, bot, job);
     job.wait = 0;
+    job.auto = auto;
     await saveJob(gid, job);
 
     const rest = restFor(client);
@@ -366,7 +387,7 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null, s
     };
     /** Una petición. Devuelve null si falla (y se apunta) y corta la pasada si no hay tiempo o Discord manda esperar. */
     const STOP = Symbol('stop');
-    const call = async (label, fn, seek = null) => {
+    const call = async (label, fn, seek = null, onLong = null) => {
       for (let tries = 0; ;) {
         if (Date.now() > until) throw STOP;
         try { const r = await fn(); bad = 0; return r; } catch (err) {
@@ -384,6 +405,7 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null, s
             if (++bad >= 4) throw new Error(`No puedo seguir: ${errText(err)}. Revisa que ASTRIX tenga Administrador y pulsa «Seguir».`);
             return null;
           }
+          if (wait > LONG && onLong) { onLong(wait); return null; }
           if (Date.now() + wait > until) { job.wait = Math.ceil(wait / 1000); throw STOP; }
           await new Promise((r) => setTimeout(r, wait));
         }
@@ -393,21 +415,25 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null, s
 
     try {
       // 1) Roles
+      const later = [];
       for (const r of t.roles) {
         if (job.roles[r.key] || skipped.has(`r.${r.key}`)) continue;
         let role = now.roles.find((x) => x.name === r.name && !x.managed);
+        // Tope de roles de Discord: se sigue con los canales. Los que faltan ya no entran en este montaje (sus canales se crearían sin ellos)
+        if (!role && job.rolesAt) { later.push(r.key); continue; }
         const old = role && !(snowflakeTime(role.id) > job.at - 5000);
         if (!role) {
           const want = PRESETS[r.perms] || 0n;
           const perms = bot.admin ? want : want & bot.bits;
           if (perms !== want && !job.noPerms.includes(r.name)) job.noPerms.push(r.name);
-          role = await call(r.name, () => rest.post(Routes.guildRoles(gid), { body: { name: r.name, color: parseInt(r.color.slice(1), 16), hoist: r.hoist, permissions: String(perms), mentionable: false }, reason }), (n) => n.roles.find((x) => x.name === r.name && !x.managed));
+          role = await call(r.name, () => rest.post(Routes.guildRoles(gid), { body: { name: r.name, color: parseInt(r.color.slice(1), 16), hoist: r.hoist, permissions: String(perms), mentionable: false }, reason }), (n) => n.roles.find((x) => x.name === r.name && !x.managed), (wait) => { job.rolesAt = Date.now() + wait; });
         }
-        if (!role) continue;
+        if (!role) { if (job.rolesAt) later.push(r.key); continue; }
         job.roles[r.key] = role.id;
         if (!old) { job.own.push(role.id); (job.added = job.added || []).push(role.id); }
         await step('roles');
       }
+      job.later = later;
       if (job.add) {
         if (job.added?.length && !job.sorted) await placeRoles(rest, client, gid, t, job, bot, reason);
         job.sorted = true;
@@ -470,9 +496,13 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null, s
       job.config = set;
       job.status = 'done';
       job.step = null;
-      await summary(client, gid, job.add ? `🧩 Añadido lo que faltaba: ${t.name}` : `🧩 Plantilla montada: ${t.name}`, `${Object.keys(job.roles).length} roles, ${Object.keys(job.cats).length} categorías y ${Object.keys(job.chans).length} canales.`, job.by);
+      job.auto = false;
+      await schedule(gid, later.length ? job.rolesAt + 60_000 : null);
+      await summary(client, gid, job.add ? `🧩 Añadido lo que faltaba: ${t.name}` : `🧩 Plantilla montada: ${t.name}`, `${Object.keys(job.roles).length} roles, ${Object.keys(job.cats).length} categorías y ${Object.keys(job.chans).length} canales.${later.length ? ` Faltan ${later.length} roles: Discord no deja crear más aquí hasta <t:${Math.ceil(job.rolesAt / 1000)}:f>. ASTRIX los pone solo.` : ''}`, job.by);
     } catch (err) {
       if (err !== STOP) { await saveJob(gid, job); throw err; }
+      // Una espera de horas no se aguanta en la página: se sigue solo cuando toque
+      if (job.wait * 1000 > LONG) { job.auto = true; await schedule(gid, Date.now() + job.wait * 1000 + 60_000); }
     }
     await saveJob(gid, job);
     return job;
@@ -548,6 +578,8 @@ async function connect(gid, t, job, before) {
   if (mods.honeypot && !cfg.honeypot.exemptRoles?.length && want['general.adminRoles'].length) mods.honeypot.exemptRoles = want['general.adminRoles'];
   const safe = cfg.honeypot?.exemptRoles || [];
   if (safe.length && !safe.some((x) => before.has(x)) && want['general.adminRoles'].length) (mods.honeypot = mods.honeypot || {}).exemptRoles = want['general.adminRoles']; // los de antes se borraron
+  // Montada sin ningún rol de administración (tope de Discord) y llegan ahora: que la trampa tampoco los banee
+  if (!mods.honeypot && !safe.length && job.later0 && cfg.honeypot?.channel && cfg.honeypot.channel === byUse.get(TRAP) && want['general.adminRoles'].length) mods.honeypot = { exemptRoles: want['general.adminRoles'] };
   if (!mods.honeypot && safe.some((x) => want['general.adminRoles'].includes(x)) && want['general.adminRoles'].some((x) => !safe.includes(x))) grow('honeypot', 'exemptRoles', safe, want['general.adminRoles']);
   if (mods.logs && !cfg.logs.enabled) mods.logs.enabled = true; // vienen apagados: sin esto el canal nuevo se quedaría vacío
   for (const [m, partial] of Object.entries(mods)) await patchModule(gid, m, { ...partial, ...more[m] });
@@ -573,6 +605,7 @@ async function undo(client, gid, { by = null, ms = 40_000, onStep = null } = {})
     const job = await getJob(gid);
     if (!job) throw new Error('No hay ninguna plantilla que deshacer.');
     await require('./botOrder').ensure(client, gid, { fresh: job.status !== 'undoing' });
+    await schedule(gid, null);
     if (job.status !== 'undoing') { job.status = 'undoing'; job.failed = []; await disconnect(gid, job.config); job.config = null; }
     job.wait = 0;
     await saveJob(gid, job);
@@ -694,6 +727,7 @@ function finished(interaction, j) {
     head: [['verde', `▌ ${j.roles} ROLES ▸ ${j.cats} CATEGORÍAS ▸ ${j.channels} CANALES`]],
     lines: ['**Lo que te toca a ti:**', '➜ 👑 Da los roles a tu gente: nadie los tiene todavía.', '➜ ✍️ Escribe las normas y el primer anuncio.', '➜ ⚙️ Mira el panel: registros, alertas y bienvenida ya apuntan a los canales nuevos, si no tenías otros puestos.',
       j.trap ? '➜ 🍯 El **canal trampa** ya está encendido: a quien escriba ahí se le banea (menos dueño y administración). Avisa a tu staff.' : null,
+      j.later ? `\n⏳ **Faltan ${j.later.names.length} roles**: Discord no deja crear más en este servidor hasta <t:${Math.ceil(j.later.at / 1000)}:f>. ASTRIX los pone solo; si deshaces la plantilla, no podrás volver a crearlos hasta entonces.` : null,
       j.noPerms.length ? `\n⚠️ Sin todos sus permisos, porque ASTRIX no los tiene: ${j.noPerms.join(', ')}.` : null,
       j.failed.length ? `\n❌ No se ha podido crear: ${j.failed.join(' · ')}` : null],
     scene: t.scene, color: t.color, sub: ['Servidor montado', `Plantilla ${t.name}`], pills: [[`${j.channels} CANALES`, '#22C55E'], [`${j.roles} ROLES`, '#22C55E']],
@@ -704,7 +738,7 @@ function finished(interaction, j) {
 const paused = (interaction, j) => message(interaction, {
   title: '⏸️ Falta un poco',
   head: [['amarillo', j.status === 'undoing' ? `▌ QUEDAN POR BORRAR ▸ ${j.done}` : `▌ ${bar(j.done, j.total)} ${j.done} DE ${j.total}`]],
-  lines: [j.wait ? `Discord pide esperar **${j.wait > 90 ? `${Math.ceil(j.wait / 60)} min` : `${j.wait} s`}** antes de seguir. No se ha perdido nada.` : 'Discord va por tandas. No se ha perdido nada: pulsa para seguir donde iba.'],
+  lines: [j.long ? `Discord no deja seguir en este servidor hasta <t:${Math.ceil(Date.now() / 1000) + j.wait}:f>. No se ha perdido nada${j.status === 'undoing' ? ': vuelve a partir de esa hora.' : ' y ASTRIX sigue solo.'}` : j.wait ? `Discord pide esperar **${j.wait > 90 ? `${Math.ceil(j.wait / 60)} min` : `${j.wait} s`}** antes de seguir. No se ha perdido nada.` : 'Discord va por tandas. No se ha perdido nada: pulsa para seguir donde iba.'],
   components: [row(j.status === 'undoing' ? btn('undook', 'Seguir deshaciendo', '▶️', 3) : btn('more', 'Seguir', '▶️', 3), j.status === 'undoing' ? null : btn('undo', 'Deshacer', '↩️'))],
 });
 
@@ -735,6 +769,24 @@ async function run(interaction, undoing, id = null) {
 }
 
 const DENY = '🔒 Solo el dueño del servidor, las personas de confianza y quien tenga Administrador pueden usar las plantillas.';
+
+/** Termina lo que Discord no dejó crear, cuando ya ha pasado la espera. Lo llaman las tareas programadas. */
+async function resumeLater(client, { ms = 20_000, now = Date.now() } = {}) {
+  const [gid, x] = Object.entries((await db.kvGet(LATER)) || {}).find(([, v]) => v.at <= now) || [];
+  if (!gid) return null;
+  const job = await getJob(gid);
+  if (!(job?.status === 'done' ? pending(job).length : job?.status === 'building' && job.auto)) { await schedule(gid, null); return null; }
+  try {
+    const j = await build(client, gid, { auto: true, ms, by: job.by });
+    if (j.status !== 'done') { if (j.wait * 1000 <= LONG) await schedule(gid, now + Math.max(j.wait * 1000, 20_000)); } else if (!pending(j).length) await schedule(gid, null);
+    return j;
+  } catch (err) {
+    // Servidor cerrado, otro bot por encima, sin permiso…: se vuelve a probar durante un par de días
+    console.warn('[plantillas] terminar luego', gid, err?.message || err);
+    await schedule(gid, x.tries >= 100 ? null : now + 30 * 60_000, x.tries + 1);
+    return null;
+  }
+}
 
 async function command(interaction, { cfg }) {
   if (!allowed(interaction, cfg)) return interaction.reply({ content: DENY, flags: MessageFlags.Ephemeral });
@@ -769,4 +821,4 @@ const components = {
   },
 };
 
-module.exports = { remapJob, placeRoles, missing, takeNews, lockKey, live, botPerms, restFor, waitOf, errText, list, customize, resolve, find, getJob, publicJob, build, undo, command, components, REASON, TEMPLATES, sizes };
+module.exports = { resumeLater, LONG, remapJob, placeRoles, missing, takeNews, lockKey, live, botPerms, restFor, waitOf, errText, list, customize, resolve, find, getJob, publicJob, build, undo, command, components, REASON, TEMPLATES, sizes };

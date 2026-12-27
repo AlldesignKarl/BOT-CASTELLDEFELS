@@ -183,25 +183,42 @@ async function restore(client, gid, id, { only = null, by = null, ms = 40_000, m
     const fresh = {};
     const done = (old, now, kind) => { map[old] = now; fresh[old] = now; p[kind].set(old, now); out[kind]++; };
 
-    // 1) Roles, de abajo arriba
+    // 1) Roles, de abajo arriba. Si Discord ha llegado a su tope de roles (hasta 48 h de espera), no se espera: los canales van igual
+    const { restFor, waitOf, LONG } = require('./templates');
+    const roleRest = restFor(client, 3);
     const newRoles = [];
+    let capped = 0;
+    let lost = 0;
+    const makeRole = async (body) => {
+      for (;;) {
+        try { return await roleRest.post(Routes.guildRoles(gid), { body, reason }); } catch (err) {
+          const wait = waitOf(err);
+          if (!wait) throw err;
+          if (wait > LONG) capped = Date.now() + wait;
+          if (capped || Date.now() + wait > until) throw err;
+          await new Promise((r) => setTimeout(r, wait));
+        }
+      }
+    };
     for (const r of p.missing.roles.filter(want).sort((a, b) => a.position - b.position)) {
+      if (capped) { lost++; continue; }
       if (Date.now() > until) { out.left++; continue; }
       const body = { name: r.name, permissions: String(r.permissions || 0), color: r.color || 0, hoist: !!r.hoist, mentionable: !!r.mentionable };
       try {
         let made;
         try {
-          made = await client.rest.post(Routes.guildRoles(gid), { body, reason });
+          made = await makeRole(body);
         } catch (err) {
           if (err?.code !== 50013) throw err;
           // Tenía permisos que el bot no tiene: se crea igual, sin permisos, y se dice
-          made = await client.rest.post(Routes.guildRoles(gid), { body: { ...body, permissions: '0' }, reason });
+          made = await makeRole({ ...body, permissions: '0' });
           out.noPerms.push(r.name);
         }
         done(r.id, made.id, 'roles');
         newRoles.push(made.id);
-      } catch (err) { out.failed.push(`@${r.name}: ${errText(err)}`); }
+      } catch (err) { if (capped) lost++; else if (waitOf(err)) out.left++; else out.failed.push(`@${r.name}: ${errText(err)}`); }
     }
+    if (lost) out.failed.push(`${lost} ${lost === 1 ? 'rol' : 'roles'}: Discord no deja crear más en este servidor hasta dentro de unas ${Math.max(1, Math.round((capped - Date.now()) / 3_600_000))} h. Vuelve a recuperar entonces`);
     if (newRoles.length) {
       // En su orden respecto a los que hay ahora: las posiciones de la copia ya no valen si faltan roles o ASTRIX se ha movido
       const templates = require('./templates');
