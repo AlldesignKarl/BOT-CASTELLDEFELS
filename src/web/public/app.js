@@ -646,13 +646,13 @@
     const box = document.getElementById('setup');
     if (!st || !box) return;
     const items = [
-      ['database', 'Base de datos conectada', 'En Vercel: pestaña Storage → Create Database → Neon → Connect.'],
+      ['database', 'Base de datos conectada', 'Falta DATABASE_URL (la dirección de la base de datos) en los ajustes de la web.'],
       ['token', 'DISCORD_TOKEN', 'Portal de Discord → tu aplicación → Bot → Reset Token.'],
       ['clientId', 'CLIENT_ID', 'Portal de Discord → General Information → Application ID.'],
       ['clientSecret', 'CLIENT_SECRET', 'Portal de Discord → OAuth2 → Client Secret.'],
       ['publicKey', 'PUBLIC_KEY', 'Portal de Discord → General Information → Public Key.'],
     ];
-    if (st.token) items.push(['tokenValid', 'Discord acepta el DISCORD_TOKEN', 'Portal de Discord → Bot → Reset Token, cópialo entero y cámbialo en Vercel.']);
+    if (st.token) items.push(['tokenValid', 'Discord acepta el DISCORD_TOKEN', 'Portal de Discord → Bot → Reset Token, cópialo entero y cámbialo en los ajustes de la web.']);
     if (st.tokenValid) {
       items.push(
         ['sameApp', 'CLIENT_ID es de la misma aplicación que el token', 'El token es de otra aplicación: todas las claves tienen que ser de la misma.'],
@@ -676,7 +676,7 @@
         h('small', 'Pega estas direcciones en el portal de Discord:'),
         h('div.url-row', h('span', 'Interactions Endpoint URL'), h('code', `${location.origin}/interactions`), copy(`${location.origin}/interactions`)),
         h('div.url-row', h('span', 'OAuth2 → Redirects'), h('code', `${location.origin}/callback`), copy(`${location.origin}/callback`))) : null,
-      h('small.muted', 'Las claves se ponen en Vercel → tu proyecto → Settings → Environment Variables, y después Redeploy.')));
+      h('small.muted', 'Las claves se ponen en el hosting de la web, en Settings → Environment Variables.')));
   }
 
   function renderError(msg) {
@@ -1833,7 +1833,7 @@
 
   // Tarjeta del creador: el bot encendido 24 horas en un servidor propio
   function serverCard() {
-    const card = h('div.card.cron-card.server-card', h('div.card-head', tile('🖥️', 'Configuración', 'sm'), h('div.grow', h('h3', 'Bot encendido 24 horas'), h('p', 'En un hosting de bots gratis (Wispbyte): todo al instante y casi sin gastar Vercel'))), h('div.loader', h('div.spinner'), 'Comprobando…'));
+    const card = h('div.card.cron-card.server-card', h('div.card-head', tile('🖥️', 'Configuración', 'sm'), h('div.grow', h('h3', 'Bot encendido 24 horas'), h('p', 'En un hosting de bots gratis (Wispbyte): contesta a los comandos y protege al instante'))), h('div.loader', h('div.spinner'), 'Comprobando…'));
     let timer = null;
     const mins = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'hace un momento' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`; };
     const draw = (d, script) => {
@@ -1841,8 +1841,8 @@
       const line = (icon, title, text, ok = true) => body.push(h('div.mw-line', { class: ok ? 'ok' : 'bad' }, h('span.mw-ico', icon), h('div.grow', h('b', title), text ? h('div.help', text) : null)));
       const i = d.state?.info || {};
       if (d.on) line('🟢', 'Encendido', [`Desde ${mins(d.state?.since || Date.now())}`, i.guilds ? `${i.guilds} servidores` : null, i.mem ? `${i.mem} MB` : null, i.v ? `versión ${i.v}` : null].filter(Boolean).join(' · '));
-      else if (d.state) line('🔴', 'Apagado', `Último aviso ${mins(d.state.at)}. Mientras tanto, Vercel hace las revisiones como siempre.`, false);
-      else line('⚪', 'Sin instalar', 'Ahora las revisiones las hace Vercel.');
+      else if (d.state) line('🔴', 'Apagado', `Último aviso ${mins(d.state.at)}. Mientras tanto, las revisiones las hace la web.`, false);
+      else line('⚪', 'Sin instalar', 'Ahora las revisiones las hace la web.');
       if (d.install && !d.on) line(d.install.error ? '⚠️' : '⏳', `Instalación: ${d.install.step}`, d.install.error || mins(d.install.stepAt), !d.install.error);
       const make = h('button.btn.primary', { onclick: (e) => busy(e.currentTarget, async () => {
         try { const r = await api('POST', '/creator/server/code'); draw({ ...d, install: null, pending: { expires: r.expires } }, r); } catch (err) { toast(err.message, 'error'); }
@@ -1873,7 +1873,7 @@
 
   // Tarjeta del creador: aviso de cada minuto con cron-job.org (el bot crea la tarea con la API)
   function cronCard() {
-    const card = h('div.card.cron-card', h('div.card-head', tile('⏱️', 'Configuración', 'sm'), h('div.grow', h('h3', 'Aviso de cada minuto'), h('p', 'Bienvenidas, registros, seguridad y ER:LC en Vercel'))), h('div.loader', h('div.spinner'), 'Comprobando…'));
+    const card = h('div.card.cron-card', h('div.card-head', tile('⏱️', 'Configuración', 'sm'), h('div.grow', h('h3', 'Aviso de cada minuto'), h('p', 'Bienvenidas, registros, seguridad y ER:LC si el bot 24 h se apaga'))), h('div.loader', h('div.spinner'), 'Comprobando…'));
     const ago = (t) => {
       const s = Math.round((Date.now() - t) / 1000);
       if (s < 0) { const f = -s; return f < 60 ? `en ${f} s` : `en ${Math.round(f / 60)} min`; }
@@ -1892,7 +1892,7 @@
           line(d.enabled ? (d.lastStatus === 1 || d.lastStatus === 0 ? '🟢' : '🔴') : '⏸️', `Tarea de cron-job.org nº ${d.jobId}: ${d.enabled ? d.lastStatusText : 'pausada'}`,
             [d.lastExecution ? `Última vez ${ago(d.lastExecution)}` : null, d.nextExecution ? `próxima ${ago(d.nextExecution)}` : null].filter(Boolean).join(' · ') || null, d.enabled && d.lastStatus <= 1);
         }
-        if (d.secretChanged) line('🔑', 'Has cambiado CRON_SECRET en Vercel', 'Pulsa «Volver a configurar» para que la tarea use el nuevo.', false);
+        if (d.secretChanged) line('🔑', 'Has cambiado CRON_SECRET', 'Pulsa «Volver a configurar» para que la tarea use el nuevo.', false);
       }
       const key = h('input.input', { type: 'password', placeholder: d.connected ? 'Clave guardada (pega otra solo si quieres cambiarla)' : 'Pega aquí la clave de la API de cron-job.org', autocomplete: 'off', spellcheck: 'false', maxlength: 200 });
       const activate = h('button.btn.primary', {
@@ -2319,7 +2319,7 @@
         const url = `${st.cronUrl}${st.hasSecret ? '?key=TU_CRON_SECRET' : ''}`;
         const code = h('code.mw-url', url);
         parts.push(h('div.mw-row', code, h('button.btn.small', { onclick: () => { navigator.clipboard?.writeText(url); toast('Dirección copiada'); } }, '📋 Copiar')));
-        if (st.hasSecret) parts.push(h('div.help', 'Cambia TU_CRON_SECRET por el valor que pusiste en Vercel en la variable CRON_SECRET.'));
+        if (st.hasSecret) parts.push(h('div.help', 'Cambia TU_CRON_SECRET por el valor que pusiste en la variable CRON_SECRET.'));
         parts.push(autoCronHint());
       }
       const run = h('button.btn.small', {
@@ -2350,10 +2350,10 @@
         const st = await api('GET', `/guilds/${guildId}/ai`);
         status.replaceChildren(
           row(st.configured && !st.lastError, st.configured ? `${st.providerName} conectado` : 'Falta conectar la IA',
-            st.configured ? `Modelo: ${st.model}${st.lastError ? ` · ⚠️ ${st.lastError}` : ''}` : `El creador del bot tiene que crear una clave gratis en ${st.keyUrl} y ponerla en Vercel → Settings → Environment Variables como GEMINI_API_KEY (y volver a desplegar).`),
+            st.configured ? `Modelo: ${st.model}${st.lastError ? ` · ⚠️ ${st.lastError}` : ''}` : `El creador del bot tiene que crear una clave gratis en ${st.keyUrl} y ponerla en el hosting del bot y en el de la web como GEMINI_API_KEY.`),
           row(st.premium, st.premium ? 'ASTRIX Premium activo' : 'Hace falta ASTRIX Premium', st.premium ? null : 'La IA es una función Premium.'),
           row(st.usedToday < st.dailyLimit ? true : false, `Usos de hoy: ${st.usedToday} / ${st.dailyLimit}`, 'Cada revisión de mensajes, comando o pregunta cuenta como un uso.'),
-          row(null, 'Velocidad', 'Los comandos (/pregunta, /informe…) y esta página responden al momento. La revisión de los mensajes del chat va cada minuto en Vercel, y al instante si tenéis encendida la pieza 24/7.'));
+          row(null, 'Velocidad', 'Los comandos (/pregunta, /informe…) y esta página responden al momento. La revisión de los mensajes del chat va al instante con el bot 24 h encendido, y cada minuto si se apaga.'));
       } catch (err) { status.replaceChildren(row(false, 'No se ha podido comprobar la IA', err.message)); }
     };
     const show = (html) => { out.classList.remove('hidden'); out.innerHTML = html; };

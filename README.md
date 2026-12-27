@@ -106,8 +106,15 @@ Es el mismo código arrancado en modo compañero, conectado a la **misma base de
 
 Con `DASHBOARD_URL` además mantiene el panel "despierto" para que los comandos respondan más rápido. Los comandos los sigue atendiendo Vercel.
 
-### Todo en uno sin Vercel
-Si preferís no usar Vercel: rellena `.env` (mira `.env.example`), deja **vacío** el *Interactions Endpoint URL* del portal de Discord y ejecuta `npm start`. Arranca el bot conectado 24/7 y el panel en `http://localhost:3000` (sin `DATABASE_URL` guarda los datos en la carpeta `data/`).
+### Web en DigitalOcean (sin Vercel)
+La web y el panel van en DigitalOcean App Platform (5 $/mes, 512 MB) y el bot 24 h donde ya estaba (Wispbyte). Los comandos los atiende el bot 24 h: él solo deja vacía la *Interactions Endpoint URL* de Discord.
+1. DigitalOcean → **Create → App Platform** → GitHub → este repositorio y su rama principal, con **Autodeploy** marcado → **Next**.
+2. Tamaño de 5 $ (`apps-s-1vcpu-0.5gb`), **1 contenedor** (con más de uno no se comparten la memoria). *Run command*: el que trae (`npm start`, solo la web).
+3. Variables: `DISCORD_TOKEN`, `CLIENT_ID`, `CLIENT_SECRET`, `DATABASE_URL`, `BOT_OWNER_IDS` y las de la IA (las mismas del bot 24 h, archivo `astrix/astrix.env`, más `CLIENT_SECRET`).
+4. Con la dirección que dé: portal de Discord → **OAuth2 → Redirects** → `https://TU-WEB/callback`, y ponla en `HOME` de `src/host.js` (así la usan el bot 24 h y la web antigua, que reenvía a la nueva).
+
+### Todo en uno, en un PC o servidor propio
+Rellena `.env` (mira `.env.example`), deja **vacío** el *Interactions Endpoint URL* del portal de Discord y ejecuta `npm run todo`. Arranca el bot conectado 24/7 y el panel en `http://localhost:3000` (sin `DATABASE_URL` guarda los datos en la carpeta `data/`).
 
 ---
 

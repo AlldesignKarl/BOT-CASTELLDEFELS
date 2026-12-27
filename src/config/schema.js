@@ -654,7 +654,7 @@ const modules = [
       { key: 'context', type: 'text', label: 'Información del servidor para la IA', default: 'Somos un servidor de rol en español de Roblox (Emergency Response: Liberty County). Hay policía, sanitarios, bomberos y civiles.', max: 2000, section: '⚙️ General', help: 'Qué es el servidor, cómo funciona el rol, normas importantes… La IA lo tiene en cuenta en todo lo que hace.' },
       { key: 'dailyLimit', type: 'number', label: 'Máximo de usos de la IA al día en este servidor', default: 400, min: 20, max: 3000, section: '⚙️ General', help: 'El plan gratuito de la IA tiene un límite. Así nunca se gasta todo en un día.' },
 
-      { key: 'moderation', type: 'boolean', label: 'Moderación inteligente: revisar los mensajes con IA', default: true, section: '🛡️ Moderación inteligente', help: 'Entiende el contexto (no solo palabras sueltas). En Vercel revisa cada minuto; con la pieza 24/7 encendida, al instante. Al staff no se le revisa.' },
+      { key: 'moderation', type: 'boolean', label: 'Moderación inteligente: revisar los mensajes con IA', default: true, section: '🛡️ Moderación inteligente', help: 'Entiende el contexto (no solo palabras sueltas). Con el bot 24 h encendido revisa al instante; si se apaga, cada minuto. Al staff no se le revisa.' },
       {
         key: 'modSensitivity', type: 'select', label: 'Sensibilidad', default: 'normal', section: '🛡️ Moderación inteligente',
         options: [{ value: 'baja', label: '🟢 Baja: solo lo muy claro' }, { value: 'normal', label: '🟡 Normal (recomendada)' }, { value: 'alta', label: '🔴 Alta: más estricta' }],

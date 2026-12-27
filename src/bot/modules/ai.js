@@ -1,5 +1,5 @@
 /**
- * IA de ASTRIX. Funciona con cualquiera de estos proveedores (el bot usa el que tenga clave en Vercel):
+ * IA de ASTRIX. Funciona con cualquiera de estos proveedores (el bot usa el que tenga clave puesta):
  *  - Google Gemini  → GEMINI_API_KEY  (gratis, sin tarjeta: https://aistudio.google.com/apikey) ← recomendado
  *  - Groq           → GROQ_API_KEY    (gratis con límites: https://console.groq.com/keys)
  *  - Mistral        → MISTRAL_API_KEY (su plan gratuito ya no deja usar la API: hace falta pago por uso)
@@ -167,12 +167,12 @@ function request(path, body, { timeout = 20_000, method = 'POST' } = {}) {
       throw new AiError(state.lastError, 'rate');
     }
     if (res.status === 401 || res.status === 403 || (res.status === 400 && /api.?key/i.test(said))) {
-      state.lastError = `${name} no acepta la clave (${res.status}). Revisa ${P().env} en Vercel.${said ? ` Mensaje de ${name}: «${said}»` : ''}`;
+      state.lastError = `${name} no acepta la clave (${res.status}). Revisa ${P().env} en el hosting del bot y en el de la web.${said ? ` Mensaje de ${name}: «${said}»` : ''}`;
       throw new AiError(state.lastError, 'auth');
     }
     if (res.status === 402) {
       state.lastError = provider() === 'mistral'
-        ? `Mistral ya no deja usar su API con el plan gratuito (402): pide pago por uso. Solución gratis: crea una clave en ${PROVIDERS.gemini.keyUrl} y ponla en Vercel como GEMINI_API_KEY.${said ? ` Mensaje de Mistral: «${said}»` : ''}`
+        ? `Mistral ya no deja usar su API con el plan gratuito (402): pide pago por uso. Solución gratis: crea una clave en ${PROVIDERS.gemini.keyUrl} y ponla en el hosting del bot y en el de la web como GEMINI_API_KEY.${said ? ` Mensaje de Mistral: «${said}»` : ''}`
         : `${name} pide pago (402).${said ? ` Mensaje: «${said}»` : ''}`;
       throw new AiError(state.lastError, 'plan');
     }

@@ -4,7 +4,7 @@ Referencia principal del proyecto. Se actualiza al terminar cada trabajo y tras 
 Repo público: aquí no van datos privados.
 
 ## CURRENT_STATE
-**Fecha:** 2026-12-27 · **Último cambio de código publicado:** la web se apaga a los 3 s de usar la base de datos (antes 59 s) y relevo del bot 24 h si Vercel la para (el commit que trae esta línea) · **Sin subir:** nada
+**Fecha:** 2026-12-27 · **Último cambio de código publicado:** la web también funciona fuera de Vercel, como proceso aparte (`npm start`), lista para DigitalOcean (el commit que trae esta línea) · **Sin subir:** nada
 
 **Funciona y está publicado:** todo lo de «Funcionalidades». Las pruebas son contra un Discord simulado; en Discord real lo confirma el usuario.
 
@@ -33,16 +33,16 @@ Repo público: aquí no van datos privados.
 - Wispbyte gratis exige iniciar sesión cada 14 días. Si el bot 24 h se apaga, Vercel hace las revisiones cada minuto.
 - Las pruebas no están en el repo: se pierden al cerrarse la sesión (ver «Pruebas»).
 
-**Alojamiento de la web (sin decidir, nada programado):** el usuario quiere dejar Vercel; pago solo con PayPal y máximo 7 €/mes. El bot se queda en Wispbyte (gratis: 587 MB, 35 % de CPU). Los subdominios de Wispbyte (`nombre.wispbyte.app`) solo apuntan al nodo y hay que poner el puerto: no ponen HTTPS, y los navegadores lo exigen en `.app`; «Sitios web» de Wispbyte parece solo para páginas estáticas. Propuesta: web en DigitalOcean App Platform (5 $/mes, acepta PayPal). Alternativa: todo en Wispbyte con dominio propio y Cloudflare delante (sin probar). Al mudarse: adaptar lo que usa `@vercel/functions` y `process.env.VERCEL`, `DASHBOARD_URL` y la dirección `/callback` de Discord. La base de datos sigue en Neon; no borrar el proyecto de Vercel.
+**Alojamiento de la web: decidido DigitalOcean** (App Platform, 5 $/mes + IVA, PayPal; el usuario pone como máximo 7 €/mes y sin tarjeta). El bot sigue en Wispbyte gratis (587 MB, 35 % de CPU; sus subdominios no dan HTTPS) y los datos en Neon; no borrar el proyecto de Vercel. **Estado:** código preparado y probado con dos procesos y Postgres reales contra el Discord simulado (web 150 MB de 512); **falta que el usuario cree la app** con los pasos que se le han dado. **Cuando dé la dirección nueva:** ponerla en `HOME` de `src/host.js` (el bot 24 h y la web la cogen solos, la antigua de Vercel solo reenvía y cron-job.org se mueve), subir, y comprobar portada, inicio de sesión, `/api/health` (`bot24h.on`, `setup`) y un comando en Discord.
 
-**Próximos pasos:** ninguno en marcha. Ideas ofrecidas y sin respuesta (no empezar sin un sí): botón en las alertas para denunciar un bot malicioso a Discord, animación del logo en la tarjeta de cada ticket, lista completa de servidores en «Creador», mensajes del bot en inglés, recordatorio para entrar en Wispbyte.
+**Próximos pasos:** terminar la mudanza a DigitalOcean (arriba). Ideas ofrecidas y sin respuesta (no empezar sin un sí): botón en las alertas para denunciar un bot malicioso a Discord, animación del logo en la tarjeta de cada ticket, lista completa de servidores en «Creador», mensajes del bot en inglés, recordatorio para entrar en Wispbyte.
 
 ## Objetivos
 Bot de Discord de seguridad y roleplay para muchos servidores, «el mejor bot de seguridad», con panel web, gratis de mantener y con un plan Premium que se vende con códigos. Lo usa Castelldefels RP (ER:LC), pero la marca es ASTRIX.
 
 ## Decisiones vigentes
 - **Marca:** ASTRIX, sin «Castelldefels» en web ni bot. Web y panel en negro, blanco y gris con el logo en plata, como la web de referencia que eligió el usuario (sustituye al azul y a un color por tarjeta). Color solo en los objetos 3D de los módulos, las imágenes del bot, el oro de Premium y los avisos con significado (riesgo, alerta, activo). Blancos puros y grises que se lean. Letra Outfit, servida desde el repo. Letras siempre en color liso, sin degradado recortado: los móviles que fuerzan el modo oscuro lo vuelven negro. Animaciones, logo que se pixela y se recompone.
-- **Alojamiento gratis:** Vercel (panel, comandos, botones) + Wispbyte (bot 24 h) + Neon. Descartados los que piden tarjeta. No gastar de más: la base de datos tiene que poder dormir, por eso el bot 24 h guarda en memoria y Vercel le avisa de los cambios (`link.js`).
+- **Alojamiento:** hasta ahora gratis con Vercel (panel, comandos, botones) + Wispbyte (bot 24 h) + Neon; la web pasa a DigitalOcean. Descartados los que piden tarjeta. No gastar de más: la base de datos tiene que poder dormir, por eso el bot 24 h guarda en memoria y Vercel le avisa de los cambios (`link.js`).
 - **Memoria del bot 24 h:** el alojamiento gratis tiene poca. Nada nuevo puede guardar listas sin límite ni dibujar varias imágenes a la vez (`bitmaps.js`, límites en `src/bot/index.js`).
 - **La seguridad es gratis y no se para nunca.** Premium: plantillas, ER:LC, escudo antirraid e IA, economía, PDA, perfil del bot y sin máximo de miembros.
 - **Máximo del plan gratis:** 1.000 miembros. Al pasarse: aviso al dueño, 7 días seguidos y se paran solo bienvenida, despedida, cumpleaños, voz, sorteos, encuestas y sugerencias. Sin máximo: Premium, servidores del creador, los que ya tenían ASTRIX el 2026-12-27 a las 12:00 UTC y los que él elija.
@@ -63,6 +63,7 @@ Node 22, CommonJS, discord.js 14, express 5, Postgres (Neon; PGlite en local y p
 - **Vercel** (`api/index.js` → `src/web/server.js`): panel, API, `/interactions`, `/api/cron`, `/api/health`. Sin conexión permanente: `src/discord/client.js` da un cliente solo REST (`getRestClient`, `hydrateGuild`, `listBotGuilds`). Máximo 60 s por petición; lo largo va en tandas de ~4,5 s que pide el panel.
 - **Bot 24 h** (`src/bot/index.js`): mismo código con gateway. Se actualiza solo desde GitHub en unos 10 min (`src/web/public/arranque.js`, `pairing.js`).
 - **Enlace** (`link.js`): aviso cada minuto firmado con el token; mientras llega, Vercel no hace sus revisiones. `link.changed(gid)` hace que el bot recargue la configuración y el Premium.
+- **Dónde corre** (`src/host.js`): `npm start` = solo la web (DigitalOcean), `npm run companion` = bot 24 h, `npm run todo` = todo junto. En el modo web los comandos son siempre del bot 24 h (`link.ownsCommands`: quita la «Interactions Endpoint URL» y no la devuelve), la web sirve comprimido (`gzip.js`), coge la IP de `do-connecting-ip`, hace las revisiones si el bot se apaga (a los 3 min) y al reiniciarse hace que el bot relea la configuración. Un solo contenedor: el enlace va en su memoria.
 - **Relevo** (`failover.js`): con dos avisos seguidos contestados con `x-vercel-error: DEPLOYMENT_DISABLED/PAUSED`, el bot 24 h quita la «Interactions Endpoint URL» y Discord le manda a él los comandos; al volver la web la repone. Mientras (`link.paused()`), la configuración dura 1 h en memoria y las imágenes van adjuntas. Un fallo normal de la web no lo activa.
 - **Núcleo** (`src/bot/core.js`): comandos, botones (`customId` = `prefijo:acción:args`) y `runScheduledTasks`.
 - **Configuración** (`src/config`): `schema.js` define los 39 módulos y el panel los pinta solo. `loadConfig/getConfig/setModule/patchModule`, `getState/setState`.
@@ -93,7 +94,7 @@ Seguridad completa con copia y recuperación, niveles y centro de control · lis
 
 ## Pruebas
 - En el repo: `npm run check` (comandos y configuración).
-- Las demás se crearon en la carpeta temporal de la sesión, no en el repo: un Discord simulado (`mock-discord.js`) y un archivo por tema: `tpltest` (`PART=a…n`), `limittest`, `sweep` (todos los comandos, `PART=0/4…3/4`), `cmdtest`, `sectest`, `newsec`, `segtest`, `fasttrap`, `crontest`, `voicetest`, `donatetest`, `bltest`, `v7test`, `checktest`, `origintest`, `plus` (seguridad nueva), `ramtest` (memoria), `v8test` (portada y anuncio), `nuke24`, `botraid`, `bot24` (más de 5 min); en modo Vercel hace falta la cookie de la comprobación (`okcookie`); panel: `secui` y `langtest`; con Postgres real: `botraid`, `freeze24`, `nuke24`, `bot24` (tarda unos 7 min a propósito).
+- Las demás se crearon en la carpeta temporal de la sesión, no en el repo: un Discord simulado (`mock-discord.js`) y un archivo por tema: `tpltest` (`PART=a…n`), `limittest`, `sweep` (todos los comandos, `PART=0/4…3/4`), `cmdtest`, `sectest`, `newsec`, `segtest`, `fasttrap`, `crontest`, `voicetest`, `donatetest`, `bltest`, `v7test`, `checktest`, `origintest`, `plus` (seguridad nueva), `dotest` y `dotest2` (web aparte + bot 24 h, con Postgres), `ramtest` (memoria), `v8test` (portada y anuncio), `nuke24`, `botraid`, `bot24` (más de 5 min); en modo Vercel hace falta la cookie de la comprobación (`okcookie`); panel: `secui` y `langtest`; con Postgres real: `botraid`, `freeze24`, `nuke24`, `bot24` (tarda unos 7 min a propósito).
 - Si ya no existen: levantar un servidor HTTP que imite la API de Discord, apuntar `DISCORD_API_URL` a él, `DATA_DIR=':memory:'` y usar `api/index.js`.
 
 ## Publicar

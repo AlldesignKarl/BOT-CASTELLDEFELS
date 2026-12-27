@@ -307,7 +307,7 @@ async function runScheduledTasks(client, { lockMs = 50_000 } = {}) {
 async function maybeRunScheduledTasks(client, everyMs = 60_000) {
   if (!(await db.lock('scheduler:recent', everyMs))) return false;
   // De paso, que la tarea de cada minuto siga viva (cron-job.org la apaga si falla muchas veces)
-  const base = process.env.VERCEL && require('./utils/storedImages').publicBase();
+  const base = require('../host').remote && require('./utils/storedImages').publicBase();
   if (base) await require('./modules/cronJob').selfCheck(`${base}/api/cron`).catch(() => {});
   return runScheduledTasks(client);
 }

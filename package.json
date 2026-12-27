@@ -5,7 +5,8 @@
   "description": "Bot de Discord para Castelldefels RP con panel web de configuración",
   "main": "src/index.js",
   "scripts": {
-    "start": "node src/index.js",
+    "start": "node --max-old-space-size=320 --max-semi-space-size=8 src/index.js --web",
+    "todo": "node src/index.js",
     "companion": "node src/index.js --companion",
     "check": "node scripts/check.js"
   },

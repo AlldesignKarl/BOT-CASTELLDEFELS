@@ -1,7 +1,8 @@
 /**
  * Relevo: si Vercel para la web (límite del plan gratis), Discord sigue mandando allí los comandos y botones y nadie contesta.
  * El bot 24 h quita entonces la «Interactions Endpoint URL» de la aplicación, con lo que Discord se los manda a él,
- * y la vuelve a poner cuando la web funciona otra vez. Se mira después de cada aviso a Vercel (link.js).
+ * y la vuelve a poner cuando la web funciona otra vez. Se mira después de cada aviso a la web (link.js).
+ * Si la web está fuera de Vercel, los comandos son siempre de este bot (link.ownsCommands) y no se devuelven.
  */
 const { Routes } = require('discord.js');
 const db = require('../../database');
@@ -11,6 +12,7 @@ const link = require('./link');
 const KEY = 'failover:endpoint';
 const RETRY_MS = 5 * 60_000;
 
+let settled = false; // los comandos son de este bot para siempre: ya está apuntado
 let taken = false; // ya atiende los comandos este proceso
 let looked = false; // ya se ha mirado si quedó un relevo a medias (el bot se reinició)
 let retryAt = 0;
@@ -28,6 +30,19 @@ async function setEndpoint(client, url) {
 async function stopped(url) {
   const r = await fetch(url, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(10_000) }).catch(() => null);
   return !!r && link.isStopped(r);
+}
+
+/** La web está fuera de Vercel: los comandos se quedan en este bot y no queda nada que devolver. */
+async function settle(client) {
+  const cur = await read(client);
+  if (cur) {
+    if (!/\/interactions\/?$/.test(cur)) return;
+    await setEndpoint(client, null);
+    console.log('[relevo] La web ya no está en Vercel: los comandos y botones los atiende este bot');
+  }
+  await db.kvDel(KEY);
+  taken = true;
+  settled = true;
 }
 
 async function takeOver(client) {
@@ -57,7 +72,8 @@ async function giveBack(client) {
 /** Nunca lanza errores. */
 async function check(client) {
   if (busy || Date.now() < retryAt) return;
-  const go = link.paused() ? !taken && takeOver : link.lastOk() && (taken || !looked) && giveBack;
+  if (!link.ownsCommands()) settled = false;
+  const go = link.paused() ? !taken && takeOver : link.lastOk() && (link.ownsCommands() ? !settled && settle : (taken || !looked) && giveBack);
   if (!go) return;
   busy = true;
   try { await go(client); } catch (err) {

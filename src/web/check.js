@@ -14,7 +14,7 @@ const FRESH = 5 * 60_000;
 const LASTS = 30 * 86_400_000;
 const NEXT = /^\/(login|invite)(\?[^#]*)?$/;
 
-const enabled = () => !!process.env.VERCEL || process.env.ASTRIX_CHECK === '1';
+const enabled = () => require('../host').remote || process.env.ASTRIX_CHECK === '1';
 
 function create({ secret, secure }) {
   const key = crypto.createHmac('sha256', String(secret)).update('astrix-comprobacion-v1').digest();

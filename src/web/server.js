@@ -1,5 +1,7 @@
 /** Panel web: login con Discord (OAuth2), API de configuración y archivos estáticos. */
+const net = require('net');
 const path = require('path');
+const host = require('../host');
 const fs = require('fs');
 const crypto = require('crypto');
 const express = require('express');
@@ -138,12 +140,12 @@ async function registeredOrigins() {
  */
 async function authBase(req) {
   const fallback = publicBaseUrl(req);
-  if (!process.env.VERCEL) return fallback;
+  if (!host.remote) return fallback;
   const reg = await registeredOrigins();
-  const host = String(req?.get('host') || '').toLowerCase();
+  const at = String(req?.get('host') || '').toLowerCase();
   // Si no, cualquier otra dirección pública que tenga Discord (p. ej. la antigua mientras se pone la nueva)
   const publicReg = [...reg].filter((o) => o.startsWith('https://') && !/\/\/(localhost|127\.|\[::1\])/.test(o));
-  return [mainOrigin(), host ? `https://${host}` : null, originOf(fallback), ...publicReg].find((o) => o && reg.has(o)) || fallback;
+  return [mainOrigin(), at ? `https://${at}` : null, originOf(fallback), ...publicReg].find((o) => o && reg.has(o)) || fallback;
 }
 /**
  * Inicio de sesión con Discord que funciona aunque la dirección por la que se entra no sea la que Discord
@@ -164,12 +166,12 @@ async function ourHost(host) {
   return (await registeredOrigins()).has(o);
 }
 /** redirect_uri al volver de Discord: el que se usó al empezar (guardado en la sesión). */
-const callbackUri = (req) => req.session.oauthRedirect || `${process.env.VERCEL && req.get('host') ? `https://${req.get('host')}` : publicBaseUrl(req)}/callback`;
+const callbackUri = (req) => req.session.oauthRedirect || `${host.remote && req.get('host') ? `https://${req.get('host')}` : publicBaseUrl(req)}/callback`;
 
 function publicBaseUrl(req) {
   if (process.env.DASHBOARD_URL) return process.env.DASHBOARD_URL.replace(/\/+$/, '');
   if (process.env.VERCEL_PROJECT_PRODUCTION_URL) return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
-  if (req && process.env.VERCEL) return `https://${req.get('host')}`;
+  if (req && host.remote) return `https://${req.get('host')}`;
   return `http://localhost:${Number(process.env.PORT) || 3000}`;
 }
 
@@ -179,9 +181,10 @@ function setupStatus() {
     token: !!process.env.DISCORD_TOKEN,
     clientId: !!process.env.CLIENT_ID,
     clientSecret: !!process.env.CLIENT_SECRET,
-    publicKey: !!require('../discord/interactions').publicKeyHex(),
-    database: db.kind === 'postgres' || !process.env.VERCEL,
-    vercel: !!process.env.VERCEL,
+    publicKey: host.web || !!require('../discord/interactions').publicKeyHex(), // la firma solo hace falta donde Discord manda los comandos
+    database: db.kind === 'postgres' || !host.remote,
+    vercel: host.vercel,
+    web: host.web,
     ai: require('../bot/modules/ai').status().providerName || false, // solo el nombre del proveedor: la clave nunca sale
   };
 }
@@ -208,24 +211,32 @@ function createApp() {
   const automod = require('../bot/modules/automod');
   const logs = require('../bot/modules/logs');
   const { handleRequest } = require('../discord/interactions');
-  const secure = publicBaseUrl().startsWith('https://') || !!process.env.VERCEL;
+  const secure = publicBaseUrl().startsWith('https://') || host.remote;
   // El ID de la aplicación coincide con el del bot: si falta CLIENT_ID se usa el del bot
   const clientId = () => (process.env.CLIENT_ID || '').trim() || discord.getRestClient().application?.id;
 
   if (process.env.TRUST_PROXY !== 'false') app.set('trust proxy', 1);
   app.disable('x-powered-by');
+  // DigitalOcean pasa por varios intermediarios y manda la IP de la visita en su propia cabecera (para los límites por IP)
+  if (host.web) {
+    app.use((req, _res, next) => {
+      const ip = req.get('do-connecting-ip');
+      if (ip && net.isIP(ip)) req.headers['x-forwarded-for'] = ip;
+      next();
+    });
+  }
 
   // Dirección principal (DASHBOARD_URL o, si no hay, la de producción del proyecto en Vercel): quien abre el
   // panel por otra dirección del proyecto (p. ej. la antigua) pasa a la principal, pero solo cuando la principal
   // responde con este bot y Discord ya tiene puesto su «/callback» (si no, no se podría iniciar sesión allí).
   // Discord (/interactions) y las tareas (/api/…) siguen funcionando por cualquier dirección.
   app.use(async (req, res, next) => {
-    const main = process.env.VERCEL ? mainOrigin() : null;
-    const host = String(req.get('host') || '').toLowerCase();
-    if (!main || !host || new URL(main).host === host || !['GET', 'HEAD'].includes(req.method)) return next();
+    const main = host.remote ? mainOrigin() : null;
+    const at = reqHost(req);
+    if (!main || !at || new URL(main).host === at || !['GET', 'HEAD'].includes(req.method)) return next();
     if (req.path === '/interactions' || req.path.startsWith('/api/')) return next();
     // Las direcciones de cada despliegue (pruebas de Vercel) no se tocan
-    if ([process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL].filter(Boolean).map((x) => x.toLowerCase()).includes(host)) return next();
+    if ([process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL].filter(Boolean).map((x) => x.toLowerCase()).includes(at)) return next();
     if (!mainAlive(main) || !(await registeredOrigins()).has(main.toLowerCase())) return next();
     return res.redirect(307, `${main}${req.originalUrl}`);
   });
@@ -321,14 +332,14 @@ function createApp() {
     const base = await authBase(req);
     const checks = [];
     const add = (id, ok, label, help, extra) => checks.push({ id, ok: !!ok, label, help: ok ? null : help, ...extra });
-    add('database', db.kind === 'postgres' || !process.env.VERCEL, 'Base de datos conectada', 'Vercel → Storage → Neon → Connect (y Redeploy).');
+    add('database', db.kind === 'postgres' || !host.remote, 'Base de datos conectada', host.vercel ? 'Vercel → Storage → Neon → Connect (y Redeploy).' : 'Falta DATABASE_URL en los ajustes de la web.');
     let bot = null;
     let app = null;
     try {
       bot = await discord.ensureUser();
       app = await discord.appInfo();
     } catch (err) {
-      add('tokenValid', false, 'Discord acepta el DISCORD_TOKEN', `Discord rechaza el token (${err.status || err.message}). Portal de Discord → Bot → Reset Token y cámbialo en Vercel.`);
+      add('tokenValid', false, 'Discord acepta el DISCORD_TOKEN', `Discord rechaza el token (${err.status || err.message}). Portal de Discord → Bot → Reset Token y cámbialo en los ajustes de la web.`);
       return { checks, base };
     }
     add('tokenValid', true, `Discord acepta el DISCORD_TOKEN (bot «${bot.globalName || bot.username}»)`);
@@ -336,13 +347,14 @@ function createApp() {
     add('sameApp', !cid || cid === app.id, 'CLIENT_ID es de la misma aplicación que el token',
       `El token es de la aplicación «${app.name}» (ID ${app.id}) pero CLIENT_ID es ${cid}. Pon en CLIENT_ID el Application ID de la aplicación del token, o pon el token de la otra.`);
     const pk = require('../discord/interactions').publicKeyHex();
-    add('publicKeyMatches', pk && pk.toLowerCase() === String(app.verify_key || '').toLowerCase(), 'La Public Key es la de esa aplicación',
+    if (host.vercel || !host.remote) add('publicKeyMatches', pk && pk.toLowerCase() === String(app.verify_key || '').toLowerCase(), 'La Public Key es la de esa aplicación',
       `La Public Key de Vercel no coincide con la de «${app.name}». Cópiala de General Information de esa aplicación.`);
     const wantInter = `${base}/interactions`;
     // Vale cualquier dirección de este proyecto (las que tienen su «/callback» en Discord), p. ej. la antigua
     const ours = new Set([originOf(base), originOf(mainOrigin()), ...(app.redirect_uris || []).map(originOf)].filter(Boolean));
     const inter = (app.interactions_endpoint_url || '').replace(/\/+$/, '');
-    add('interactionsUrl', inter === wantInter || (/\/interactions$/.test(inter) && ours.has(originOf(inter))), 'Interactions Endpoint URL puesta en Discord',
+    if (host.web) add('interactionsUrl', !inter, 'Los comandos los atiende el bot 24 h', 'El bot 24 h lo arregla solo en un minuto. Si no, en el portal (General Information) deja vacía la «Interactions Endpoint URL».');
+    else add('interactionsUrl', inter === wantInter || (/\/interactions$/.test(inter) && ours.has(originOf(inter))), 'Interactions Endpoint URL puesta en Discord',
       `En el portal (General Information) pon: ${wantInter}${app.interactions_endpoint_url ? ` (ahora pone ${app.interactions_endpoint_url})` : ''}`);
     const wantCb = `${base}/callback`;
     const redirects = app.redirect_uris || [];
@@ -373,6 +385,7 @@ function createApp() {
     // El cron diario de Vercel comprueba que la tarea de cada minuto siga encendida
     if (/vercel-cron/i.test(req.get('user-agent') || '') && mainOrigin()) await require('../bot/modules/cronJob').selfCheck(`${mainOrigin()}/api/cron`).catch(() => {});
     const started = Date.now();
+    app.locals.cronAt = started;
     const cpu0 = process.cpuUsage();
     // El bot 24 h está encendido y ya lo hace todo al instante: aquí no se gasta nada
     if (await link.alive().catch(() => false)) {
@@ -473,7 +486,7 @@ function createApp() {
     const cur = String(app?.interactions_endpoint_url || '').replace(/\/+$/, '');
     const want = `${main}/interactions`;
     // Solo si ya apuntaba a una dirección de este mismo bot (no se toca si está vacía o es de otro sitio)
-    if (app && cur && cur !== want && /\/interactions$/.test(cur) && (await registeredOrigins()).has(originOf(cur))) {
+    if (!host.web && app && cur && cur !== want && /\/interactions$/.test(cur) && (await registeredOrigins()).has(originOf(cur))) {
       try {
         await discord.getRestClient().rest.patch(Routes.currentApplication(), { body: { interactions_endpoint_url: want } });
         out.interactions = 'ok';
@@ -498,11 +511,11 @@ function createApp() {
       if (d) for (const c of d.checks) setup[c.id] = c.ok;
     }
     // Si se responde por la dirección principal, Discord y la tarea de cada minuto pasan aquí solos
-    const fixed = process.env.VERCEL && mainOrigin() && new URL(mainOrigin()).host === reqHost(req) ? await selfHeal().catch((e) => ({ error: e.message })) : null;
+    const fixed = host.remote && mainOrigin() && new URL(mainOrigin()).host === reqHost(req) ? await selfHeal().catch((e) => ({ error: e.message })) : null;
     // Direcciones públicas del panel (no son secretas): la principal y por cuál se inicia sesión ahora
     // ¿Llega el aviso de cada minuto? (solo la hora de la última revisión)
     const w = await require('../bot/modules/memberWatch').watchStatus(null).catch(() => null);
-    const j = process.env.VERCEL ? await require('../bot/modules/cronJob').selfCheck(mainOrigin() && `${mainOrigin()}/api/cron`).catch(() => null) : null;
+    const j = host.remote ? await require('../bot/modules/cronJob').selfCheck(mainOrigin() && `${mainOrigin()}/api/cron`).catch(() => null) : null;
     const iso = (t) => (t ? new Date(t).toISOString() : null);
     const cron = {
       active: !!w?.active, lastTick: iso(w?.lastTick),
@@ -562,7 +575,7 @@ function createApp() {
       || !crypto.timingSafeEqual(Buffer.from(state), Buffer.from(expected))) {
       // Se empezó por otra dirección del bot (la sesión está allí): se termina allí
       const from = typeof state === 'string' && state.includes('~') ? state.split('~').pop().toLowerCase() : '';
-      if (process.env.VERCEL && !req.query.hop && from && from !== reqHost(req) && await ourHost(from)) {
+      if (host.remote && !req.query.hop && from && from !== reqHost(req) && await ourHost(from)) {
         const q = new URLSearchParams(req.query); q.set('hop', '1');
         return res.redirect(302, `https://${from}/callback?${q}`);
       }
@@ -1202,7 +1215,7 @@ function createApp() {
   api.get('/creator/server', creatorOnly, async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const [on, state, pair] = await Promise.all([link.alive().catch(() => false), link.state(), pairing.status()]);
-    res.json({ on, state: state ? { at: state.at, since: state.since, stop: state.stop, info: state.info } : null, ...pair, version: String(process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 7) || null });
+    res.json({ on, state: state ? { at: state.at, since: state.since, stop: state.stop, info: state.info } : null, ...pair, version: String(process.env.VERCEL_GIT_COMMIT_SHA || process.env.COMMIT_HASH || '').slice(0, 7) || null });
   });
   api.post('/creator/server/code', writeLimit, creatorOnly, async (req, res) => {
     res.set('Cache-Control', 'no-store');
@@ -1342,7 +1355,7 @@ function createApp() {
   api.get('/guilds/:guildId/memberwatch', guildAccess, async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const st = await memberWatch.watchStatus(req.guild.id);
-    res.json({ ...st, cronUrl: `${publicBaseUrl(req)}/api/cron`, hasSecret: !!process.env.CRON_SECRET, vercel: !!process.env.VERCEL });
+    res.json({ ...st, cronUrl: `${publicBaseUrl(req)}/api/cron`, hasSecret: !!process.env.CRON_SECRET, vercel: host.vercel });
   });
   api.post('/guilds/:guildId/memberwatch/run', writeLimit, guildAccess, async (req, res) => {
     try {
@@ -1488,7 +1501,7 @@ function createApp() {
   const aiReady = async (req, res) => {
     const ai = require('../bot/modules/ai');
     const cfg = getConfig(req.guild.id);
-    if (!ai.hasKey()) { res.status(400).json({ error: 'Falta la clave de la IA: el creador del bot tiene que crear una clave gratis en https://aistudio.google.com/apikey y ponerla en Vercel (Settings → Environment Variables) como GEMINI_API_KEY, y volver a desplegar.' }); return null; }
+    if (!ai.hasKey()) { res.status(400).json({ error: 'Falta la clave de la IA: el creador del bot tiene que crear una clave gratis en https://aistudio.google.com/apikey y ponerla en el hosting del bot y en el de la web como GEMINI_API_KEY.' }); return null; }
     if (!(await premiumMod.isPremium(req.guild.id).catch(() => false))) { res.status(400).json({ error: 'La IA de ASTRIX es de ⭐ ASTRIX Premium.' }); return null; }
     if (!cfg.ai?.enabled) { res.status(400).json({ error: 'Activa la IA de ASTRIX arriba y guarda.' }); return null; }
     return cfg;
@@ -1996,6 +2009,7 @@ function createApp() {
     return res.send(gif);
   });
   app.get(['/', '/index.html'], sendIndex);
+  if (host.web) app.use(require('./gzip')(pub));
   app.use(express.static(pub, {
     index: false,
     setHeaders: (res, file, stat) => {
@@ -2015,14 +2029,29 @@ function createApp() {
   return app;
 }
 
-/** Arranca el panel en local (en Vercel se usa api/index.js). */
+/** Arranca la web fuera de Vercel (en Vercel se usa api/index.js). */
 function startWeb() {
   const app = createApp();
   const port = Number(process.env.PORT) || 3000;
-  app.listen(port, () => {
+  const server = app.listen(port, () => {
     console.log(`🌐 Panel web en ${publicBaseUrl()} (puerto ${port})`);
     if (!process.env.CLIENT_SECRET) console.warn('⚠️  Falta CLIENT_SECRET: no se podrá iniciar sesión en el panel. Mira el README.');
+    if (host.web && !process.env.DATABASE_URL && !process.env.POSTGRES_URL) console.warn('⚠️  Falta DATABASE_URL: los datos NO se guardarán.');
   });
+  if (host.web) {
+    // Si el bot 24 h se apaga, las revisiones de cada minuto las hace la web (si no las pide ya cron-job.org)
+    const headers = process.env.CRON_SECRET ? { Authorization: `Bearer ${process.env.CRON_SECRET}` } : {};
+    setInterval(() => {
+      if (Date.now() - (app.locals.cronAt || 0) < 90_000) return;
+      fetch(`http://127.0.0.1:${port}/api/cron`, { headers, signal: AbortSignal.timeout(30_000) }).then((r) => r.arrayBuffer()).catch((err) => console.error('[cada minuto]', err.message));
+    }, 60_000);
+    // La tarea de cron-job.org pasa a la dirección nueva (como reserva)
+    const cron = require('../bot/modules/cronJob');
+    const cronUrl = () => mainOrigin() && `${mainOrigin()}/api/cron`;
+    setTimeout(() => cronUrl() && cron.moveTo(cronUrl()).catch((err) => console.error('[cron]', err.message)), 60_000);
+    // Al actualizarse, se terminan las visitas que haya a medias
+    for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { server.close(() => process.exit(0)); server.closeIdleConnections(); setTimeout(() => process.exit(0), 8000); });
+  }
   return app;
 }
 

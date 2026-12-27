@@ -346,6 +346,7 @@ module.exports = {
   peek,
   loadConfig,
   invalidate,
+  cached: () => [...cache.keys()],
   setModule,
   patchModule,
   sanitizeModule,

@@ -7,4 +7,4 @@ const { look } = require('../src/bot/modules/trapWatch');
 // Las conexiones con Discord y con la cola se reutilizan de una mirada a otra: abrirlas es lo que más CPU gasta
 setGlobalDispatcher(new Agent({ keepAliveTimeout: 50_000, keepAliveMaxTimeout: 60_000, connections: 4 }));
 
-module.exports = new QueueClient().handleNodeCallback(async (message) => { await look(message); });
+module.exports = new QueueClient().handleNodeCallback(async (message) => { if (!require('../src/host').moved) await look(message); });

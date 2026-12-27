@@ -1,5 +1,5 @@
 /**
- * Enlace entre Vercel (panel y comandos) y el bot encendido 24 horas (en un hosting de bots como Wispbyte o en un servidor propio).
+ * Enlace entre la web (en Vercel o en su propio hosting) y el bot encendido 24 horas (en un hosting de bots como Wispbyte o en un servidor propio).
  *
  *  - Cada minuto el bot 24 h avisa a Vercel («sigo aquí») con una firma sacada del token, que tienen los dos.
  *  - Mientras avise, Vercel no hace sus revisiones de cada minuto. Si deja de avisar, Vercel las retoma solo.
@@ -9,9 +9,12 @@
  * no dormiría nunca y se acabarían sus horas del mes.
  *
  * Si Vercel tiene la web parada (límite del plan gratis), el bot 24 h lo sabe por paused(): ver failover.js.
+ * Fuera de Vercel la web es un solo proceso: esa caché es su memoria, y en la respuesta dice que los comandos
+ * los atiende el bot 24 h (ownsCommands).
  */
 const crypto = require('crypto');
 const db = require('../../database');
+const host = require('../../host');
 
 const HEARTBEAT_KEY = 'companion:heartbeat'; // copia en la base de datos, de vez en cuando
 const STATE = 'estado';
@@ -25,7 +28,8 @@ let self = false; // ¿este proceso es el bot 24 h?
 let lastSeen = 0; // Vercel: última vez que avisó
 let heard = 0; // última vez que avisó a esta copia (0 si dijo que se apagaba)
 let dbSeen = { at: 0, beat: 0 };
-const out = { okAt: 0, since: 0, shared: null, dbAt: 0, error: null, stops: 0 };
+const BOOT = `${Date.now()}`; // cambia al reiniciarse la web: con ella se pierde la lista de cambios
+const out = { okAt: 0, since: 0, shared: null, dbAt: 0, error: null, stops: 0, boot: null, commands: false };
 const STOPPED = /^DEPLOYMENT_(DISABLED|PAUSED)$/; // lo que contesta Vercel cuando ha parado la web
 
 const cache = () => require('@vercel/functions').getCache({ namespace: 'astrix-24h' });
@@ -49,7 +53,7 @@ async function receive(text, signature) {
   heard = b.stop ? 0 : now;
   const [back, changes] = await Promise.all([cache().get(STATE).catch(() => null), cache().get(CHANGES).catch(() => null)]);
   const since = Number(b.since) || 0;
-  return { ok: true, now, shared: back?.at === now, changes: Object.entries(changes || {}).filter(([, t]) => t > since - 5000).map(([gid]) => gid) };
+  return { ok: true, now, shared: back?.at === now, ...(host.web ? { boot: BOOT, commands: true } : {}), changes: Object.entries(changes || {}).filter(([, t]) => t > since - 5000).map(([gid]) => gid) };
 }
 
 /** ¿Está encendido el bot 24 h? Una lectura de la caché; la base de datos, solo si la caché no sabe nada y como mucho cada 10 min. */
@@ -57,6 +61,7 @@ async function alive() {
   if (self) return true;
   const s = await state();
   if (s) return !s.stop && Date.now() - s.at < ALIVE_MS;
+  if (host.web && !heard && process.uptime() < 150) return true; // recién encendida: se espera a su primer aviso antes de hacer su trabajo
   if (heard && Date.now() - heard < ALIVE_MS) return true; // la caché no funciona, pero ha avisado a esta misma copia
   // Si nunca ha habido bot 24 h, se mira una vez por hora: la base de datos tiene que poder dormir
   const age = Date.now() - dbSeen.beat;
@@ -72,7 +77,7 @@ async function state() {
 
 /** Un servidor ha cambiado algo en el panel: el bot 24 h lo sabrá en su próximo aviso. */
 async function changed(guildId) {
-  if (!process.env.VERCEL) return;
+  if (!host.remote) return;
   const now = Date.now();
   const all = (await cache().get(CHANGES).catch(() => null)) || {};
   const keep = Object.fromEntries(Object.entries(all).filter(([, t]) => now - t < HOUR));
@@ -103,8 +108,10 @@ async function beat(info = {}, { stop = false } = {}) {
       const d = await r.json().catch(() => null);
       out.stops = isStopped(r) ? out.stops + 1 : 0;
       if (!r.ok || !d?.ok) throw new Error(d?.error || `el panel responde ${r.status}`);
-      Object.assign(out, { okAt: now, since: d.now, shared: !!d.shared, error: null });
-      for (const gid of d.changes || []) {
+      // La web se ha reiniciado: puede haberse perdido algún cambio, así que se vuelve a leer todo
+      const lost = (d.boot || null) !== out.boot;
+      Object.assign(out, { okAt: now, since: d.now, shared: !!d.shared, error: null, boot: d.boot || null, commands: !!d.commands });
+      for (const gid of lost ? require('../../config').cached() : d.changes || []) {
         require('../../config').invalidate(gid);
         require('./premium').drop(gid);
       }
@@ -131,11 +138,14 @@ const quiet = () => linked() || paused();
 /** Cuánto vale la configuración en memoria: con el enlace, 1 hora (los cambios llegan solos), y con el panel parado también (no hay cambios); si no, unos segundos. */
 const cfgTtl = () => (quiet() ? HOUR : 5000);
 
+/** ¿Dice la web que los comandos los atiende el bot 24 h? */
+const ownsCommands = () => self && out.commands;
+
 module.exports = {
-  HEARTBEAT_KEY, receive, alive, state, changed, cacheOk, beat, linked, quiet, paused, isStopped, cfgTtl, sign,
+  HEARTBEAT_KEY, ownsCommands, receive, alive, state, changed, cacheOk, beat, linked, quiet, paused, isStopped, cfgTtl, sign,
   isSelf: () => self,
   seenAt: () => lastSeen,
   okAt: () => out.okAt,
   lastOk: () => !!out.okAt && !out.error,
-  _reset() { self = false; lastSeen = 0; heard = 0; dbSeen = { at: 0, beat: 0 }; Object.assign(out, { okAt: 0, since: 0, shared: null, dbAt: 0, error: null, stops: 0 }); },
+  _reset() { self = false; lastSeen = 0; heard = 0; dbSeen = { at: 0, beat: 0 }; Object.assign(out, { okAt: 0, since: 0, shared: null, dbAt: 0, error: null, stops: 0, boot: null, commands: false }); },
 };
