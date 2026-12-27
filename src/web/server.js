@@ -1879,6 +1879,18 @@ function createApp() {
 
   // ───────── Archivos estáticos (SPA) ─────────
   const pub = path.join(__dirname, 'public');
+  // Lo que es igual para todos se queda guardado en la red de Vercel hasta la próxima publicación: así cada visita no
+  // vuelve a encender la función (el plan gratis tiene un límite al mes). Sin Set-Cookie y solo si ha salido bien.
+  const SHARED = /^\/(?:(?:fonts|art|img|sec-banner|banner|icons|i18n)\/|(?:app|logo3d|i18n|comprobar)\.js$|styles\.css$|logo\.png$|lockdown-cierre\.jpg$|brand-logo(?:-gold)?$)/;
+  app.use((req, res, next) => {
+    if (!['GET', 'HEAD'].includes(req.method) || !SHARED.test(req.path)) return next();
+    const { writeHead } = res;
+    res.writeHead = function edgeCache(status, ...rest) {
+      if (status === 200 && !res.getHeader('Set-Cookie') && /^public\b/.test(String(res.getHeader('Cache-Control') || ''))) res.setHeader('Vercel-CDN-Cache-Control', 'public, max-age=31536000');
+      return writeHead.call(this, status, ...rest);
+    };
+    return next();
+  });
   app.use('/fonts', express.static(path.join(__dirname, '..', '..', 'assets', 'fonts'), { maxAge: '30d' }));
   // Imágenes guardadas (subidas desde el panel o generadas): enlace fijo que no caduca
   app.get('/img/:guildId/:file', rateLimit({ windowMs: 60_000, limit: 120 }), async (req, res) => {

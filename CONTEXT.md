@@ -28,7 +28,7 @@ Repo público: aquí no van datos privados.
 - Prueba en Discord real de: eliminar canales/roles, recuperar copia, cierre de emergencia, lista negra global.
 
 **Problemas conocidos**
-- **Vercel tiene parada la web desde el 2026-12-27 (~22:30 UTC)**: error 402 `DEPLOYMENT_DISABLED`, la página dice «temporarily paused». Falta saber qué límite se ha pasado (lo ve el usuario en Vercel → Usage; la herramienta no llega a este proyecto). Según Vercel, el plan gratis suele esperar 30 días y no se reactiva solo. Hoy toda la web, también los archivos fijos, pasa por la función: es lo primero que hay que aligerar.
+- **Vercel tiene parada la web desde el 2026-12-27 (~22:30 UTC)**: error 402 `DEPLOYMENT_DISABLED`, la página dice «temporarily paused». Falta saber qué límite se ha pasado (lo ve el usuario en Vercel → Usage; la herramienta no llega a este proyecto). Según Vercel, el plan gratis suele esperar 30 días y no se reactiva solo. Se pide la reactivación en vercel.com/help (suele ser una sola vez, según su comunidad). Para gastar menos, lo que es igual para todos (diseño, letras, imágenes, GIF) sale con `Vercel-CDN-Cache-Control` y Vercel lo guarda hasta la próxima publicación (`SHARED` en `server.js`): **sin comprobar en Vercel** hasta que vuelva (mirar `x-vercel-cache: HIT`).
 - Discord limita la creación de roles por servidor (unos 250 en 48 h según la comunidad, no es oficial). No se puede saltar: no borrar y volver a montar la plantilla varias veces.
 - Wispbyte gratis exige iniciar sesión cada 14 días. Si el bot 24 h se apaga, Vercel hace las revisiones cada minuto.
 - Las pruebas no están en el repo: se pierden al cerrarse la sesión (ver «Pruebas»).
