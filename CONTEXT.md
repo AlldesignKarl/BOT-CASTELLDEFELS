@@ -4,14 +4,14 @@ Referencia principal del proyecto. Se actualiza al terminar cada trabajo y tras 
 Repo público: aquí no van datos privados.
 
 ## CURRENT_STATE
-**Fecha:** 2026-12-27 · **Último cambio de código publicado:** más seguridad con menos memoria, web y panel en azul y blanco, logo en 3D y anuncio de novedades (el commit que trae esta línea) · **Sin subir:** nada
+**Fecha:** 2026-12-27 · **Último cambio de código publicado:** más seguridad con menos memoria, web y panel con más blanco y colores (y legibles con el modo oscuro forzado del móvil), logo en 3D y anuncio de novedades (el commit que trae esta línea) · **Sin subir:** nada
 
 **Funciona y está publicado:** todo lo de «Funcionalidades». Las pruebas son contra un Discord simulado; en Discord real lo confirma el usuario.
 
 **Lo último**
 - Seguridad nueva: el antinuke también frena silenciar en masa, renombrar canales y roles (los deja como estaban), borrar emojis y quitar reglas del AutoMod (las repone); raids lentos de cuentas hechas en serie; tokens y webhooks pegados en un chat; enlaces disfrazados; aviso si a ASTRIX le bajan el rol o le quitan permisos.
 - Memoria del bot 24 h con 2.000 miembros, 60 entradas de golpe: pico de 373 MB a 266–282 MB (medido con el Discord simulado).
-- Web: titular «El bot de seguridad…», logo en 3D que gira y se puede arrastrar, menú fijo, azul y blanco. Anuncio con las novedades al entrar, una vez por navegador.
+- Web: titular «El bot de seguridad…», logo en 3D que gira y se puede arrastrar, menú fijo, letras blancas y tarjetas de colores. Anuncio con las novedades al entrar, una vez por navegador.
 - Portada con 8 cifras reales (`/api/stats`). Fondo de web y panel casi negro (`#050506`).
 - Comprobación de seguridad al entrar en la web, una vez por navegador cada 30 días.
 - Lista negra global: ya no se avisa a los servidores donde el bot nunca estuvo.
@@ -38,7 +38,7 @@ Repo público: aquí no van datos privados.
 Bot de Discord de seguridad y roleplay para muchos servidores, «el mejor bot de seguridad», con panel web, gratis de mantener y con un plan Premium que se vende con códigos. Lo usa Castelldefels RP (ER:LC), pero la marca es ASTRIX.
 
 ## Decisiones vigentes
-- **Marca:** ASTRIX, sin «Castelldefels» en web ni bot. Fondo negro muy oscuro en web y panel; letras y botones en azul y blanco. El dorado es solo de Premium y donaciones; ámbar y rojo, solo avisos. Animaciones, logo que se pixela y se recompone.
+- **Marca:** ASTRIX, sin «Castelldefels» en web ni bot. Fondo negro muy oscuro en web y panel; letras en blanco, títulos y botones en azul, y un color propio por tarjeta o sección (`--c`/`--hc`): el usuario la quiere viva y que se lea. Letras siempre en color liso, sin degradado recortado: los móviles que fuerzan el modo oscuro lo vuelven negro. Animaciones, logo que se pixela y se recompone.
 - **Alojamiento gratis:** Vercel (panel, comandos, botones) + Wispbyte (bot 24 h) + Neon. Descartados los que piden tarjeta. No gastar de más: la base de datos tiene que poder dormir, por eso el bot 24 h guarda en memoria y Vercel le avisa de los cambios (`link.js`).
 - **Memoria del bot 24 h:** el alojamiento gratis tiene poca. Nada nuevo puede guardar listas sin límite ni dibujar varias imágenes a la vez (`bitmaps.js`, límites en `src/bot/index.js`).
 - **La seguridad es gratis y no se para nunca.** Premium: plantillas, ER:LC, escudo antirraid e IA, economía, PDA, perfil del bot y sin máximo de miembros.
