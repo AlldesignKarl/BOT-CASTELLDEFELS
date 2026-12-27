@@ -28,7 +28,7 @@ Repo público: aquí no van datos privados.
 - Prueba en Discord real de: eliminar canales/roles, recuperar copia, cierre de emergencia, lista negra global.
 
 **Problemas conocidos**
-- **Vercel tiene parada la web desde el 2026-12-27 (~22:30 UTC)**: error 402 `DEPLOYMENT_DISABLED`, la página dice «temporarily paused». Falta saber qué límite se ha pasado (lo ve el usuario en Vercel → Usage; la herramienta no llega a este proyecto). Según Vercel, el plan gratis suele esperar 30 días y no se reactiva solo. Se pide la reactivación en vercel.com/help (suele ser una sola vez, según su comunidad). Para gastar menos, lo que es igual para todos (diseño, letras, imágenes, GIF) sale con `Vercel-CDN-Cache-Control` y Vercel lo guarda hasta la próxima publicación (`SHARED` en `server.js`): **sin comprobar en Vercel** hasta que vuelva (mirar `x-vercel-cache: HIT`).
+- **Vercel tiene parada la web desde el 2026-12-27 (~22:30 UTC)**: error 402 `DEPLOYMENT_DISABLED`, la página dice «temporarily paused» y las subidas dan «Account is blocked»: es la cuenta entera, no solo este proyecto. Falta saber qué límite se ha pasado (lo ve el usuario en Vercel → Usage; la herramienta no llega a este proyecto). Según Vercel, el plan gratis suele esperar 30 días y no se reactiva solo. Se pide la reactivación en vercel.com/help (suele ser una sola vez, según su comunidad). Para gastar menos, lo que es igual para todos (diseño, letras, imágenes, GIF) sale con `Vercel-CDN-Cache-Control` y Vercel lo guarda hasta la próxima publicación (`SHARED` en `server.js`): **sin comprobar en Vercel** hasta que vuelva (mirar `x-vercel-cache: HIT`).
 - Discord limita la creación de roles por servidor (unos 250 en 48 h según la comunidad, no es oficial). No se puede saltar: no borrar y volver a montar la plantilla varias veces.
 - Wispbyte gratis exige iniciar sesión cada 14 días. Si el bot 24 h se apaga, Vercel hace las revisiones cada minuto.
 - Las pruebas no están en el repo: se pierden al cerrarse la sesión (ver «Pruebas»).
@@ -84,7 +84,7 @@ Node 22, CommonJS, discord.js 14, express 5, Postgres (Neon; PGlite en local y p
 - Montar, deshacer, borrar y recuperar comparten cerrojo por servidor (`tpl:lock`).
 - Permisos en Vercel: `getState` no usa caché; el Premium sí (5 min, o 1 h con enlace).
 - Panel: campos con clase `.input`; escrituras limitadas a 60/min por usuario.
-- El proyecto de Vercel de ASTRIX no está en la cuenta conectada a las herramientas: se comprueba por el estado del commit en GitHub y `/api/health`.
+- El proyecto de Vercel de ASTRIX está en la misma cuenta que las herramientas, pero ellas no lo pueden abrir: se comprueba por el estado del commit en GitHub y `/api/health`.
 
 ## Funcionalidades
 Seguridad completa con copia y recuperación, niveles y centro de control · lista negra global con apelaciones · tickets con transcripción · verificación · sanciones y baneos · registros · bienvenida, despedida y privado animado · avisos de voz · cumpleaños · sorteos, encuestas, eventos y estado del servidor · sugerencias · reportes · DNI, carnet y armas · turnos · economía · ER:LC en directo · IA (moderación, normativa, informes) · plantillas con editor · eliminar todos los canales o roles · perfil del bot por servidor · Premium con códigos · donaciones · panel en español e inglés · presentación en `/inicio` con cifras reales · comprobación de seguridad al entrar.
