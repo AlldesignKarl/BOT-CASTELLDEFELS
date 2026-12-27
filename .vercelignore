@@ -3,3 +3,6 @@ capturas
 *.zip
 .env
 node_modules
+CLAUDE.md
+CONTEXT.md
+.claude

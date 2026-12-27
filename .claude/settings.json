@@ -1,0 +1,11 @@
+{
+  "autoCompactWindow": 300000,
+  "hooks": {
+    "PreCompact": [
+      { "hooks": [{ "type": "command", "command": "cat \"$CLAUDE_PROJECT_DIR/.claude/compactar.md\"" }] }
+    ],
+    "SessionStart": [
+      { "matcher": "compact", "hooks": [{ "type": "command", "command": "echo 'Se acaba de compactar el contexto. Antes de seguir: lee CURRENT_STATE en CONTEXT.md, actualiza CONTEXT.md con lo que haya cambiado (sin datos privados: el repo es público) y súbelo con el siguiente commit. Después continúa la tarea donde iba, sin volver a leer archivos enteros.'" }] }
+    ]
+  }
+}

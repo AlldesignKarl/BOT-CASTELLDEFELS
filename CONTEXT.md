@@ -1,0 +1,82 @@
+# CONTEXT · ASTRIX
+
+Referencia principal del proyecto. Se actualiza al terminar cada trabajo y tras cada compactación (reglas en `CLAUDE.md`).
+Repo público: aquí no van datos privados.
+
+## CURRENT_STATE
+**Fecha:** 2026-12-27 · **Último cambio de código publicado:** `f9243a5` (web y bot 24 h) · **Sin subir:** nada
+
+**Funciona y está publicado:** todo lo de «Funcionalidades». Las pruebas son contra un Discord simulado; en Discord real lo confirma el usuario.
+
+**Lo último**
+- Plan gratis hasta 1.000 miembros por servidor (`memberLimit.js`).
+- Plantillas: si Discord llega a su tope de roles (hasta 48 h), se monta el resto y los roles se ponen solos después.
+- Plantilla de rol: 29 categorías, 113 canales y 72 roles, en el orden que eligió el usuario. Las oficinas se llaman todas «Oficina».
+
+**Por confirmar por el usuario**
+- Que «Seguir» le haya montado los canales tras el tope de roles, y que los roles pendientes aparezcan solos.
+- Qué hacer con unas categorías viejas vacías de su servidor (quitarlas o recuperar los canales de la copia).
+- Prueba en Discord real de: eliminar canales/roles, recuperar copia, cierre de emergencia, lista negra global.
+
+**Problemas conocidos**
+- Discord limita la creación de roles por servidor (unos 250 en 48 h según la comunidad, no es oficial). No se puede saltar: no borrar y volver a montar la plantilla varias veces.
+- Wispbyte gratis exige iniciar sesión cada 14 días. Si el bot 24 h se apaga, Vercel hace las revisiones cada minuto.
+- Las pruebas no están en el repo: se pierden al cerrarse la sesión (ver «Pruebas»).
+
+**Próximos pasos:** ninguno en marcha. Ideas ofrecidas y sin respuesta (no empezar sin un sí): animación del logo en la tarjeta de cada ticket, lista completa de servidores en «Creador», mensajes del bot en inglés, recordatorio para entrar en Wispbyte.
+
+## Objetivos
+Bot de Discord de seguridad y roleplay para muchos servidores, «el mejor bot de seguridad», con panel web, gratis de mantener y con un plan Premium que se vende con códigos. Lo usa Castelldefels RP (ER:LC), pero la marca es ASTRIX.
+
+## Decisiones vigentes
+- **Marca:** ASTRIX, sin «Castelldefels» en web ni bot. Fondo casi negro tipo ChatGPT, animaciones, logo que se pixela y se recompone.
+- **Alojamiento gratis:** Vercel (panel, comandos, botones) + Wispbyte (bot 24 h) + Neon. Descartados los que piden tarjeta. No gastar de más: la base de datos tiene que poder dormir, por eso el bot 24 h guarda en memoria y Vercel le avisa de los cambios (`link.js`).
+- **La seguridad es gratis y no se para nunca.** Premium: plantillas, ER:LC, escudo antirraid e IA, economía, PDA, perfil del bot y sin máximo de miembros.
+- **Máximo del plan gratis:** 1.000 miembros. Al pasarse: aviso al dueño, 7 días seguidos y se paran solo bienvenida, despedida, cumpleaños, voz, sorteos, encuestas y sugerencias. Sin máximo: Premium, servidores del creador, los que ya tenían ASTRIX el 2026-12-27 a las 12:00 UTC y los que él elija.
+- **Acciones en masa** (montar, deshacer, borrar todo, recuperar): bloqueadas hasta que ASTRIX esté por encima de los bots que podrían banearlo (`botOrder.js`). Se hizo porque otro bot lo baneó en todas partes.
+- **Plantillas:** solo añaden. Ningún rol lleva Administrador y nadie recibe roles. En un servidor ya montado se añade solo lo que falta; lo borrado a propósito no vuelve solo.
+- **Cierre de emergencia:** solo ante algo muy grave, no por un enlace. Mientras dura, nadie edita, crea ni borra canales o categorías.
+- **Canal trampa:** borrar y banear lo primero; no afecta al dueño ni a la administración.
+- **Acceso al panel:** dueño, administradores y personas de confianza. Zona de creador: solo la cuenta creadora. Borrar todos los canales o roles: solo el dueño, escribiendo BORRAR y con copia antes.
+- **Donaciones:** van al creador del bot; se aprueban a mano.
+
+## Arquitectura
+Node 22, CommonJS, discord.js 14, express 5, Postgres (Neon; PGlite en local y pruebas).
+
+- **Vercel** (`api/index.js` → `src/web/server.js`): panel, API, `/interactions`, `/api/cron`, `/api/health`. Sin conexión permanente: `src/discord/client.js` da un cliente solo REST (`getRestClient`, `hydrateGuild`, `listBotGuilds`). Máximo 60 s por petición; lo largo va en tandas de ~4,5 s que pide el panel.
+- **Bot 24 h** (`src/bot/index.js`): mismo código con gateway. Se actualiza solo desde GitHub en unos 10 min (`src/web/public/arranque.js`, `pairing.js`).
+- **Enlace** (`link.js`): aviso cada minuto firmado con el token; mientras llega, Vercel no hace sus revisiones. `link.changed(gid)` hace que el bot recargue la configuración y el Premium.
+- **Núcleo** (`src/bot/core.js`): comandos, botones (`customId` = `prefijo:acción:args`) y `runScheduledTasks`.
+- **Configuración** (`src/config`): `schema.js` define los 39 módulos y el panel los pinta solo. `loadConfig/getConfig/setModule/patchModule`, `getState/setState`.
+- **Base de datos** (`src/database`): `db.run/get/all`, `kvGet/kvSet(k, v, ttlMs)/kvDel`, `lock(k, ms)`.
+- **Panel** (`src/web/public`): `app.js` (una sola página, crea el HTML con `h()`), `styles.css`, `i18n.js` + `i18n/en.json` (JSON en una línea; `{0}`, `{1}` para lo variable).
+
+## Dónde está cada cosa (`src/bot/modules`)
+- **Seguridad:** `guard` (antinuke, antirraid, permisos, avisos), `modWatch` (auditoría), `instant` + `botRaid` (al instante), `brain` (decide banear o cerrar), `lockdown` + `freeze` (cierre), `honeypot` + `trapWatch`, `shield` (Premium), `blacklist` (global), `automod`, `backup`, `securityScan`, `secActions`, `secEvents`, `botOrder`.
+- **Plantillas:** `templatesData` (contenido, `VERSION`, `since` para novedades, `WAS` nombres antiguos), `templates` (montar, deshacer, lo que falta, `resumeLater`), `wipe` (borrar todo).
+- **Comunidad:** `welcome`, `memberWatch`, `voiceWatch`, `birthdays`, `community` (sorteos, encuestas, eventos, estado), `suggestions`, `verification`, `rules`, `tickets`, `reports`, `requests`.
+- **Staff y rol:** `moderation`, `staff`, `shifts`, `documents`, `economy`, `erlc`, `pda`.
+- **IA:** `ai` (proveedor), `aiMod`, `aiStaff`. **Marca:** `botProfile`, `channelLook`. **Negocio:** `premium`, `memberLimit`, `donate`.
+- **Imágenes:** `src/bot/utils` (`scene`, `premium`, tarjetas `*Card`), escenas y fuentes en `assets`.
+
+## Detalles que cuesta redescubrir
+- Canales en `templatesData`: `#` texto, `!` texto donde solo escribe el staff, `~` voz, `^` voz donde solo entra el staff; tras `|`, el tema y los roles que también escriben.
+- Los nombres se comparan sin estilo (`namesOf`, `named`, `roleIn`): así no se repiten canales si cambia la decoración. Si renombras algo por defecto, añádelo a `WAS`.
+- `templates.restFor(client)` no espera colas largas: lanza el error y `waitOf(err)` dice cuánto. Un `client.rest` normal se quedaría colgado horas si Discord bloquea los roles.
+- Los motivos `REASON` de plantillas, borrado y copia hacen que el vigía no los tome por un ataque.
+- Montar, deshacer, borrar y recuperar comparten cerrojo por servidor (`tpl:lock`).
+- Permisos en Vercel: `getState` no usa caché; el Premium sí (5 min, o 1 h con enlace).
+- Panel: campos con clase `.input`; escrituras limitadas a 60/min por usuario.
+- El proyecto de Vercel de ASTRIX no está en la cuenta conectada a las herramientas: se comprueba por el estado del commit en GitHub y `/api/health`.
+
+## Funcionalidades
+Seguridad completa con copia y recuperación, niveles y centro de control · lista negra global con apelaciones · tickets con transcripción · verificación · sanciones y baneos · registros · bienvenida, despedida y privado animado · avisos de voz · cumpleaños · sorteos, encuestas, eventos y estado del servidor · sugerencias · reportes · DNI, carnet y armas · turnos · economía · ER:LC en directo · IA (moderación, normativa, informes) · plantillas con editor · eliminar todos los canales o roles · perfil del bot por servidor · Premium con códigos · donaciones · panel en español e inglés · presentación en `/inicio`.
+
+## Pruebas
+- En el repo: `npm run check` (comandos y configuración).
+- Las demás se crearon en la carpeta temporal de la sesión, no en el repo: un Discord simulado (`mock-discord.js`) y un archivo por tema: `tpltest` (`PART=a…n`), `limittest`, `sweep` (todos los comandos, `PART=0/4…3/4`), `cmdtest`, `sectest`, `newsec`, `segtest`, `fasttrap`, `crontest`, `voicetest`, `donatetest`, `bltest`, `v7test`; panel: `secui` y `langtest`; con Postgres real: `botraid`, `freeze24`, `nuke24`, `bot24` (tarda unos 7 min a propósito).
+- Si ya no existen: levantar un servidor HTTP que imite la API de Discord, apuntar `DISCORD_API_URL` a él, `DATA_DIR=':memory:'` y usar `api/index.js`.
+
+## Publicar
+Subir a la rama principal (`claude/laughing-edison-x6j3hu`) → Vercel publica en unos 60 s y el bot 24 h se actualiza en unos 10 min.
+Comprobar: `gh api repos/alldesignkarl/bot-castelldefels/commits/<sha>/statuses --jq '.[0].state'` y `https://astrix-bot.vercel.app/api/health` (`bot24h.version`). Panel: `/panel`.
