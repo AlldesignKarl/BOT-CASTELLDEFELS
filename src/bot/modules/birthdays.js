@@ -166,7 +166,7 @@ async function processGuild(guild, cfg, now = new Date()) {
   const hour = Math.min(23, Math.max(0, Number(c.hour ?? 9) || 0));
   if (t.h < hour) return 0;
   const rows = await todays(guild.id, t);
-  if (!rows.length) return 0;
+  if (!rows.length || await require('./memberLimit').paused(guild.id)) return 0;
   const channel = c.channel ? await getTextChannel(guild, c.channel) : null;
   const roleOk = await canUseRole(guild, c.role);
   const given = new Set(held?.users || []);

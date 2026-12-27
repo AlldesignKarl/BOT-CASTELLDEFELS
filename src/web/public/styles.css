@@ -631,6 +631,10 @@ body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-i
 /* Progreso de la puesta en marcha */
 .pct { font-size: 20px; font-weight: 800; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .progress { height: 8px; border-radius: 99px; background: var(--card-3); overflow: hidden; margin: -6px 0 16px; }
+.progress.over > i { background: #f59e0b; box-shadow: 0 0 16px rgba(245, 158, 11, .5); }
+.limit-card { margin: 0 0 16px; }
+.limit-card .progress { margin-bottom: 0; }
+.limit-admin .code-list { margin-top: 14px; }
 .progress i { display: block; height: 100%; border-radius: 99px; background: var(--grad); box-shadow: 0 0 16px rgba(255, 122, 26, .6); transition: width .6s var(--ease); }
 
 /* Módulos */

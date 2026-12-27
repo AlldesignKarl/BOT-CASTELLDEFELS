@@ -244,6 +244,12 @@ async function handleInteraction(interaction) {
         return;
       }
     }
+    // Plan gratis con más miembros de la cuenta: los extras se paran, la seguridad no
+    const stopped = await require('./modules/memberLimit').commandPaused(interaction);
+    if (stopped) {
+      await reply.info(interaction, stopped);
+      return;
+    }
     // Registro: quién usa cada comando (después de responder, para no retrasar la respuesta)
     keepAlive(require('./modules/logs').onCommand(interaction).catch(() => {}));
     await cmd.execute(interaction, ctx);
@@ -287,6 +293,7 @@ async function runScheduledTasks(client, { lockMs = 50_000 } = {}) {
     await require('./modules/birthdays').processBirthdays(client).catch((e) => console.error('[tareas] cumpleaños', e?.message || e));
     await require('./utils/emojis').ensure(client, { upload: true }).catch(() => {});
     await require('./modules/backup').processDue(client).catch((e) => console.error('[tareas] copias', e?.message || e));
+    await require('./modules/memberLimit').check(client).catch((e) => console.error('[tareas] máximo de miembros', e?.message || e));
     await require('./modules/templates').resumeLater(client).catch((e) => console.error('[tareas] plantilla', e?.message || e));
     await require('./modules/blacklist').resume(client).catch((e) => console.error('[tareas] lista negra', e?.message || e));
     await db.cleanup().catch(() => {});

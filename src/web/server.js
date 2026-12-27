@@ -193,6 +193,8 @@ function createApp() {
   const clientSecret = process.env.CLIENT_SECRET;
   const actions = require('./actions');
   const premiumMod = require('../bot/modules/premium');
+  const memberLimit = require('../bot/modules/memberLimit');
+  const limitOf = (g) => memberLimit.view(g.client, g.id, { count: g.memberCount || 0, ownerId: g.ownerId, joinedAt: g.members.me?.joinedTimestamp || 0 });
   const core = require('../bot/core');
   const discord = require('../discord/client');
   const botAvatar = require('../discord/avatar');
@@ -888,6 +890,7 @@ function createApp() {
         return { owner: g.ownerId === req.session.user.id, canEditSecurity: creator || guard.canEditSecurity(cfg, req.session.user.id, g.ownerId), creator };
       })(),
       premium: await premiumMod.status(g.id, { fresh: true }).catch(() => ({ active: false })),
+      limit: await limitOf(g).catch(() => null),
       supporter: (await require('../bot/modules/donate').badges().catch(() => new Map())).get(g.id) || null,
       commands: core.commands.filter(core.isSlash).map((c) => c.data.name).sort(),
       commandList: core.commands.filter(core.isSlash).map((c) => {
@@ -1031,6 +1034,7 @@ function createApp() {
     const client = req.guild.client;
     res.json({
       status: await premiumMod.status(req.guild.id, { fresh: true }),
+      limit: await limitOf(req.guild).catch(() => null),
       perks: premiumMod.PERKS,
       modules: premiumMod.PREMIUM_MODULES,
       shop: await premiumMod.shop(),
@@ -1071,7 +1075,16 @@ function createApp() {
       servers: servers.map((s) => ({ ...s, name: inBot.get(s.guildId)?.name || null })),
       botGuilds: [...inBot.values()].map((g) => ({ id: g.id, name: g.name })),
       shop: await premiumMod.shop(),
+      limit: { max: memberLimit.MAX, list: await memberLimit.listAll() },
     });
+  });
+  // Quitar (o volver a poner) el máximo de miembros del plan gratis a un servidor
+  api.post('/creator/limit', writeLimit, creatorOnly, async (req, res) => {
+    const gid = String(req.body?.guildId || '');
+    const g = (await botGuilds().catch(() => [])).find((x) => x.id === gid);
+    if (!g) return res.status(400).json({ error: 'El bot no está en ese servidor.' });
+    await memberLimit.setFree(gid, req.body?.free === true, g.name);
+    return res.json({ ok: true, list: await memberLimit.listAll() });
   });
   api.post('/creator/premium/codes', writeLimit, creatorOnly, async (req, res) => {
     const b = req.body || {};

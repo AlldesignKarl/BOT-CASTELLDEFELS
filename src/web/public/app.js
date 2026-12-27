@@ -427,7 +427,7 @@
           h('div.step', h('b', 'Configura y publica'), h('span', 'Elige canales y roles, mira la vista previa y publica los paneles con un botón.')))),
       h('section.section', h('div.l-final',
         h('div.fa', { 'aria-hidden': 'true' }, art('rocket')),
-        h('div', h('h2', 'Ponlo en marcha en un minuto'), h('p', 'Es gratis y la seguridad ya viene encendida al añadirlo.')),
+        h('div', h('h2', 'Ponlo en marcha en un minuto'), h('p', 'Es gratis hasta 1.000 miembros y la seguridad ya viene encendida al añadirlo.')),
         h('div.cta', h('a.btn.primary.big', { href: '/invite' }, '➕ Añadir a Discord'), h('a.btn.big', { href: '/login' }, 'Entrar al panel')))),
       h('footer.l-foot', `${BRAND} · Creado por Lafu`, ' · ', h('a', { href: '#/apelar', onclick: (e) => { e.preventDefault(); localStorage.setItem('castell:after', 'apelar'); location.href = '/login'; } }, 'Apelar la lista negra'))));
     showSetup();
@@ -1432,6 +1432,30 @@
       done.length ? h('details.don-done', h('summary', `Aprobadas (${done.length})`), done.map(line)) : null);
   }
 
+  // ───────── Máximo de miembros del plan gratis ─────────
+  /** Barra «850 de 1.000». Sin máximo, dice por qué. */
+  function limitCard(l) {
+    if (!l || l.why === 'premium') return null;
+    const why = { free: 'El creador de ASTRIX te ha quitado el máximo.', before: 'Ya tenías ASTRIX antes de que hubiera máximo, así que tú no tienes.', owner: 'Es un servidor del creador de ASTRIX.' }[l.why];
+    const pct = Math.min(100, Math.round((l.count / l.max) * 100));
+    return h('div.card.limit-card', h('div.card-head', tile('👥', 'Comunidad', 'sm'), h('div.grow', h('h3', 'Miembros'), h('p', why || 'El plan gratis llega hasta aquí. Con Premium no hay máximo.')),
+      h('b.pct', why ? `${fmtNum(l.count)} · sin máximo` : `${fmtNum(l.count)} / ${fmtNum(l.max)}`)),
+    why ? null : h(`div.progress${l.over ? '.over' : ''}`, h('i', { style: `width:${pct}%` })));
+  }
+  /** Aviso cuando se acerca o se pasa. `mod`: página de un módulo (solo si está parado). */
+  function limitNote(l, mod = null) {
+    if (!l || l.why || (mod ? !l.paused || !l.extras.includes(mod) : l.count < l.max * 0.9)) return null;
+    const g = state.guild.guild.id;
+    return h(`div.callout${l.over ? '.warn' : ''}.limit-note`, h('div.callout-icon', l.paused ? '⏸️' : '👥'),
+      h('div.grow',
+        h('b', mod ? 'En pausa por el máximo de miembros' : l.paused ? 'Los extras están en pausa' : l.over ? 'Has pasado del máximo del plan gratis' : 'Te acercas al máximo del plan gratis'),
+        h('p', `Tienes ${fmtNum(l.count)} miembros y el plan gratis llega hasta ${fmtNum(l.max)}.`),
+        l.paused ? h('p', 'Se han parado bienvenida, despedida, cumpleaños, avisos de voz, sorteos, encuestas y sugerencias. Con Premium, o si bajas del máximo, vuelven solos.')
+          : l.over ? h('p', l.until ? `Tienes hasta el ${fmtDate(l.until)} para activar Premium. Después se paran los extras.` : 'Tienes 7 días para activar Premium. Después se paran los extras.') : null,
+        h('p', '🛡️ ', h('span', 'La seguridad, la moderación, los tickets y la verificación no se paran nunca.'))),
+      h('button.btn.small.primary', { onclick: () => go(`#/g/${g}/premium`) }, 'Ver Premium'));
+  }
+
   async function renderPremium(main) {
     const G = state.guild;
     main.append(crumbs('Configuración', 'ASTRIX Premium'), h('div.loader', h('div.spinner'), 'Cargando…'));
@@ -1439,6 +1463,7 @@
     try { d = await api('GET', `/guilds/${G.guild.id}/premium`); } catch (e) { main.lastChild.replaceWith(h('div.callout.danger', h('div.callout-icon', '⚠️'), h('div', e.message))); return; }
     const st = d.status;
     G.premium = st;
+    G.limit = d.limit;
     const code = h('input.input', { placeholder: 'ASTRIX-XXXX-XXXX-XXXX', maxlength: 40, autocomplete: 'off', spellcheck: 'false', style: 'text-transform:uppercase;letter-spacing:1px;font-weight:700' });
     const annSel = h('select.input', h('option', { value: '' }, 'No anunciar'),
       G.channels.filter((c) => ['text', 'news'].includes(c.kind) && c.sendable !== false).map((c) => h('option', { value: c.id, selected: c.id === d.announceChannel }, `# ${c.name}`)));
@@ -1466,6 +1491,7 @@
           h('h2', 'ASTRIX Premium'),
           h('p', st.active ? `Activo ${untilText(st)}. ¡Gracias por apoyar a ASTRIX! 💛` : 'Desbloquea lo más potente de ASTRIX para tu servidor de rol.')),
         h(`span.prem-badge${st.active ? '.on' : ''}`, st.active ? '● Activo' : 'Plan gratis')),
+      limitCard(d.limit),
       h('div.perks', d.perks.map((p) => h('div.perk', h('div.perk-icon', p.icon), h('b', p.title), h('span', p.text)))),
       st.active
         ? h('div.card', h('div.card-head', tile('🚀', 'Configuración', 'sm'), h('div.grow', h('h3', 'Ya puedes usar'), h('p', 'Configúralo en estos apartados'))),
@@ -1545,6 +1571,16 @@
         reload();
       } catch (err) { toast(err.message, 'error'); }
     });
+    // Máximo de miembros del plan gratis: quitárselo a quien quieras
+    const lsel = h('select.input', d.botGuilds.map((g) => h('option', { value: g.id }, g.name)));
+    const lrows = h('div.code-list');
+    const setFree = (gid, free) => (e) => busy(e.currentTarget, async () => {
+      try { drawLimit((await api('POST', '/creator/limit', { guildId: gid || lsel.value, free })).list); toast(free ? 'Ese servidor ya no tiene máximo' : 'Vuelve a tener máximo', 'ok'); if ((gid || lsel.value) === G.guild.id) state.guild = null; } catch (err) { toast(err.message, 'error'); }
+    });
+    const drawLimit = (rows) => lrows.replaceChildren(...(rows.length ? rows.map((x) => h('div.code-row', h('b.grow', { translate: 'no' }, d.botGuilds.find((g) => g.id === x.gid)?.name || x.name || x.gid),
+      x.free ? h('span.badge.ok', 'Sin máximo') : h('span.badge', x.paused ? `${fmtNum(x.n)} · en pausa` : `${fmtNum(x.n)} · hasta el ${fmtDate(x.until)}`),
+      h('button.btn.small', { onclick: setFree(x.gid, !x.free) }, x.free ? 'Poner máximo' : 'Quitar máximo'))) : [h('p.muted', 'Ningún servidor se pasa del máximo ahora mismo.')]));
+    drawLimit(d.limit.list);
     main.lastChild.replaceWith(h('div',
       heroBox('creator', tile('👑', 'Configuración', 'lg'), h('div.grow', h('h2', 'Creador · ASTRIX Premium'), h('p', 'Solo tú ves esta página. Cobra como quieras (PayPal, Ko-fi, Bizum…) y entrega un código: el servidor lo canjea y Premium se activa solo.'))),
       serverCard(),
@@ -1574,6 +1610,8 @@
             fld('Servidor', gsel), h('div.fields', fld('Días', gdays), h('div.field', h('label.check', glife, ' Para siempre'))),
             fld('📣 Anunciarlo en', gch, 'Canal de ese servidor donde sale «¡Premium desbloqueado!» con la imagen.'),
             h('div.prem-links', h('button.btn.primary', { onclick: grant(false) }, '⭐ Dar Premium'), h('button.btn', { onclick: grant(true) }, 'Quitar'))),
+          h('div.card.limit-admin', h('div.card-head', tile('👥', 'Configuración', 'sm'), h('div.grow', h('h3', `Máximo del plan gratis · ${fmtNum(d.limit.max)}`), h('p', 'Los tuyos, los Premium y los que ya tenían ASTRIX no tienen máximo'))),
+            fld('Quitar el máximo a', lsel), h('button.btn.primary', { onclick: setFree(null, true) }, 'Quitar máximo'), lrows),
           h('div.card', h('div.card-head', tile('⭐', 'Configuración', 'sm'), h('div.grow', h('h3', `Servidores Premium · ${d.servers.filter((x) => x.active).length}`))),
             d.servers.length ? d.servers.map((x) => h('div.code-row', h('b.grow', x.name || x.guildId), h(`span.badge${x.active ? '.ok' : ''}`, x.active ? (x.lifetime ? 'Para siempre' : `Hasta ${new Date(x.until).toLocaleDateString(LOC())}`) : 'Caducado'))) : h('p.muted', 'Ningún servidor todavía.'))))));
     const list = h('div.code-list', d.codes.map(codeRow));
@@ -1723,6 +1761,7 @@
             h('span.hchip', `🤖 Rol: ${G.bot.highestRole}`))),
         h('div.wb-art', { 'aria-hidden': 'true' }, art('rocket')),
         h('a.btn.small', { href: `/invite?guild=${G.guild.id}` }, '🔄 Reautorizar bot')),
+      limitNote(G.limit),
       securityCenter(G),
       warnings.map((w) => h('div.alert.warn', '⚠️ ', w)),
       !G.bot.permissions.limited ? null : h('div.callout.warn',
@@ -1998,6 +2037,7 @@
         h('div.callout-icon', '⭐'),
         h('div.grow', h('b', 'Función de ASTRIX Premium'), h('p', 'Puedes dejarlo todo configurado, pero solo funciona en Discord cuando el servidor tiene Premium.')),
         h('button.btn.small.primary', { onclick: () => go(`#/g/${G.guild.id}/premium`) }, 'Ver Premium')) : null,
+      limitNote(G.limit, mod.key),
       actions.length ? h('div.actions-bar', actions) : null,
       ['welcome', 'goodbye'].includes(mod.key) ? memberWatchBox(G.guild.id, G.config[mod.key], mod.key) : null,
       ['logs', 'automod', 'security'].includes(mod.key) ? modWatchBox(G.guild.id, mod.key) : null,

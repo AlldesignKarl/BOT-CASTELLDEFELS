@@ -125,6 +125,7 @@ async function admit(member) {
 /** Mensaje de bienvenida (y privado) para una persona. */
 async function greet(member) {
   const cfg = getConfig(member.guild.id);
+  if (await require('./memberLimit').paused(member.guild.id)) return;
   // 3) Mensaje de bienvenida
   if (cfg.welcome.enabled && cfg.welcome.channel) {
     const channel = await getTextChannel(member.guild, cfg.welcome.channel);
@@ -161,7 +162,7 @@ async function onMemberJoin(member) {
 async function greetMany(guild, ids) {
   const cfg = getConfig(guild.id);
   const c = cfg.welcome;
-  if (!c.enabled || !c.channel || !ids.length) return 0;
+  if (!c.enabled || !c.channel || !ids.length || await require('./memberLimit').paused(guild.id)) return 0;
   const channel = await getTextChannel(guild, c.channel);
   if (!channel) return 0;
   const vars = { ...userVars(null, guild, cfg), user: '**todos**', 'user.name': 'todos', 'user.tag': 'todos', 'user.id': '' };
@@ -186,7 +187,7 @@ async function greetMany(guild, ids) {
 async function onMemberLeave(member) {
   const cfg = getConfig(member.guild.id);
   if (!cfg.goodbye.enabled || !cfg.goodbye.channel) return;
-  if (!member.user) return;
+  if (!member.user || await require('./memberLimit').paused(member.guild.id)) return;
   // Si el usuario está en la blacklist no se despide
   if (await moderation.isBlacklisted(member.guild.id, member.id)) return;
   const channel = await getTextChannel(member.guild, cfg.goodbye.channel);

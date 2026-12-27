@@ -159,6 +159,7 @@ async function handle(interaction, action, args) {
   try {
     if (action === 'new') {
       if (!cfg.suggestions.enabled) return reply.error(interaction, 'Las sugerencias están desactivadas.');
+      if (await require('./memberLimit').paused(guild.id)) return reply.info(interaction, require('./memberLimit').text('Las sugerencias'));
       return interaction.showModal(newModal());
     }
     if (action === 'submit') {

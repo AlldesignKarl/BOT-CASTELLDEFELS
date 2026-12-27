@@ -181,7 +181,7 @@ function lineOf(c, count) {
 /** Publica los cambios de un servidor (todos juntos en un mensaje). */
 async function announce(client, gid, cfg, changes, states = {}) {
   const v = cfg.voice;
-  if (!wants(cfg)) return 0;
+  if (!wants(cfg) || await require('./memberLimit').paused(gid)) return 0;
   const ignored = new Set(v.ignoreChannels || []);
   const on = { join: v.joins !== false, move: v.moves !== false, leave: !!v.leaves };
   const list = [];
