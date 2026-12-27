@@ -33,6 +33,8 @@ Repo público: aquí no van datos privados.
 - Wispbyte gratis exige iniciar sesión cada 14 días. Si el bot 24 h se apaga, Vercel hace las revisiones cada minuto.
 - Las pruebas no están en el repo: se pierden al cerrarse la sesión (ver «Pruebas»).
 
+**Alojamiento de la web (sin decidir, nada programado):** el usuario quiere dejar Vercel; pago solo con PayPal y máximo 7 €/mes. Se queda Wispbyte. Preferencia: bot y web juntos en Wispbyte (el plan de 2 GB basta: bot ~155 MB, web 220 MB como mucho). Falta saber si sus subdominios (`nombre.wisp.uno`, beta) van con HTTPS. Si no, DigitalOcean App Platform (5 $/mes, acepta PayPal). Al mudarse: adaptar lo que usa `@vercel/functions` y `process.env.VERCEL`, `DASHBOARD_URL` y la dirección `/callback` de Discord. La base de datos sigue en Neon; no borrar el proyecto de Vercel.
+
 **Próximos pasos:** ninguno en marcha. Ideas ofrecidas y sin respuesta (no empezar sin un sí): botón en las alertas para denunciar un bot malicioso a Discord, animación del logo en la tarjeta de cada ticket, lista completa de servidores en «Creador», mensajes del bot en inglés, recordatorio para entrar en Wispbyte.
 
 ## Objetivos
