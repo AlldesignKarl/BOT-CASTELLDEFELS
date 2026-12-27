@@ -359,7 +359,7 @@
       const bar = h('i');
       const say = h('span.ck-say', { role: 'status', 'aria-live': 'polite' }, 'Pulsa para continuar');
       const btn = h('button.ck-btn', { type: 'button' }, h('span.ck-box'), h('span.ck-txt', h('b', 'Soy una persona'), say), h('span.ck-bar', bar));
-      const box = h('div.ck',
+      const box = h('div.ck.ck-page',
         h('div.ck-top', langSwitch()),
         h('div.ck-card',
           h('div.ck-radar', { 'aria-hidden': 'true' }, h('span.ck-sweep'), emblem()),

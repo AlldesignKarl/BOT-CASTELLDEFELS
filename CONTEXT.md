@@ -4,7 +4,7 @@ Referencia principal del proyecto. Se actualiza al terminar cada trabajo y tras 
 Repo público: aquí no van datos privados.
 
 ## CURRENT_STATE
-**Fecha:** 2026-12-27 · **Último cambio de código publicado:** web y panel rehechos en negro, blanco y gris, con el logo 3D en plata (el commit que trae esta línea) · **Sin subir:** nada
+**Fecha:** 2026-12-27 · **Último cambio de código publicado:** web y panel rehechos en negro, blanco y gris, con el logo 3D en plata, y arreglados los ticks gigantes de «Puesta en marcha» (el commit que trae esta línea) · **Sin subir:** nada
 
 **Funciona y está publicado:** todo lo de «Funcionalidades». Las pruebas son contra un Discord simulado; en Discord real lo confirma el usuario.
 
