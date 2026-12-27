@@ -118,13 +118,13 @@ void main(){vec3 n=normalize(N);vec3 v=normalize(vec3(0.,0.,Z)-W);vec3 c;vec3 e;
   vec3 lado=vec3(.012,.03,.12)+env(r)*vec3(.35,.5,.9)*.55;
   c=mix(lado,metal,max(cara,smoothstep(.95,.3,G)*.55))+f*vec3(.08,.28,1.)*.7;
   float edge=smoothstep(.55,1.,G);c+=vec3(.16,.42,1.)*edge*.8+vec3(.6,.75,1.)*edge*edge*.35;e=vec3(.06,.24,1.)*edge*.8+c*c*.10;}
- c=mix(1.-exp(-c*1.7),e,B);gl_FragColor=vec4(c,1.);}`;
+ c=mix(1.-exp(-c*1.7),e,B);c=vec3(pow(dot(c,vec3(.36,.44,.26)),.92));gl_FragColor=vec4(c,1.);}`;
   const QV = 'attribute vec2 p;varying vec2 u;void main(){u=p*.5+.5;gl_Position=vec4(p,0.,1.);}';
   const BLUR = `precision mediump float;varying vec2 u;uniform sampler2D s;uniform vec2 d;void main(){vec4 c=texture2D(s,u)*.1964;
  for(int i=1;i<5;i++){float o=float(i);float w=i==1?.1747:i==2?.1210:i==3?.0655:.0276;c+=(texture2D(s,u+d*o*1.4)+texture2D(s,u-d*o*1.4))*w;}gl_FragColor=c;}`;
   const MIX = `precision mediump float;varying vec2 u;uniform sampler2D s;uniform vec2 d;void main(){vec2 q=u-.5;vec3 c=texture2D(s,u).rgb*d.x*smoothstep(.5,.36,length(q));gl_FragColor=vec4(c,0.);}`;
   const DV = 'attribute vec4 p;uniform mat3 R;uniform vec4 C;uniform float T;uniform float S;varying float a;void main(){float w=p.x+T*p.w;vec3 q=vec3(cos(w)*p.y,p.z,sin(w)*p.y);q=vec3(q.x*.906-q.y*.423,q.x*.423+q.y*.906,q.z);q=R*q;float z=C.w-q.z;gl_Position=vec4(q.x*C.x,(q.y+C.y)*C.x,((z-2.)/C.w-.5)*z,z);a=.35+.65*fract(p.x*7.3);gl_PointSize=S*(2.4+5.*fract(p.x*3.7))/z*4.;}';
-  const DF = 'precision mediump float;varying float a;void main(){float d=length(gl_PointCoord-.5);float k=smoothstep(.5,.0,d);k*=k*a;gl_FragColor=vec4(vec3(.55,.76,1.)*k,k);}';
+  const DF = 'precision mediump float;varying float a;void main(){float d=length(gl_PointCoord-.5);float k=smoothstep(.5,.0,d);k*=k*a;gl_FragColor=vec4(vec3(.88)*k,k);}';
 
   function mount(box, { still = false } = {}) {
     const cv = document.createElement('canvas');

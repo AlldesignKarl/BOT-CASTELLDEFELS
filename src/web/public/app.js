@@ -450,15 +450,12 @@
     up: '<circle cx="12" cy="12" r="9.500"/><path class="cut thin" d="M12 6.800V12l3.300 2"/>',
   };
   const STATS = [['servers', 'Servidores'], ['users', 'Usuarios'], ['channels', 'Canales'], ['blacklist', 'Lista negra'], ['raids', 'Raids detenidos'], ['bots', 'Bots maliciosos'], ['ping', 'Ping'], ['up', 'Tiempo activo']];
-  const STAT_COLORS = { servers: '59,130,246', users: '168,85,247', channels: '6,182,212', blacklist: '244,63,94', raids: '34,197,94', bots: '249,115,22', ping: '20,184,166', up: '236,72,153' };
-  const TAG_COLORS = ['244,63,94', '59,130,246', '34,197,94', '250,204,21', '168,85,247', '249,115,22', '6,182,212', '236,72,153'];
-  function liveStats() {
+  function liveStats(head) {
     const cells = {};
-    const pill = h('span.ls-pill', h('i'), h('span', 'En directo'));
-    const box = h('section.ls', { 'aria-label': 'ASTRIX en directo' }, h('div.ls-head', pill),
+    const box = h('section.x-sec.ls#cifras', head,
       h('div.ls-grid', STATS.map(([k, name], i) => {
         cells[k] = h('b', { translate: 'no' }, '···');
-        return h('div.ls-card', { style: `--i:${i};--c:${STAT_COLORS[k]}` }, h('i.ls-dot'), h('span.ls-ico', { 'aria-hidden': 'true', html: `<svg viewBox="0 0 24 24">${STAT_ICONS[k]}</svg>` }), cells[k], h('span', name));
+        return h('div.ls-card', { style: `--i:${i}` }, h('i.ls-dot'), h('span.ls-ico', { 'aria-hidden': 'true', html: `<svg viewBox="0 0 24 24">${STAT_ICONS[k]}</svg>` }), cells[k], h('span', name));
       })));
     const upText = (since) => {
       const m = Math.max(0, Math.floor((Date.now() - since) / 60_000));
@@ -480,6 +477,48 @@
     return box;
   }
 
+  /** Iconos blancos de la portada (24×24). */
+  const X_ICONS = {
+    shield: STAT_ICONS.raids, robot: STAT_ICONS.bots, ban: STAT_ICONS.blacklist, users: STAT_ICONS.users, clock: STAT_ICONS.up, signal: STAT_ICONS.ping, folder: STAT_ICONS.channels,
+    chart: '<rect x="3" y="12" width="4" height="8" rx="1.2"/><rect x="10" y="7" width="4" height="13" rx="1.2"/><rect x="17" y="3" width="4" height="17" rx="1.2"/>',
+    bolt: '<path d="M13.6 1.8 4 13.6h6.4L9 22.2 20 9.600h-6.800z"/>',
+    door: '<path d="M4 21V4.200C4 3 5 2 6.2 2h9.600C17 2 18 3 18 4.200V21h3v1.500H1.500V21z"/><circle class="hole" cx="14.3" cy="12.3" r="1.4"/>',
+    trap: '<path class="line" d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"/><circle cx="12" cy="12" r="4.3"/>',
+    mask: '<path d="M2 6.500c3.2-.2 6.3.4 10 2 3.7-1.6 6.8-2.2 10-2 .3 6.5-2.3 11-6.4 11-1.7 0-2.6-1.5-3.6-1.500s-1.9 1.5-3.6 1.500C4.3 17.5 1.7 13 2 6.500z"/><path class="cut" d="M6.6 11.600c1-.6 2-.6 3 .2M14.4 11.800c1-.8 2-.8 3-.2"/>',
+    search: '<path class="line" d="M10.5 3.500a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM15.8 15.8 21 21"/>',
+    crown: '<path d="M2 6.5 7 10l5-7 5 7 5-3.500L20 18H4zM4 19.500h16V22H4z"/>',
+    gear: '<path class="line" d="M12 8.600a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.800zM12 2.500v3M12 18.500v3M2.5 12h3M18.5 12h3M5.3 5.300l2.1 2.100M16.6 16.600l2.1 2.100M5.3 18.700l2.1-2.100M16.6 7.400l2.1-2.1"/>',
+    lock: '<path class="line" d="M7.5 11V7.500a4.5 4.5 0 0 1 9 0V11"/><rect x="4" y="10" width="16" height="12" rx="3"/><path class="cut" d="M12 14.500v3"/>',
+    link: '<path class="line" d="M10 14a4.5 4.5 0 0 0 6.5.4l3-3a4.6 4.6 0 0 0-6.5-6.500L11.5 6.400M14 10a4.5 4.5 0 0 0-6.5-.4l-3 3a4.6 4.6 0 0 0 6.5 6.500l1.5-1.5"/>',
+    key: '<path class="line" d="M8 11.500a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM11.3 12.7 20.5 3.500M16.5 7.500l3 3"/>',
+    baby: '<circle cx="12" cy="7" r="4.5"/><path d="M3.5 22a8.5 8.5 0 0 1 17 0z"/>',
+    radar: '<path class="line" d="M12 3a9 9 0 1 0 9 9M12 7.500a4.5 4.5 0 1 0 4.5 4.500M12 12l6.5-6.5"/>',
+    chat: '<path d="M5 3h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-5.5 5v-5H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z"/><path class="cut" d="M8 10h.01M12 10h.01M16 10h.01"/>',
+    grid: '<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/>',
+    gem: '<path d="M6.5 3h11L22 9.5 12 22 2 9.500z"/><path class="cut thin" d="M2.5 9.500h19M9 9.500l3 11 3-11"/>',
+    flag: '<path d="M4 2h2.200v20H4zM7.5 3.500H20l-3 4.7 3 4.800H7.500z"/>',
+    plus: '<path class="line" d="M12 4.500v15M4.5 12h15"/>',
+    check: '<path class="line" d="m5 12.5 4.5 4.500L19 7.5"/>',
+    up: '<path class="line" d="M5 4.500h14M12 20V9.500M6.5 14.5 12 9l5.5 5.5"/>',
+    menu: '<path class="line" d="M3.5 6.500h17M3.5 12h17M3.5 17.500h17"/>',
+  };
+  const xi = (k) => h('span.xi', { 'aria-hidden': 'true', html: `<svg viewBox="0 0 24 24">${X_ICONS[k]}</svg>` });
+  const xKick = (icon, text) => h('div.x-kick', xi(icon), text);
+  const xHead = (icon, kick, title, sub) => h('div.x-head', xKick(icon, kick), h('h2', title), sub ? h('p', sub) : null);
+
+  /** Fondo fijo de la portada: cuadrícula, ondas y polvo. Solo dibujo, sin nada que calcular mientras se ve. */
+  function xBackground() {
+    const wave = (n, amp, gap, cls) => {
+      let d = '';
+      for (let i = 0; i < n; i++) {
+        const y = 60 + i * gap, a = amp - i * (amp / n) * .8;
+        d += `<path d="M-40 ${y + a}C160 ${y - a} 300 ${y - a * 1.2} 470 ${y + a * .4}S800 ${y + a * 1.7} 1040 ${y - a * .5}" style="opacity:${(.9 - i / n * .7).toFixed(2)}"/>`;
+      }
+      return `<svg class="x-wave ${cls}" viewBox="0 0 1000 300" preserveAspectRatio="none">${d}</svg>`;
+    };
+    return h('div.x-bg', { 'aria-hidden': 'true', html: `<i class="x-grid"></i>${wave(9, 70, 13, 'a')}${wave(12, 90, 11, 'b')}<i class="x-dust"></i>` });
+  }
+
   function renderLanding() {
     const err = new URLSearchParams(location.search).get('error');
     const errors = {
@@ -491,7 +530,7 @@
     // Vista de cómo avisa ASTRIX en Discord (el banner es el mismo que manda el bot)
     const ansi = (lines) => h('pre.dc-ansi', lines.map(([c, t]) => h('span', { class: c }, t + '\n')));
     const demoEmbed = h('div.dc', h('div.dc-msg',
-      emblem({ style: 'width:40px;height:40px;border-radius:50%' }),
+      h('span.dc-ava', h('img', { src: '/brand-logo', alt: '' })),
       h('div', { style: 'flex:1;min-width:0' },
         h('div', h('span.dc-name', BRAND), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 03:12')),
         h('div.dc-embed.black',
@@ -503,65 +542,96 @@
             h('div', h('b', '⚖️ Medida'), h('span', '⛔ Baneado'))),
           h('img.dc-banner', { src: '/sec-banner/trampa.jpg', alt: '', loading: 'lazy' }),
           h('div.f', '🛡️ ASTRIX Security · Canal trampa')))));
+
     const SEC = [
-      ['antinuke', '244,63,94', '💣 Antinuke', 'Si alguien empieza a borrar canales, roles o a banear a todos, el bot le quita los permisos en segundos, deshace sus baneos y recupera lo que ha borrado.'],
-      ['raid', '249,115,22', '🚪 Antirraid + cierre de emergencia', 'Entradas masivas de cuentas → fuera al momento y el servidor se cierra solo hasta que pase el raid.'],
-      ['amenaza', '59,130,246', '🛡️ Escudo', 'Caza estafas de Nitro, phishing, IP loggers, archivos peligrosos, cuentas y webhooks hackeados.'],
-      ['trap', '250,204,21', '🍯 Canal trampa', 'Un canal en el que nadie debe escribir: los bots de spam caen al primer mensaje.'],
-      ['suplantacion', '168,85,247', '🎭 Antisuplantación', 'Nadie puede hacerse pasar por el staff, el dueño o el bot, aunque use letras trucadas.'],
-      ['escaner', '34,197,94', '🔍 Escáner con nota', 'Revisa permisos, roles, bots, webhooks y ajustes, te da una nota de 0 a 100 y arregla lo básico con un botón.'],
+      ['bolt', 'Antinuke', 'Si alguien empieza a borrar canales, roles o a banear a todos, el bot le quita los permisos en segundos, deshace sus baneos y recupera lo que ha borrado.'],
+      ['door', 'Antirraid', 'Entradas masivas de cuentas → fuera al momento y el servidor se cierra solo hasta que pase el raid.'],
+      ['shield', 'Escudo', 'Caza estafas de Nitro, phishing, IP loggers, archivos peligrosos, cuentas y webhooks hackeados.'],
+      ['trap', 'Canal trampa', 'Un canal en el que nadie debe escribir: los bots de spam caen al primer mensaje.'],
+      ['mask', 'Antisuplantación', 'Nadie puede hacerse pasar por el staff, el dueño o el bot, aunque use letras trucadas.'],
+      ['search', 'Escáner con nota', 'Revisa permisos, roles, bots, webhooks y ajustes, te da una nota de 0 a 100 y arregla lo básico con un botón.'],
     ];
-    $app.replaceChildren(h('div.landing',
-            h('nav.l-nav', h('div.brand', emblem(), h('div', h('span.name-full', BRAND), h('small', 'Bot de seguridad'))), h('div.l-links', [['seguridad', 'Seguridad'], ['mensajes', 'Mensajes'], ['funciones', 'Funciones'], ['empezar', 'Cómo empezar']].map(([id, t]) => h('a', { href: `#${id}`, onclick: (e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); } }, t))),
-        h('div.spacer'), langSwitch(), h('a.btn.small.white', { href: '/login' }, 'Entrar')),
+    const CHIPS = [['bolt', 'Antinuke'], ['door', 'Antirraid'], ['shield', 'Escudo antiestafas'], ['trap', 'Canal trampa'], ['mask', 'Antisuplantación'], ['crown', 'Permisos peligrosos'], ['gear', 'Ajustes protegidos'], ['robot', 'Bots no autorizados'], ['lock', 'Cierre de emergencia'], ['baby', 'Cuentas nuevas'], ['search', 'Escáner con nota'], ['link', 'Enlaces maliciosos'], ['ban', 'Lista negra global'], ['folder', 'Copia de seguridad']];
+    const card = (cls, i, icon, t, d) => h(`div.x-card.${cls}`, h('span.x-num', { translate: 'no' }, String(i + 1).padStart(2, '0')), h('span.x-tile', xi(icon)), h('b', t), h('p', d));
+    const mini = (icon, t, d) => h('div.x-card.mini', h('span.x-tile', xi(icon)), h('div', h('b', t), h('p', d)));
+    const plan = (cls, name, price, note, items, btn) => h(`div.x-card.plan${cls}`, cls ? h('span.x-ribbon', 'Sin límites') : null,
+      h('small', name), h('b', price), h('p', note), h('ul', items.map((t) => h('li', xi('check'), h('span', t)))), btn);
+
+    const LINKS = [['cifras', 'Cifras', 'chart'], ['seguridad', 'Seguridad', 'shield'], ['funciones', 'Funciones', 'grid'], ['planes', 'Planes', 'gem'], ['empezar', 'Cómo empezar', 'flag']];
+    const jump = (id, t, icon) => h('a', { href: `#${id}`, onclick: (e) => { e.preventDefault(); menu(false); document.getElementById(id)?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); } }, icon ? xi(icon) : null, t);
+    const burger = h('button.x-burger', { type: 'button', 'aria-label': 'Menú', 'aria-expanded': 'false', onclick: () => menu(!nav.classList.contains('open')) }, xi('menu'));
+    const nav = h('nav.l-nav',
+      h('div.x-bar',
+        h('a.brand', { href: '/inicio', onclick: (e) => { e.preventDefault(); menu(false); window.scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' }); } }, emblem(), h('span.name-full', BRAND)),
+        h('div.l-links', LINKS.map(([id, t]) => jump(id, t))),
+        h('div.spacer'), langSwitch(), h('a.btn.small.white.x-in', { href: '/login' }, 'Entrar'), burger),
+      h('div.x-menu', LINKS.map(([id, t, i]) => jump(id, t, i)), h('a.btn.white', { href: '/login' }, 'Entrar'), h('a.btn', { href: '/invite' }, 'Añadir a Discord')));
+    function menu(on) { nav.classList.toggle('open', on); burger.setAttribute('aria-expanded', String(on)); }
+
+    const toTop = h('button.x-top', { type: 'button', 'aria-label': 'Volver arriba', onclick: () => window.scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' }) }, xi('up'));
+    const onScroll = () => { if (!toTop.isConnected) window.removeEventListener('scroll', onScroll); else toTop.classList.toggle('on', window.scrollY > 700); };
+
+    $app.replaceChildren(h('div.landing', xBackground(), nav,
       h('section.hero',
-        h('div',
-          h('div.pill', h('b', '🛡️ SECURITY'), 'Protección 24/7 contra raids, nukes y estafas'),
-          h('h1', h('span.grad-text', 'El bot de seguridad'), h('br'), 'que protege tu servidor'),
-          h('p.sub', 'ASTRIX vigila tu Discord las 24 horas: frena raids, nukes, estafas y bots maliciosos sin que nadie tenga que estar despierto. Y también lleva tickets, sanciones, bienvenidas, economía y sorteos. Todo se configura desde esta web.'),
-          err ? h('div.alert', '⚠️ ', errors[err] || 'Ha ocurrido un error al iniciar sesión.') : null,
-          h('div.cta',
-            h('a.btn.discord.big', { href: '/login' }, 'Iniciar sesión con Discord'),
-            h('a.btn.big.white', { href: '/invite' }, h('span.plus', { 'aria-hidden': 'true' }, '+'), 'Añadir a Discord')),
-          h('div.trust', h('span', 'Actúa en segundos'), h('span', 'Inicio de sesión seguro con Discord'), h('span', 'Funciona 24/7')),
-          h('div#setup')),
-        logoStage(h('div.stage3d', { 'aria-hidden': 'true' }, h('div.s-floor')), [['a', 'Antinuke', '244,63,94'], ['b', 'Antirraid', '34,197,94'], ['c', 'Antiestafas', '250,204,21']])),
-      liveStats(),
-      (() => {
-        const tags = ['💣 Antinuke', '🚪 Antirraid', '🛡️ Escudo antiestafas', '🍯 Canal trampa', '🎭 Antisuplantación', '👑 Permisos peligrosos', '⚙️ Ajustes protegidos', '🤖 Bots no autorizados', '🔒 Cierre de emergencia', '🧒 Cuentas nuevas', '🔍 Escáner con nota', '🔗 Enlaces maliciosos'];
-        const row = () => tags.map((t, i) => h('span.tag', { style: `--c:${TAG_COLORS[i % TAG_COLORS.length]}` }, h('i'), t));
-        return h('div.l-marquee', { 'aria-hidden': 'true' }, h('div.track', row(), row()));
-      })(),
-      h('section.section.split',
-        h('div',
-          h('h2', 'Así cae un intruso'),
+        logoStage(h('div.stage3d', { 'aria-hidden': 'true' }, h('i.x-ring'), h('i.x-ring'), h('i.x-ring'))),
+        h('div.x-pill', h('i'), 'Protección activa 24/7'),
+        h('h1', 'El bot de seguridad', h('br'), 'que protege tu servidor'),
+        h('p.sub', 'ASTRIX vigila tu Discord las 24 horas: frena raids, nukes, estafas y bots maliciosos sin que nadie tenga que estar despierto. Y también lleva tickets, sanciones, bienvenidas, economía y sorteos. Todo se configura desde esta web.'),
+        err ? h('div.alert', '⚠️ ', errors[err] || 'Ha ocurrido un error al iniciar sesión.') : null,
+        h('div.cta',
+          h('a.btn.big.white', { href: '/login' }, 'Iniciar sesión con Discord'),
+          h('a.btn.big.dark', { href: '/invite' }, xi('plus'), 'Añadir a Discord')),
+        h('div#setup')),
+      liveStats(xHead('chart', 'En directo', 'ASTRIX en cifras', 'Datos reales, sacados del bot mientras miras esta página.')),
+      h('section.x-sec#seguridad',
+        xHead('shield', 'Seguridad', 'Seguridad de verdad, no de adorno', 'Cada protección actúa sola, avisa al staff con todo el detalle y queda registrada.'),
+        h('div.x-grid3', SEC.map(([ic, t, d], i) => card('left', i, ic, t, d)))),
+      h('section.x-sec',
+        xHead('radar', 'Cómo funciona', 'Un ataque, tres pasos', 'Todo pasa en segundos y sin que el staff tenga que hacer nada.'),
+        h('div.x-grid3',
+          card('mid', 0, 'radar', 'Lo ve', 'Mira quién entra, qué se escribe y qué se toca: canales, roles, permisos y webhooks.'),
+          card('mid', 1, 'search', 'Lo comprueba', 'Lo compara con la lista negra global, los enlaces de estafa conocidos y la forma de actuar de los raids.'),
+          card('mid', 2, 'ban', 'Lo frena', 'Banea al atacante, borra lo que ha hecho y recupera lo que ha roto. Luego os lo cuenta.')),
+        h('div.x-inc', h('small', 'Protecciones incluidas'), h('div.x-chips', CHIPS.map(([ic, t]) => h('span', xi(ic), t))))),
+      h('section.x-sec.x-split',
+        h('div.x-shot', h('img', { src: '/sec-banner/amenaza.jpg', alt: '', loading: 'lazy' })),
+        h('div', h('span.x-box', 'Antiestafas'), h('h2', 'Las estafas no llegan a tu gente'),
+          h('p', 'Muchas cuentas robadas empiezan con un enlace falso en un chat. ASTRIX lo borra al momento y avisa al staff.'),
+          mini('link', 'Enlaces disfrazados', 'Detecta los que ponen una web conocida y te llevan a otra.'),
+          mini('key', 'Claves a salvo', 'Si alguien pega el token de un bot o un webhook en un chat, se borra al momento.'),
+          mini('baby', 'Raids lentos', 'Caza cuentas hechas en serie aunque entren poco a poco, sin cerrar la puerta a los demás.'))),
+      h('section.x-sec.x-split.flip',
+        h('div.x-mock', h('div.mock-bar', h('i'), h('i'), h('i'), h('span.mock-title', '# 🛡️・antirraid')), demoEmbed),
+        h('div', h('span.x-box', 'Canal trampa'), h('h2', 'Así cae un intruso'),
           h('p', 'Una cuenta escribe en el canal trampa. ASTRIX la banea, borra sus mensajes y avisa al staff con todos los datos. Tú solo lo lees al día siguiente.'),
-          h('div.trust.col', h('span', 'Baneo y limpieza automáticos'), h('span', 'Aviso con usuario, motivo y medida tomada'), h('span', 'Queda guardado en el panel'))),
-        h('div.mock', h('div.mock-inner', h('div.mock-bar', h('i'), h('i'), h('i'), h('span.mock-title', '# 🛡️・antirraid')), demoEmbed))),
-      h('section.section#seguridad',
-        h('div.sec-kicker', 'ASTRIX SECURITY'),
-        h('h2', 'Seguridad de verdad, no de adorno'),
-        h('p', 'Cada protección actúa sola, avisa al staff con todo el detalle y queda registrada. Así se ve en vuestro Discord:'),
-        h('div.sec-grid', SEC.map(([img, c, t, d]) => h('div.sec-card', { style: `--c:${c}` }, h('div.sec-img', h('img', { src: `/sec-banner/${img}.jpg`, alt: '', loading: 'lazy' })), h('b', t), h('span', d))))),
-      h('section.section.wide#mensajes',
-        h('div.sec-head', h('h2', 'Mensajes que la gente se para a mirar'), h('p', 'Cada anuncio, sorteo o votación sale con su imagen en 3D, con el nombre y el logo de vuestro servidor.')),
-        h('div.shots', ['sorteo', 'servidor', 'turnos', 'encuesta', 'tickets', 'evento', 'sugerencias', 'ganador'].map((k) => h('div.shot', h('img', { src: `/banner/${k}.jpg`, alt: '', loading: 'lazy', width: 1400, height: 560 }))))),
-      h('section.section#funciones',
-        h('h2', 'Todo lo que necesita vuestro servidor'),
-        h('p', 'Cada módulo se activa, se configura y se publica desde el panel.'),
-        h('div.features', FEATURES.map(([a, c, t, d]) => h('div.feature.art-card', { style: `--hc:${c}` }, h('div.fa', { 'aria-hidden': 'true' }, art(a)), h('b', t), h('span', d))))),
-      h('section.section#empezar',
-        h('h2', 'Cómo empezar'),
-        h('p', 'Tres pasos y el bot queda funcionando en vuestro servidor.'),
-        h('div.steps',
-          h('div.step', { style: '--c:59,130,246' }, h('b', 'Añade el bot'), h('span', 'Pulsa «Añadir a Discord», elige vuestro servidor y autoriza. Los permisos ya vienen marcados.')),
-          h('div.step', { style: '--c:168,85,247' }, h('b', 'Inicia sesión'), h('span', 'Entra con tu cuenta de Discord. Solo verás los servidores que puedes administrar.')),
-          h('div.step', { style: '--c:34,197,94' }, h('b', 'Configura y publica'), h('span', 'Elige canales y roles, mira la vista previa y publica los paneles con un botón.')))),
-      h('section.section', h('div.l-final',
-        h('div.fa', { 'aria-hidden': 'true' }, art('rocket')),
-        h('div', h('h2', 'Ponlo en marcha en un minuto'), h('p', 'Es gratis hasta 1.000 miembros y la seguridad ya viene encendida al añadirlo.')),
-        h('div.cta', h('a.btn.primary.big', { href: '/invite' }, h('span.plus', { 'aria-hidden': 'true' }, '+'), 'Añadir a Discord'), h('a.btn.big.white', { href: '/login' }, 'Entrar al panel')))),
-      h('footer.l-foot', h('div.l-word', { 'aria-hidden': 'true', translate: 'no' }, BRAND), h('div', `${BRAND} · Creado por Lafu`, ' · ', h('a', { href: '#/apelar', onclick: (e) => { e.preventDefault(); localStorage.setItem('castell:after', 'apelar'); location.href = '/login'; } }, 'Apelar la lista negra')))));
+          h('ul.x-list', ['Baneo y limpieza automáticos', 'Aviso con usuario, motivo y medida tomada', 'Queda guardado en el panel'].map((t) => h('li', xi('check'), h('span', t)))))),
+      h('section.x-sec#funciones',
+        xHead('grid', 'Todo en uno', 'Todo lo que necesita vuestro servidor', 'Cada módulo se activa, se configura y se publica desde el panel.'),
+        h('div.x-mods', FEATURES.map(([a, , t, d]) => h('div.x-card.mod', h('div.fa', { 'aria-hidden': 'true' }, art(a)), h('b', t), h('p', d))))),
+      h('section.x-sec.wide#mensajes',
+        xHead('chat', 'Mensajes', 'Mensajes que la gente se para a mirar', 'Cada anuncio, sorteo o votación sale con su imagen en 3D, con el nombre y el logo de vuestro servidor.'),
+        h('div.x-shots', ['sorteo', 'servidor', 'turnos', 'encuesta', 'tickets', 'evento', 'sugerencias', 'ganador'].map((k) => h('div.x-shot', h('img', { src: `/banner/${k}.jpg`, alt: '', loading: 'lazy', width: 1400, height: 560 }))))),
+      h('section.x-sec#planes',
+        xHead('gem', 'Planes', 'Empieza gratis', 'Antinuke, antirraid y canal trampa son gratis para todos. Premium suma el resto.'),
+        h('div.x-plans',
+          plan('', 'Plan gratis', 'Gratis', 'Hasta 1.000 miembros por servidor.', ['Antinuke, antirraid y canal trampa', 'Lista negra global', 'Tickets, sanciones y bienvenidas', 'Verificación con captcha', 'Panel web en español y en inglés'], h('a.btn.big.dark', { href: '/invite' }, 'Añadir a Discord')),
+          plan('.top', 'Premium', 'Premium', 'Se activa con un código desde el panel de tu servidor.', ['Sin máximo de miembros', 'Escudo antiestafas e IA', 'Servidor montado con plantillas', 'Economía completa', 'ER:LC en directo', 'Bot con tu marca'], h('a.btn.big.white', { href: '/login' }, 'Verlo en el panel')))),
+      h('section.x-sec#empezar',
+        xHead('flag', 'Tres pasos', 'Cómo empezar', 'Tres pasos y el bot queda funcionando en vuestro servidor.'),
+        h('div.x-grid3',
+          card('mid', 0, 'plus', 'Añade el bot', 'Pulsa «Añadir a Discord», elige vuestro servidor y autoriza. Los permisos ya vienen marcados.'),
+          card('mid', 1, 'users', 'Inicia sesión', 'Entra con tu cuenta de Discord. Solo verás los servidores que puedes administrar.'),
+          card('mid', 2, 'gear', 'Configura y publica', 'Elige canales y roles, mira la vista previa y publica los paneles con un botón.'))),
+      h('footer.x-foot',
+        h('span.x-seal', emblem()),
+        h('strong', { translate: 'no' }, BRAND),
+        h('p', 'Seguridad para comunidades de Discord: antirraid, antinuke, verificación, moderación y copias de seguridad.'),
+        h('div.x-chips', LINKS.map(([id, t, i]) => jump(id, t, i))),
+        h('a.btn.dark.x-add', { href: '/invite' }, 'Añadir a Discord'),
+        h('small', `${BRAND} · Creado por Lafu`, ' · ', h('a', { href: '#/apelar', onclick: (e) => { e.preventDefault(); localStorage.setItem('castell:after', 'apelar'); location.href = '/login'; } }, 'Apelar la lista negra')),
+        h('div.x-word', { 'aria-hidden': 'true', translate: 'no' }, BRAND)),
+      toTop));
+    window.addEventListener('scroll', onScroll, { passive: true });
     showSetup();
   }
 
@@ -3667,8 +3737,8 @@
 
   // ───────── Efectos: cascada, luz que sigue al ratón, onda al pulsar, cifras que cuentan y aparición al hacer scroll ─────────
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const STAGGER = '.mods, .stats, .guilds, .features, .sec-grid, .sc-leds, .tm-list, .sc-log ul, .sc-log';
-  const SPOT = '.mod-card, .guild-card, .feature, .sec-card, .stat, .l-stat';
+  const STAGGER = '.mods, .stats, .guilds, .sc-leds, .tm-list, .sc-log ul, .sc-log';
+  const SPOT = '.mod-card, .guild-card, .x-card, .ls-card, .stat';
   const reveal = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => {
     for (const e of entries) if (e.isIntersecting) { e.target.classList.add('in'); reveal.unobserve(e.target); }
   }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' }) : null;
@@ -3698,9 +3768,9 @@
       card.classList.add('fx-spot');
       card.prepend(h('span.fx-light'));
     }
-    for (const n of pick('.stat .n, .l-stat b[data-count]')) countUp(n);
-    if (reveal) for (const el of pick('.landing .section > h2, .landing .section > p, .landing .section > .sec-kicker, .sec-head, .sec-card, .feature, .step, .l-stat, .split > div, .shot, .l-final')) {
-      if (el.classList.contains('reveal')) continue;
+    for (const n of pick('.stat .n')) countUp(n);
+    if (reveal) for (const el of pick('.x-head, .x-card, .x-shot, .x-mock, .x-inc, .x-split > div:not([class]), .ls-card, .x-foot > *')) {
+      if (el.classList.contains('reveal') || (el.closest('.x-foot') && el.matches('.x-word'))) continue;
       el.classList.add('reveal');
       reveal.observe(el);
     }
