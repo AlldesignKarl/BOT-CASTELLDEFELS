@@ -95,3 +95,4 @@ Seguridad completa con copia y recuperación, niveles y centro de control · lis
 ## Publicar
 Subir a la rama principal (`claude/laughing-edison-x6j3hu`) → Vercel publica en unos 60 s y el bot 24 h se actualiza en unos 10 min.
 Comprobar: `gh api repos/alldesignkarl/bot-castelldefels/commits/<sha>/statuses --jq '.[0].state'` y `https://astrix-bot.vercel.app/api/health` (`bot24h.version`). Panel: `/panel`.
+Si a los 2 o 3 min el commit no tiene ningún estado, Vercel no lo ha recogido (lo normal son 3 s; pasó el 2026-12-27): el siguiente commit que se suba publica también lo anterior.
