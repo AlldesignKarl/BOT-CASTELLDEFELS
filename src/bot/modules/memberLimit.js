@@ -29,7 +29,7 @@ let ran = 0;
 const read = async () => (await db.kvGet(MAP)) || {};
 async function load() {
   // El bot 24 h se entera de los cambios por el panel: no pregunta cada 5 min (la base de datos no dormiría)
-  if (Date.now() - memo.at > (link.linked() ? 3_600_000 : 5 * 60_000)) memo = { at: Date.now(), map: await read().catch(() => memo.map) };
+  if (Date.now() - memo.at > (link.quiet() ? 3_600_000 : 5 * 60_000)) memo = { at: Date.now(), map: await read().catch(() => memo.map) };
   return memo.map;
 }
 const drop = () => { memo.at = 0; };

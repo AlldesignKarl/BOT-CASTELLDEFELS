@@ -323,7 +323,7 @@ async function updateCounter(guild, cfg, s, m) {
 async function tickGuild(client, guildId, { hydrateGuild } = {}) {
   // Apagado: la configuración se vuelve a mirar cada 30 min (si no, la base de datos no dormiría nunca).
   // El bot 24 h se entera al momento de los cambios del panel.
-  const linked = require('./link').linked();
+  const linked = require('./link').quiet();
   let cfg = await loadConfig(guildId, linked ? 3_600_000 : 30 * 60_000);
   if (!linked && wants(cfg)) cfg = await loadConfig(guildId, 60_000);
   if (!wants(cfg)) return { skipped: 'off' };

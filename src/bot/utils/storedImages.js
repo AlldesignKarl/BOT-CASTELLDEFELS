@@ -20,8 +20,9 @@ function sniff(buf) {
   return null;
 }
 
-/** Dirección pública de la web (solo si Discord puede llegar a ella). */
-function publicBase() {
+/** Dirección pública de la web (solo si Discord puede llegar a ella). Con la web parada no hay: las imágenes van adjuntas. `always`: la dirección aunque esté parada. */
+function publicBase({ always = false } = {}) {
+  if (!always && require('../modules/link').paused()) return null;
   if (process.env.DASHBOARD_URL) return process.env.DASHBOARD_URL.replace(/\/+$/, '');
   if (process.env.VERCEL_PROJECT_PRODUCTION_URL) return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
   return null;

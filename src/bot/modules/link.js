@@ -7,6 +7,8 @@
  *
  * El aviso se guarda en la caché de Vercel y no en la base de datos: si se escribiera cada minuto, la gratuita
  * no dormiría nunca y se acabarían sus horas del mes.
+ *
+ * Si Vercel tiene la web parada (límite del plan gratis), el bot 24 h lo sabe por paused(): ver failover.js.
  */
 const crypto = require('crypto');
 const db = require('../../database');
@@ -23,7 +25,8 @@ let self = false; // ¿este proceso es el bot 24 h?
 let lastSeen = 0; // Vercel: última vez que avisó
 let heard = 0; // última vez que avisó a esta copia (0 si dijo que se apagaba)
 let dbSeen = { at: 0, beat: 0 };
-const out = { okAt: 0, since: 0, shared: null, dbAt: 0, error: null };
+const out = { okAt: 0, since: 0, shared: null, dbAt: 0, error: null, stops: 0 };
+const STOPPED = /^DEPLOYMENT_(DISABLED|PAUSED)$/; // lo que contesta Vercel cuando ha parado la web
 
 const cache = () => require('@vercel/functions').getCache({ namespace: 'astrix-24h' });
 const key = () => crypto.createHmac('sha256', String(process.env.DISCORD_TOKEN || '')).update('astrix-24h').digest();
@@ -98,6 +101,7 @@ async function beat(info = {}, { stop = false } = {}) {
         method: 'POST', body: text, headers: { 'Content-Type': 'text/plain', 'X-Astrix-Signature': sign(text) }, signal: AbortSignal.timeout(stop ? 4000 : 15_000),
       });
       const d = await r.json().catch(() => null);
+      out.stops = isStopped(r) ? out.stops + 1 : 0;
       if (!r.ok || !d?.ok) throw new Error(d?.error || `el panel responde ${r.status}`);
       Object.assign(out, { okAt: now, since: d.now, shared: !!d.shared, error: null });
       for (const gid of d.changes || []) {
@@ -111,20 +115,27 @@ async function beat(info = {}, { stop = false } = {}) {
   }
   // Copia en la base de datos: cada media hora si el panel se entera por la caché; si no, cada minuto
   if (stop) await db.kvDel(HEARTBEAT_KEY).catch(() => {});
-  else if (!linked() || !out.shared || now - out.dbAt > DB_BEAT_MS) {
+  else if ((!paused() && (!linked() || !out.shared)) || now - out.dbAt > DB_BEAT_MS) {
     out.dbAt = now;
     await db.kvSet(HEARTBEAT_KEY, now, 40 * 60_000).catch(() => {});
   }
   return out;
 }
+const isStopped = (res) => STOPPED.test(res.headers.get('x-vercel-error') || '');
+/** ¿Tiene Vercel la web parada? Con dos avisos seguidos: nadie puede usar el panel ni cambiar nada en él. */
+const paused = () => self && out.stops >= 2;
 /** ¿Se entera este proceso de los cambios del panel? */
 const linked = () => self && Date.now() - out.okAt < 3 * 60_000 && !!out.shared;
-/** Cuánto vale la configuración en memoria: con el enlace, 1 hora (los cambios llegan solos); sin él, unos segundos. */
-const cfgTtl = () => (linked() ? HOUR : 5000);
+/** ¿Vale lo que hay en memoria durante mucho rato? Con el enlace, o con el panel parado (nadie puede cambiar nada en él). */
+const quiet = () => linked() || paused();
+/** Cuánto vale la configuración en memoria: con el enlace, 1 hora (los cambios llegan solos), y con el panel parado también (no hay cambios); si no, unos segundos. */
+const cfgTtl = () => (quiet() ? HOUR : 5000);
 
 module.exports = {
-  HEARTBEAT_KEY, receive, alive, state, changed, cacheOk, beat, linked, cfgTtl, sign,
+  HEARTBEAT_KEY, receive, alive, state, changed, cacheOk, beat, linked, quiet, paused, isStopped, cfgTtl, sign,
   isSelf: () => self,
   seenAt: () => lastSeen,
-  _reset() { self = false; lastSeen = 0; heard = 0; dbSeen = { at: 0, beat: 0 }; Object.assign(out, { okAt: 0, since: 0, shared: null, dbAt: 0, error: null }); },
+  okAt: () => out.okAt,
+  lastOk: () => !!out.okAt && !out.error,
+  _reset() { self = false; lastSeen = 0; heard = 0; dbSeen = { at: 0, beat: 0 }; Object.assign(out, { okAt: 0, since: 0, shared: null, dbAt: 0, error: null, stops: 0 }); },
 };

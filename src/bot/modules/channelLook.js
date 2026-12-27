@@ -18,7 +18,7 @@ const kvList = (gid) => `look:g:${gid}`;
 const kvHook = (ch) => `look:wh:${ch}`;
 
 function publicBase() {
-  try { return require('../utils/storedImages').publicBase(); } catch { return null; }
+  try { return require('../utils/storedImages').publicBase({ always: true }); } catch { return null; }
 }
 
 /** Nombre válido para un webhook (Discord no deja «discord» ni «clyde»). */

@@ -69,7 +69,7 @@ const CACHE_MS = 5 * 60_000;
 async function status(guildId, { fresh = false } = {}) {
   const c = cache.get(guildId);
   // El bot 24 h se entera de los cambios por el panel: no pregunta cada 5 min (la base de datos no dormiría)
-  if (!fresh && c && Date.now() - c.at < (require('./link').linked() ? 60 * 60_000 : CACHE_MS)) return c.value;
+  if (!fresh && c && Date.now() - c.at < (require('./link').quiet() ? 60 * 60_000 : CACHE_MS)) return c.value;
   const raw = await getState(guildId, 'premium').catch(() => null);
   const value = describe(raw);
   cache.set(guildId, { at: Date.now(), value });

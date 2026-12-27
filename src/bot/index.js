@@ -3,7 +3,7 @@
  *
  * Se usa en dos casos:
  *  - Pieza 24/7 ("compañero") junto a Vercel: bienvenidas, despedidas, autoroles, blacklist al entrar,
- *    tickets borrados y tareas programadas. Los comandos los atiende Vercel.
+ *    tickets borrados y tareas programadas. Los comandos los atiende Vercel (y este bot si Vercel para la web: modules/failover.js).
  *  - Todo en uno en tu propio PC/servidor (sin Vercel): también atiende los comandos.
  */
 const { Client, GatewayIntentBits, Partials, Events, ActivityType, Options } = require('discord.js');
@@ -36,7 +36,11 @@ function startScheduler(client) {
   // Aviso a Vercel cada minuto: mientras llegue, allí no se hacen las revisiones (ver modules/link.js)
   const v = version();
   const info = () => ({ v, ...require('./modules/liveStats').gateway(client), guilds: client.guilds.cache.size, ping: Math.max(0, Math.round(client.ws.ping)), mem: Math.round(process.memoryUsage().rss / 1048576), up: Math.round(process.uptime()), dm: welcome.dmReport([...client.guilds.cache.keys()]) });
-  const beat = () => { require('./utils/bitmaps').tidy(); return link.beat(info()); };
+  const beat = async () => {
+    require('./utils/bitmaps').tidy();
+    await link.beat(info());
+    await require('./modules/failover').check(client); // si Vercel ha parado la web, los comandos los atiende este bot
+  };
   setInterval(beat, 60_000);
   beat();
   let stopping = false;

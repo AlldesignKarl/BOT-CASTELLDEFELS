@@ -4,7 +4,7 @@ Referencia principal del proyecto. Se actualiza al terminar cada trabajo y tras 
 Repo público: aquí no van datos privados.
 
 ## CURRENT_STATE
-**Fecha:** 2026-12-27 · **Último cambio de código publicado:** web y panel rehechos en negro, blanco y gris, con el logo 3D en plata, y «Web de ASTRIX» en el menú del panel y en «Tus servidores» (abre `/inicio` en otra pestaña; el commit que trae esta línea) · **Sin subir:** nada
+**Fecha:** 2026-12-27 · **Último cambio de código publicado:** relevo: si Vercel para la web, el bot 24 h atiende los comandos y botones (`failover.js`; el commit que trae esta línea) · **Sin subir:** nada
 
 **Funciona y está publicado:** todo lo de «Funcionalidades». Las pruebas son contra un Discord simulado; en Discord real lo confirma el usuario.
 
@@ -28,6 +28,7 @@ Repo público: aquí no van datos privados.
 - Prueba en Discord real de: eliminar canales/roles, recuperar copia, cierre de emergencia, lista negra global.
 
 **Problemas conocidos**
+- **Vercel tiene parada la web desde el 2026-12-27 (~22:30 UTC)**: error 402 `DEPLOYMENT_DISABLED`, la página dice «temporarily paused». Falta saber qué límite se ha pasado (lo ve el usuario en Vercel → Usage; la herramienta no llega a este proyecto). Según Vercel, el plan gratis suele esperar 30 días y no se reactiva solo. Hoy toda la web, también los archivos fijos, pasa por la función: es lo primero que hay que aligerar.
 - Discord limita la creación de roles por servidor (unos 250 en 48 h según la comunidad, no es oficial). No se puede saltar: no borrar y volver a montar la plantilla varias veces.
 - Wispbyte gratis exige iniciar sesión cada 14 días. Si el bot 24 h se apaga, Vercel hace las revisiones cada minuto.
 - Las pruebas no están en el repo: se pierden al cerrarse la sesión (ver «Pruebas»).
@@ -60,6 +61,7 @@ Node 22, CommonJS, discord.js 14, express 5, Postgres (Neon; PGlite en local y p
 - **Vercel** (`api/index.js` → `src/web/server.js`): panel, API, `/interactions`, `/api/cron`, `/api/health`. Sin conexión permanente: `src/discord/client.js` da un cliente solo REST (`getRestClient`, `hydrateGuild`, `listBotGuilds`). Máximo 60 s por petición; lo largo va en tandas de ~4,5 s que pide el panel.
 - **Bot 24 h** (`src/bot/index.js`): mismo código con gateway. Se actualiza solo desde GitHub en unos 10 min (`src/web/public/arranque.js`, `pairing.js`).
 - **Enlace** (`link.js`): aviso cada minuto firmado con el token; mientras llega, Vercel no hace sus revisiones. `link.changed(gid)` hace que el bot recargue la configuración y el Premium.
+- **Relevo** (`failover.js`): con dos avisos seguidos contestados con `x-vercel-error: DEPLOYMENT_DISABLED/PAUSED`, el bot 24 h quita la «Interactions Endpoint URL» y Discord le manda a él los comandos; al volver la web la repone. Mientras (`link.paused()`), la configuración dura 1 h en memoria y las imágenes van adjuntas. Un fallo normal de la web no lo activa.
 - **Núcleo** (`src/bot/core.js`): comandos, botones (`customId` = `prefijo:acción:args`) y `runScheduledTasks`.
 - **Configuración** (`src/config`): `schema.js` define los 39 módulos y el panel los pinta solo. `loadConfig/getConfig/setModule/patchModule`, `getState/setState`.
 - **Base de datos** (`src/database`): `db.run/get/all`, `kvGet/kvSet(k, v, ttlMs)/kvDel`, `lock(k, ms)`.
