@@ -427,7 +427,9 @@ async function createBackend() {
     const pool = new pg.Pool({
       connectionString: url,
       max: Number(process.env.DB_POOL_MAX) || (process.env.VERCEL ? 3 : 5),
-      idleTimeoutMillis: 120_000, // reutiliza la conexión entre comandos (cada conexión nueva cuesta varios viajes)
+      // Reutiliza la conexión entre comandos (cada conexión nueva cuesta varios viajes). En Vercel, muy poco rato: la función
+      // sigue encendida (y gastando el límite de memoria del mes) hasta que se cierra la conexión (attachDatabasePool).
+      idleTimeoutMillis: process.env.VERCEL ? 3_000 : 120_000,
       connectionTimeoutMillis: 10_000,
       ssl: local || /sslmode=disable/.test(url) ? undefined : { rejectUnauthorized: false },
     });

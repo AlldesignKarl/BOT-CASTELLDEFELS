@@ -4,7 +4,7 @@ Referencia principal del proyecto. Se actualiza al terminar cada trabajo y tras 
 Repo público: aquí no van datos privados.
 
 ## CURRENT_STATE
-**Fecha:** 2026-12-27 · **Último cambio de código publicado:** relevo: si Vercel para la web, el bot 24 h atiende los comandos y botones (`failover.js`; el commit que trae esta línea) · **Sin subir:** nada
+**Fecha:** 2026-12-27 · **Último cambio de código publicado:** la web se apaga a los 3 s de usar la base de datos (antes 59 s) y relevo del bot 24 h si Vercel la para (el commit que trae esta línea) · **Sin subir:** nada
 
 **Funciona y está publicado:** todo lo de «Funcionalidades». Las pruebas son contra un Discord simulado; en Discord real lo confirma el usuario.
 
@@ -28,7 +28,7 @@ Repo público: aquí no van datos privados.
 - Prueba en Discord real de: eliminar canales/roles, recuperar copia, cierre de emergencia, lista negra global.
 
 **Problemas conocidos**
-- **Vercel tiene parada la web desde el 2026-12-27 (~22:30 UTC)**: error 402 `DEPLOYMENT_DISABLED`, la página dice «temporarily paused» y las subidas dan «Account is blocked»: es la cuenta entera, no solo este proyecto. Falta saber qué límite se ha pasado (lo ve el usuario en Vercel → Usage; la herramienta no llega a este proyecto). Según Vercel, el plan gratis suele esperar 30 días y no se reactiva solo. Se pide la reactivación en vercel.com/help (suele ser una sola vez, según su comunidad). Para gastar menos, lo que es igual para todos (diseño, letras, imágenes, GIF) sale con `Vercel-CDN-Cache-Control` y Vercel lo guarda hasta la próxima publicación (`SHARED` en `server.js`): **sin comprobar en Vercel** hasta que vuelva (mirar `x-vercel-cache: HIT`).
+- **Vercel tiene parada la web desde el 2026-12-27 (~22:30 UTC)**: error 402 `DEPLOYMENT_DISABLED`, la página dice «temporarily paused» y las subidas dan «Account is blocked»: es la cuenta entera, no solo este proyecto. Límite pasado: **memoria reservada** (387 de 360 GB-h; cuenta el tiempo encendida, a 2 GB). Causa medida: tras cada consulta a la base de datos la función seguía encendida 59 s por el cierre lento de la conexión (`idleTimeoutMillis` + `attachDatabasePool`); ahora 3 s. No volver a subirlo en Vercel. La ayuda de Vercel ofrece reactivar una sola vez, con límites ×3 durante 30 días; después hay que caber en 360: mirar la página de uso a los pocos días. Según Vercel, el plan gratis suele esperar 30 días y no se reactiva solo. Se pide la reactivación en vercel.com/help (suele ser una sola vez, según su comunidad). Para gastar menos, lo que es igual para todos (diseño, letras, imágenes, GIF) sale con `Vercel-CDN-Cache-Control` y Vercel lo guarda hasta la próxima publicación (`SHARED` en `server.js`): **sin comprobar en Vercel** hasta que vuelva (mirar `x-vercel-cache: HIT`).
 - Discord limita la creación de roles por servidor (unos 250 en 48 h según la comunidad, no es oficial). No se puede saltar: no borrar y volver a montar la plantilla varias veces.
 - Wispbyte gratis exige iniciar sesión cada 14 días. Si el bot 24 h se apaga, Vercel hace las revisiones cada minuto.
 - Las pruebas no están en el repo: se pierden al cerrarse la sesión (ver «Pruebas»).
