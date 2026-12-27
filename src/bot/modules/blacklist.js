@@ -170,21 +170,6 @@ async function apply(client, gid, cfg, e, { ownerId = null, joined = false } = {
   return res;
 }
 
-/** Aviso, sin tocar a nadie, de que hay un baneo global nuevo. */
-async function news(client, gid, cfg, e) {
-  const guard = require('./guard');
-  if (!active(cfg) || cfg.security.blacklistNews === false || !(await db.lock(`bl:news:${gid}:${e.id}`, DAY))) return;
-  await guard.alert(client, cfg, {
-    gid, uid: null, acts: [], kind: 'blacklist', title: '🌐 Nuevo baneo global',
-    head: guard.head('LISTA NEGRA GLOBAL', `ID ${e.id}`, 'SERVIDOR PROTEGIDO'),
-    lines: [
-      `${e.bot ? 'El bot' : 'La cuenta'} **${e.name}** (\`${e.id}\`) se ha añadido a la lista negra de ASTRIX.`, '',
-      `➜ 📝 **Motivo:** ${e.reason}`, '➜ ⚡ **Acción:** no podrá entrar en este servidor', '➜ ⏳ **Duración:** indefinida', '',
-      '✅ No estaba en vuestro servidor: no tenéis que hacer nada.',
-    ],
-  });
-}
-
 /** Recorre los servidores con ASTRIX. Si no da tiempo, lo que falta queda apuntado y se sigue después. */
 async function spread(client, id, { ms = 20_000 } = {}) {
   const end = Date.now() + ms;
@@ -209,7 +194,7 @@ async function spread(client, id, { ms = 20_000 } = {}) {
         const cfg = await loadConfig(gid, 60_000);
         if (!active(cfg)) continue;
         const inside = await client.rest.get(Routes.guildMember(gid, id)).then(() => true, (err) => { if (err?.status === 404) return false; throw err; });
-        if (!inside) { await news(client, gid, cfg, first); continue; }
+        if (!inside) continue; // donde nunca estuvo no se manda nada: al que intente entrar se le para entonces
         const g = await client.rest.get(Routes.guild(gid));
         await apply(client, gid, cfg, first, { ownerId: g.owner_id });
       } catch (err) { console.error('[lista negra]', gid, err?.message || err); }
@@ -385,7 +370,7 @@ async function view(cfg, { creator = false } = {}) {
   const s = cfg.security || {};
   const out = {
     total: on.length, bots: on.filter((e) => e.bot).length, list: on.slice(0, 100).map(pub), creator,
-    here: { on: active(cfg), action: s.blacklist, news: s.blacklistNews !== false, share: s.blacklistShare !== false },
+    here: { on: active(cfg), action: s.blacklist, share: s.blacklistShare !== false },
   };
   if (creator) {
     const full = (e) => ({ ...pub(e), verified: !!e.verified, wasSafe: !!e.wasSafe, by: e.by, bans: new Set([...(e.bans || []), ...(e.ev || []).filter((x) => x.out === 'ban' || x.out === 'out').map((x) => x.gid)]).size, left: (e.todo || []).length, appeal: e.appeal && !e.appeal.state ? { name: e.appeal.name, uid: e.appeal.uid, text: e.appeal.text, at: e.appeal.at } : null, ev: (e.ev || []).map((x) => ({ gname: x.gname, what: x.what, at: x.at, weight: x.weight, by: x.by, denied: !!x.denied, order: x.order || null, said: x.said || null, out: x.out || null })) });

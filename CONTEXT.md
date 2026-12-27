@@ -11,6 +11,7 @@ Repo público: aquí no van datos privados.
 **Lo último**
 - Portada: logo de ASTRIX en grande con radar (antes, un escudo verde) y 8 cifras reales (`/api/stats`). Fondo de web y panel casi negro (`#050506`).
 - Comprobación de seguridad al entrar en la web, una vez por navegador cada 30 días.
+- Lista negra global: ya no se avisa a los servidores donde el bot nunca estuvo.
 - Lista negra global: quién metió al bot atacante, quién le dio la orden (si Discord lo deja ver) y si sigue baneado donde atacó. Las fichas antiguas se completan solas con el bot 24 h.
 - Plantilla «Negocio»: 18 categorías, 84 canales y 23 roles, con tipos de ticket propios (comprar, presupuesto, soporte, errores, pagos, alianzas, dirección) y un canal por tipo de registro.
 - Plan gratis hasta 1.000 miembros por servidor (`memberLimit.js`).
@@ -46,6 +47,7 @@ Bot de Discord de seguridad y roleplay para muchos servidores, «el mejor bot de
 - **Cifras de la portada:** siempre reales; lo que no se sabe sale como «—». La base de datos se lee como mucho cada 30 min.
 - **Comprobación de seguridad:** un pequeño cálculo del navegador (sin servicios externos ni base de datos). Obligatoria en `/login` y `/invite`; frena bots simples, no a un atacante hecho a medida.
 - **Quién está detrás de un bot:** solo hechos. Quién lo metió sale del registro de auditoría (Discord lo guarda 45 días). Un comando escrito justo antes es «Pista», no prueba. Las personas solo las ven el creador y el servidor atacado.
+- **Mensajes de la lista negra global:** solo en el servidor atacado y donde el bot estuviera dentro o intente entrar. A los demás no se les manda nada; el resto lo ve el creador en su panel.
 - **Donaciones:** van al creador del bot; se aprueban a mano.
 
 ## Arquitectura

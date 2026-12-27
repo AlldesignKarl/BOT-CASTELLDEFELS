@@ -528,7 +528,6 @@ const modules = [
           { value: 'off', label: 'No usar la lista aquí' },
         ],
       },
-      { key: 'blacklistNews', type: 'boolean', label: 'Avisar de cada baneo global nuevo', default: true, section: '🌐 Lista negra global', help: 'Sale en el canal de alertas de seguridad.' },
       { key: 'blacklistShare', type: 'boolean', label: 'Avisar a la lista cuando se frene un ataque aquí', default: true, section: '🌐 Lista negra global', help: 'Así se protegen también los demás servidores. Nadie más ve el nombre del tuyo, solo el creador de ASTRIX.' },
 
       { key: 'impersonation', type: 'boolean', label: 'Antisuplantación: nadie puede hacerse pasar por el staff', default: true, section: '🎭 Suplantación', help: 'Quien entra o se pone un apodo parecido al del dueño, al de alguien del staff, al del bot, o con palabras como «admin», «moderador», «soporte» o «fundador» (también escritas con trucos: «Аdmіn», «4dm1n», «𝐀𝐝𝐦𝐢𝐧»…). El staff y las personas de confianza no se tocan.' },
