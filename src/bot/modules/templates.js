@@ -66,7 +66,7 @@ const textName = (v) => str(v, 80).toLowerCase().replace(/[!-,./:-@[-^`{-~]/g, '
 /** Limpia y comprueba lo que llega del panel. */
 function clean(base, raw) {
   const arr = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
-  const style = { sep: SEPS.includes(raw?.style?.sep) ? raw.style.sep : STYLE.sep, frame: FRAMES.includes(raw?.style?.frame) ? raw.style.frame : STYLE.frame };
+  const style = { sep: SEPS.includes(raw?.style?.sep) ? raw.style.sep : (base.style || STYLE).sep, frame: FRAMES.includes(raw?.style?.frame) ? raw.style.frame : (base.style || STYLE).frame };
   const known = new Set(base.roles.map((r) => r.key));
   const keys = new Set();
   const roles = arr(raw?.roles).map((r) => {

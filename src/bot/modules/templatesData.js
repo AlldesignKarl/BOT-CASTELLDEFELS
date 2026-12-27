@@ -37,6 +37,14 @@ const USE = {
   'honeypot.channel': '🚫 no-escribir', // canal trampa: se enciende solo al acabar de montar
 };
 
+/** Otros nombres del mismo canal. */
+const ALSO = { '📜 normativa': 'rules.channel', '👀 logs': 'logs.channel' };
+/** Cómo se llamaba antes: en un servidor ya montado no se vuelve a crear por haber cambiado de emoji o de nombre. */
+const WAS = {
+  '📜 normativa': '📜 normas', '👀 logs': '🗂️ registros', '🌆 ESCENAS': '🎬 ESCENAS', '👾 chat-chill': '🌙 chat-chill', '👾 Chill 1': '🌙 Chill 1', '👾 Chill 2': '🌊 Chill 2',
+  '👾 Chill 3': '🎧 Lofi y música', '👾 Chill 4': '🔥 Hoguera', ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`🌆 Escena ${i + 1}`, `🎬 Escena ${i + 1}`])),
+};
+
 /** Además de moderación y soporte: quién es del equipo (entra en los canales del staff y ASTRIX lo trata como tal). */
 const TEAM = { mod: ['mod', 'dirEje', 'dirAdm', 'modJefe'], sop: ['soporte', 'dirAdmP', 'encSoporte', 'soporteP'] };
 const CORPS = [
@@ -77,30 +85,38 @@ const TEMPLATES = [
     id: 'rp', icon: '🚓', name: 'Roleplay', color: '#3B82F6', scene: 'siren',
     desc: 'Para servidores de rol (ER:LC, FiveM…): facciones con sus canales privados, whitelist, denuncias y radio.',
     roles: RP_ROLES,
+    style: { sep: '┃', frame: '{e}═══『{}』═══{e}' },
+    // El orden y los nombres son los que eligió el dueño del bot: no cambiarlos por gusto
     cats: [
       { since: 4, name: '🍯 HONEYPOT', ch: ['#🚫 no-escribir|⛔ Canal trampa: NO escribas aquí. Quien escriba será sancionado automáticamente.'] },
-      info('!🟢 estado-servidor|Cuándo abrimos y cuándo cerramos|encAper', '!🔗 enlaces', '#✅ verificación'),
+      { name: '🛬 BIENVENIDAS', ch: ['!🛬 bienvenidas|¿Quién acaba de aterrizar?', '!🛫 despedidas|Buen viaje a quien se va'] },
+      { name: '✅ VERIFICACIÓN', ch: ['#✅ verificación'] },
+      { since: 6, name: '🔱 OFICINAS', ch: ['^👑 Oficina', '^👑 Oficina', '^🤝 Oficina', '^💎 Oficina', '^💎 Oficina'] },
+      { name: '📢 INFORMACIÓN', ch: ['!📣 anuncios', '!🔗 enlaces'] },
+      { name: '📜 NORMATIVA', ch: ['!📜 normativa|Las reglas del servidor. Léelas antes de empezar'] },
       { since: 3, name: '🔷 IMPORTANTE', ch: ['!🤫 spoilers|Un adelanto de lo que viene', '!🔨 actualizaciones|Lo que cambia en el servidor', '!📊 encuestas|Vota y decide', '!🏴‍☠️ black-list|Quién no puede entrar, y por qué', '#🟢 activity-check|Pasa por aquí cuando el staff lo pida'] },
-      { name: '💬 COMUNIDAD', ch: ['#💬 general', '#📸 fotos-y-clips', '#🎭 buscar-rol|Encuentra gente para tus escenas', '#💡 sugerencias', '#🤖 comandos', '~🛋️ Sala de estar', '~🎧 Música'] },
+      { since: 3, name: '💸 DONACIONES', ch: ['!👤 comprar-pj|Personajes extra y cómo conseguirlos', '!🚀 boosteos|Gracias a quien mejora el servidor'] },
+      { name: '💬 COMUNIDAD', ch: ['#💬 general', '#📸 fotos-y-clips', '#🎭 buscar-rol|Encuentra gente para tus escenas', '#💡 sugerencias', '#🤖 comandos', '~🛋️ Sala de estar'] },
+      { ...help('#📢 denuncias|Cuenta qué pasó y adjunta pruebas'), add: { since: 3, ch: ['^🔨 Soporte 3', '^🔨 Soporte 4', '^🔨 Soporte 5'] } },
+      { since: 3, name: '⛔ MODERACIÓN', ch: ['!🔺 info-sanciones|Qué se sanciona y con cuánto', '!⛔ sanciones|Sanciones públicas'] },
+      { since: 3, name: '🤝 ALIANZAS', ch: ['!📋 requisitos-alianzas', '!🤝 alianzas', '!📝 plantilla-alianzas|El mensaje que tiene que publicar el otro servidor'] },
       { since: 3, name: '🥳 EVENTOS', ch: ['!🎉 eventos|Qué hay y cuándo', '!🎁 sorteos', '~🎊 Escenario'] },
       { name: '🪪 TU PERSONAJE', ch: ['!🗝️ cómo-entrar', '#📝 whitelist|Solicita tu whitelist', '#🪪 documentación|DNI, carnet y licencias', '#📖 historias'] },
-      { name: '🏙️ CIUDAD', ch: ['#📰 noticias', '#🚗 compraventa|Coches, casas y objetos', '#💼 ofertas-de-trabajo', '#📱 redes-sociales', '~🌆 Rol centro', '~🌴 Rol afueras', '~🏁 Rol carretera'] },
-      { since: 2, name: '🎬 ESCENAS', ch: Array.from({ length: 8 }, (_, i) => `~🎬 Escena ${i + 1}`) },
-      chill(),
+      { name: '🏙️ CIUDAD', ch: [], add: { since: 6, ch: ['#📱 pda|Tu PDA: DNI, multas y todo lo de tu personaje'] } },
+      { name: '🟢 ESTADO DEL SERVIDOR', ch: ['!🟢 estado-servidor|Cuándo abrimos y cuándo cerramos|encAper'] },
+      { since: 2, name: '🌆 ESCENAS', ch: Array.from({ length: 8 }, (_, i) => `~🌆 Escena ${i + 1}`) },
+      { since: 2, name: '🌙 ZONA CHILL', ch: ['#👾 chat-chill|Para hablar tranquilos, sin prisas', '~👾 Chill 1', '~👾 Chill 2', '~👾 Chill 3', '~👾 Chill 4'] },
       { since: 3, name: '🚨 CORPORACIONES', ch: ['!📣 anuncios-corporaciones||encLegal,eqLegal', '#🏛️ asuntos-internos|Quejas sobre la actuación de una corporación', '!👮 policía-nacional||j_cnp', '!🛡️ guardia-civil||j_gc', '!🚨 policía-municipal||j_pmm', '!🚑 summa-112||j_summa', '!👩‍🚒 bomberos||j_bomb', '!🦺 protección-civil||j_pc', '!🛣️ conservación-de-carreteras||j_cons', '!🪖 fae||j_fae'] },
       { since: 3, name: '📻 RADIOS', see: ['policia', 'sheriff', 'bomberos', 'ems', 'obras', 'jefe', ...corps(...CORPS.map((c) => c[0])), 'encLegal', 'eqLegal'], ch: ['~🚨 Radio conjunta', '~🚓 Radio CNP', '~🚓 Radio GC', '~🚓 Radio PMM', '~👩‍🚒 Radio bomberos', '~🚑 Radio SUMMA', '~🛻 Radio conservación'] },
       { name: '🚓 POLICÍA', see: ['policia', 'jefe', ...corps('cnp', 'pmm', 'gc')], ch: ['!📌 órdenes-policía', '#👮 chat-policía', '#🗃️ informes', '#🔎 búsqueda-y-captura', '~📻 Radio patrulla', '~🚁 Radio operativo'] },
-      { name: '🤠 SHERIFF', see: ['sheriff', 'jefe'], ch: ['!⭐ órdenes-sheriff', '#🤠 chat-sheriff', '~📻 Radio sheriff'] },
+      { since: 6, name: '🙋 Guardia civil', see: ['sheriff', 'jefe', ...corps('gc')], ch: ['!⭐ órdenes-guardia-civil||j_gc', '#🙋 guardia-civil', '~📻 Radio Guardia civil'] },
       { name: '🚒 EMERGENCIAS', see: ['bomberos', 'ems', 'jefe', ...corps('summa', 'bomb', 'pc')], ch: ['!🆘 avisos-emergencias', '#🔥 bomberos', '#🩺 sanitarios', '~📻 Radio emergencias'] },
       { name: '🔧 SERVICIOS', see: ['mecanico', 'obras', 'jefe', ...corps('cons')], ch: ['#🔧 taller-mecánico', '#🚧 obras-públicas', '~📻 Radio servicios'] },
       { name: '🥷 BANDAS', see: ['banda', 'encIlegal', 'eqIlegal'], ch: ['#🥷 chat-bandas', '#🗺️ territorios', '~🤫 Reunión bandas'] },
       { since: 3, name: '☠️ FACCIONES ILEGALES', ch: ['!📜 servidor-facciones-ilegales|Cómo entrar en su servidor|encIlegal,eqIlegal', '!📣 anuncios-fi||encIlegal,eqIlegal', '#💰 robos|Avisa de un robo y organiza la escena', '!☠️ ck|Personajes que han muerto para siempre|encIlegal,eqIlegal'] },
-      { since: 3, name: '🤝 ALIANZAS', ch: ['!📋 requisitos-alianzas', '!🤝 alianzas', '!📝 plantilla-alianzas|El mensaje que tiene que publicar el otro servidor'] },
-      { since: 3, name: '💸 DONACIONES', ch: ['!👤 comprar-pj|Personajes extra y cómo conseguirlos', '!🚀 boosteos|Gracias a quien mejora el servidor'] },
       { since: 3, name: '♨️ OTROS', ch: ['#💎 highlights|Las mejores jugadas y momentos', '!🗺️ mapa-erlc', '!♨️ horarios-de-apertura||encAper'] },
-      { ...help('#📢 denuncias|Cuenta qué pasó y adjunta pruebas'), add: { since: 3, ch: ['^🔨 Soporte 3', '^🔨 Soporte 4', '^🔨 Soporte 5'] } },
-      { since: 3, name: '⛔ MODERACIÓN', ch: ['!🔺 info-sanciones|Qué se sanciona y con cuánto', '!⛔ sanciones|Sanciones públicas'] },
-      { ...staffCat('#📋 revisar-whitelist'), see: [...TEAM.mod, ...TEAM.sop] }, { ...logsCat, see: TEAM.mod },
+      { ...staffCat('#📋 revisar-whitelist'), see: [...TEAM.mod, ...TEAM.sop] },
+      { name: '📡 REGISTROS', see: TEAM.mod, ch: ['!👀 logs|ASTRIX apunta aquí lo que pasa en el servidor', '!🚨 alertas-seguridad|Avisos de seguridad de ASTRIX'] },
     ],
   },
   {
@@ -203,13 +219,16 @@ const TEMPLATES = [
 const SEPS = ['┃', '・', '│', '»', '-', '', '┊〔{}〕'];
 const FRAMES = ['━━ {} ━━', '╭・{}', '【 {} 】', '▬▬ {} ▬▬', '{}', '{e}═══『{}』═══{e}'];
 /** Sube al añadir categorías o canales a las plantillas (con `since`): así se ofrecen a quien ya había personalizado la suya. */
-const VERSION = 5;
+const VERSION = 6;
 const STYLE = { sep: '┃', frame: '━━ {} ━━' };
 /** Con `{}` en el separador, el emoji va dentro; con `{e}` en el marco, el emoji va a los lados. */
 const join = (x, sep) => (!x.emoji ? x.label : sep.includes('{}') ? sep.replace('{}', () => x.emoji) + x.label : `${x.emoji}${sep}${x.label}`);
 const title = (x, frame) => frame.replace(/\{e?\}/g, (m) => (m === '{e}' ? x.emoji || '' : frame.includes('{e}') ? x.label : join(x, ' '))).slice(0, 100);
 /** Todos los nombres que puede tener según el estilo: sirve para reconocerlo en un servidor montado con otro. */
-const namesOf = (x, cat = false) => (cat ? FRAMES.map((f) => title(x, f)) : SEPS.map((s) => join(x, s).slice(0, 100)));
+const namesOf = (x, cat = false) => {
+  const was = WAS[`${x.emoji} ${x.label}`];
+  return [x, ...(was ? [cut(was)] : [])].flatMap((y) => (cat ? FRAMES.map((f) => title(y, f)) : SEPS.map((s) => join(y, s).slice(0, 100))));
+};
 
 /** Rellena `name` en roles, categorías y canales según el estilo. */
 function assemble({ roles, cats, style = STYLE }) {
@@ -222,7 +241,7 @@ function assemble({ roles, cats, style = STYLE }) {
 
 /** '🛬 bienvenidas' → { emoji, label } */
 const cut = (s) => { const i = s.indexOf(' '); return { emoji: s.slice(0, i), label: s.slice(i + 1) }; };
-const useOf = Object.fromEntries(Object.entries(USE).map(([path, name]) => [name, path]));
+const useOf = { ...ALSO, ...Object.fromEntries(Object.entries(USE).map(([path, name]) => [name, path])) };
 /** '!📜 normas|texto' → { emoji, label, type, ro, topic, max, use } */
 function channel(raw) {
   const [name, extra, write] = raw.slice(1).split('|');
@@ -231,6 +250,7 @@ function channel(raw) {
 }
 for (const t of TEMPLATES) {
   Object.assign(t, assemble({
+    style: t.style,
     roles: t.roles.map(([key, name, color, perms, hoist, since]) => ({ key, ...cut(name), color, perms, hoist, since: since || 1 })),
     cats: t.cats.map((c) => ({ ...cut(c.name), since: c.since || 1, see: c.see || null, ch: [...c.ch.map(channel), ...(c.add?.ch || []).map((x) => ({ ...channel(x), since: c.add.since }))] })),
   }));
