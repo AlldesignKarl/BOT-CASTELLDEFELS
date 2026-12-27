@@ -24,7 +24,7 @@ const PREMIUM_MODULES = {
   botProfile: 'Perfil del bot personalizado',
 };
 const PERKS = [
-  { icon: '🧩', title: 'Servidor montado con plantillas', text: 'Eliges una plantilla (roleplay, comunidad, gaming, tienda…) y ASTRIX crea los roles, las categorías y los canales con sus permisos. Se deshace con un botón.' },
+  { icon: '🧩', title: 'Servidor montado con plantillas', text: 'Eliges una plantilla (roleplay, negocio, comunidad, gaming, tienda…) y ASTRIX crea los roles, las categorías y los canales con sus permisos. Se deshace con un botón.' },
   { icon: '👥', title: 'Sin máximo de miembros', text: 'El plan gratis llega hasta 1.000 miembros por servidor. Con Premium no hay máximo, y la seguridad funciona siempre en los dos.' },
   { icon: '🎮', title: 'ER:LC en directo', text: 'Estado del servidor que se actualiza solo, jugadores, cola, registros del juego y comandos dentro del juego desde Discord.' },
   { icon: '🛡️', title: 'Escudo antirraid e IA', text: 'El escudo que frena estafas y spam masivo al momento, y la IA que vigila el chat y ayuda al staff. La seguridad (antinuke, antirraid, permisos, bots, alertas) es gratis para todos.' },

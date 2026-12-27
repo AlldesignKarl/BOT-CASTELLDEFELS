@@ -4,11 +4,12 @@ Referencia principal del proyecto. Se actualiza al terminar cada trabajo y tras 
 Repo público: aquí no van datos privados.
 
 ## CURRENT_STATE
-**Fecha:** 2026-12-27 · **Último cambio de código publicado:** `f9243a5` (web y bot 24 h) · **Sin subir:** nada
+**Fecha:** 2026-12-27 · **Último cambio de código publicado:** plantilla «Negocio» (el commit que trae esta línea) · **Sin subir:** nada
 
 **Funciona y está publicado:** todo lo de «Funcionalidades». Las pruebas son contra un Discord simulado; en Discord real lo confirma el usuario.
 
 **Lo último**
+- Plantilla «Negocio»: 18 categorías, 84 canales y 23 roles, con tipos de ticket propios (comprar, presupuesto, soporte, errores, pagos, alianzas, dirección) y un canal por tipo de registro.
 - Plan gratis hasta 1.000 miembros por servidor (`memberLimit.js`).
 - Plantillas: si Discord llega a su tope de roles (hasta 48 h), se monta el resto y los roles se ponen solos después.
 - Plantilla de rol: 29 categorías, 113 canales y 72 roles, en el orden que eligió el usuario. Las oficinas se llaman todas «Oficina».
@@ -23,7 +24,7 @@ Repo público: aquí no van datos privados.
 - Wispbyte gratis exige iniciar sesión cada 14 días. Si el bot 24 h se apaga, Vercel hace las revisiones cada minuto.
 - Las pruebas no están en el repo: se pierden al cerrarse la sesión (ver «Pruebas»).
 
-**Próximos pasos:** ninguno en marcha. Ideas ofrecidas y sin respuesta (no empezar sin un sí): animación del logo en la tarjeta de cada ticket, lista completa de servidores en «Creador», mensajes del bot en inglés, recordatorio para entrar en Wispbyte.
+**Próximos pasos:** ninguno en marcha. Ideas ofrecidas y sin respuesta (no empezar sin un sí): botón en las alertas para denunciar un bot malicioso a Discord, animación del logo en la tarjeta de cada ticket, lista completa de servidores en «Creador», mensajes del bot en inglés, recordatorio para entrar en Wispbyte.
 
 ## Objetivos
 Bot de Discord de seguridad y roleplay para muchos servidores, «el mejor bot de seguridad», con panel web, gratis de mantener y con un plan Premium que se vende con códigos. Lo usa Castelldefels RP (ER:LC), pero la marca es ASTRIX.
@@ -53,7 +54,7 @@ Node 22, CommonJS, discord.js 14, express 5, Postgres (Neon; PGlite en local y p
 
 ## Dónde está cada cosa (`src/bot/modules`)
 - **Seguridad:** `guard` (antinuke, antirraid, permisos, avisos), `modWatch` (auditoría), `instant` + `botRaid` (al instante), `brain` (decide banear o cerrar), `lockdown` + `freeze` (cierre), `honeypot` + `trapWatch`, `shield` (Premium), `blacklist` (global), `automod`, `backup`, `securityScan`, `secActions`, `secEvents`, `botOrder`.
-- **Plantillas:** `templatesData` (contenido, `VERSION`, `since` para novedades, `WAS` nombres antiguos), `templates` (montar, deshacer, lo que falta, `resumeLater`), `wipe` (borrar todo).
+- **Plantillas:** `templatesData` (contenido, `VERSION`, `since` para novedades, `WAS` nombres antiguos), `templates` (montar, deshacer, lo que falta, `resumeLater`), `t.tickets` (tipos de ticket de una plantilla: solo se ponen si el servidor no tenía panel ni tipos propios; `job.tix` los recuerda para deshacer y para cuando lleguen los roles), `wipe` (borrar todo).
 - **Comunidad:** `welcome`, `memberWatch`, `voiceWatch`, `birthdays`, `community` (sorteos, encuestas, eventos, estado), `suggestions`, `verification`, `rules`, `tickets`, `reports`, `requests`.
 - **Staff y rol:** `moderation`, `staff`, `shifts`, `documents`, `economy`, `erlc`, `pda`.
 - **IA:** `ai` (proveedor), `aiMod`, `aiStaff`. **Marca:** `botProfile`, `channelLook`. **Negocio:** `premium`, `memberLimit`, `donate`.

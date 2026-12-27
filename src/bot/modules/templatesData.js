@@ -34,6 +34,7 @@ const chill = (...extra) => ({ since: 2, name: '🌙 ZONA CHILL', ch: ['#🌙 ch
 const USE = {
   'logs.channel': '🗂️ registros', 'security.alertChannel': '🚨 alertas-seguridad', 'welcome.channel': '🛬 bienvenidas', 'goodbye.channel': '🛫 despedidas',
   'suggestions.channel': '💡 sugerencias', 'tickets.panelChannel': '🎫✨ abrir-ticket', 'rules.channel': '📜 normas', 'verification.channel': '✅ verificación',
+  'logs.modChannel': '🔨 registro-moderación', 'logs.memberChannel': '🚪 entradas-y-salidas', 'tickets.logChannel': '🎫 registro-tickets', 'voice.channel': '🔊 registro-voz',
   'honeypot.channel': '🚫 no-escribir', // canal trampa: se enciende solo al acabar de montar
 };
 
@@ -80,6 +81,31 @@ const RP_ROLES = [
   ['avisos', '🔔 Avisos de apertura', '#64748B', null, false],
 ];
 
+/** Plantilla de negocio. «dirEje» es la clave de quien dirige al staff: así ASTRIX trata a gerencia como moderación (ver TEAM). */
+const BIZ_ROLES = [
+  STAFF[0], ['socio', '🤝 Socio', '#E6B422', 'alta', true], STAFF[1], ['dirEje', '💼 Gerente', '#7C3AED', 'mod', true],
+  line('l_staff', 'EQUIPO'),
+  STAFF[2], STAFF[3], ['soporteP', '🦺 Soporte en prácticas', '#FFB347', null, true],
+  ['dev', '💻 Desarrollo', '#2D9C5A', null, true], ['disen', '🎨 Diseño', '#EC4899', null, true], ['ventas', '🛒 Ventas', '#F97316', null, true],
+  ['factu', '💶 Facturación', '#65A30D', null, true], ['marketing', '📈 Marketing', '#0EA5E9', null, true],
+  line('l_cli', 'CLIENTES'),
+  ['vip', '💎 Cliente VIP', '#A855F7', null, true], ['cliente', '🛍️ Cliente', '#14B8A6', null, true], ['partner', '🌐 Partner', '#38BDF8', null, true], ['beta', '🧪 Beta tester', '#94A3B8', null, false],
+  ['verif', '✅ Verificado', '#22C55E', null, false],
+  line('l_avi', 'AVISOS'),
+  ['avNov', '🔔 Novedades', '#CBD5E1', null, false], ['avOfe', '🔥 Ofertas', '#CBD5E1', null, false], ['avEst', '🟢 Estado del servicio', '#CBD5E1', null, false],
+];
+/** Tipos de ticket que se ponen al montarla, si el servidor aún tenía los de serie. [clave, emoji, nombre, descripción, roles que lo atienden, solo ellos, mensaje] */
+const ALTA = ['dueno', 'socio', 'admin'];
+const BIZ_TICKETS = [
+  ['comprar', '🛒', 'Comprar o contratar', 'Quiero uno de vuestros servicios', ['ventas'], false, 'Hola {user}, gracias por tu interés. Dinos qué quieres comprar y te decimos el precio, el plazo y cómo pagar.'],
+  ['presupuesto', '🧾', 'Presupuesto a medida', 'Algo especial, hecho para ti', ['ventas'], false, 'Hola {user}. Cuéntanos qué necesitas, para cuándo y tu presupuesto aproximado. Si tienes ejemplos, mándalos aquí.'],
+  ['soporte', '🔨', 'Soporte técnico', 'Ayuda con algo que ya tienes', [], false, 'Hola {user}. Explica qué te pasa, desde cuándo, y adjunta una captura. No mandes nunca contraseñas ni claves.'],
+  ['errores', '🐞', 'Reportar un error', 'Algo no funciona como debería', ['dev'], false, 'Hola {user}. Dinos qué hacías, qué esperabas y qué ha pasado. Una captura o un vídeo ayudan mucho.'],
+  ['pagos', '💶', 'Pagos y facturas', 'Cobros, facturas y devoluciones', [...ALTA, 'factu'], true, 'Hola {user}. Dinos qué compraste, cuándo y cuál es el problema. No mandes nunca los datos de tu tarjeta.'],
+  ['alianzas', '🤝', 'Alianzas y colaboraciones', 'Proponer algo juntos', ['marketing'], false, 'Hola {user}. Háblanos de tu proyecto, cuánta gente sois y qué propones.'],
+  ['direccion', '👑', 'Hablar con dirección', 'Quejas y temas privados', ALTA, true, 'Hola {user}. Este ticket solo lo ve dirección. Cuéntanos con tranquilidad.'],
+];
+
 const TEMPLATES = [
   {
     id: 'rp', icon: '🚓', name: 'Roleplay', color: '#3B82F6', scene: 'siren',
@@ -117,6 +143,33 @@ const TEMPLATES = [
       { since: 3, name: '♨️ OTROS', ch: ['#💎 highlights|Las mejores jugadas y momentos', '!🗺️ mapa-erlc', '!♨️ horarios-de-apertura||encAper'] },
       { ...staffCat('#📋 revisar-whitelist'), see: [...TEAM.mod, ...TEAM.sop] },
       { name: '📡 REGISTROS', see: TEAM.mod, ch: ['!👀 logs|ASTRIX apunta aquí lo que pasa en el servidor', '!🚨 alertas-seguridad|Avisos de seguridad de ASTRIX'] },
+    ],
+  },
+  {
+    id: 'negocio', icon: '💼', name: 'Negocio', color: '#14B8A6', scene: 'robot',
+    desc: 'Para vender un bot, una web o cualquier servicio: catálogo, tickets de compra y soporte, zona de clientes, oficinas, equipo y registros.',
+    roles: BIZ_ROLES,
+    style: { sep: '┃', frame: '{e}═══『{}』═══{e}' },
+    tickets: BIZ_TICKETS,
+    cats: [
+      { name: '🍯 HONEYPOT', ch: ['#🚫 no-escribir|⛔ Canal trampa: NO escribas aquí. Quien escriba será sancionado automáticamente.'] },
+      { name: '🛬 BIENVENIDAS', ch: ['!🛬 bienvenidas|¿Quién acaba de aterrizar?', '!🛫 despedidas|Buen viaje a quien se va', '#✅ verificación'] },
+      { name: '👑 OFICINAS', ch: ['^👑 Oficina', '^👑 Oficina', '^💼 Oficina', '^💼 Oficina', '~🪑 Espera oficinas'] },
+      { name: '📢 INFORMACIÓN', ch: ['!📣 anuncios', '!📜 normas|Las reglas del servidor. Léelas antes de empezar', '!📄 términos-y-garantías|Condiciones, garantía y devoluciones', '!❓ preguntas-frecuentes', '!👥 nuestro-equipo|Quién es quién', '!🕐 horario-de-atención', '!🔗 enlaces|Web, redes y contacto'] },
+      { name: '🛒 SERVICIOS', ch: ['!🛒 catálogo|Todo lo que ofrecemos', '!💰 precios', '!🔥 ofertas', '!🧭 cómo-comprar|El proceso, paso a paso', '!💳 métodos-de-pago', '!🖼️ trabajos-hechos|Lo que ya hemos entregado'] },
+      { name: '🚀 PRODUCTO', ch: ['!🚀 novedades|Lo nuevo, y lo que viene', '!🔨 actualizaciones|Qué cambia en cada versión', '!🟢 estado-del-servicio|Si todo funciona o hay una avería', '!📖 guías|Cómo usarlo', '#🤖 pruébalo|Prueba aquí los comandos'] },
+      { ...help('#🐞 reportar-errores|Qué ha pasado, cuándo, y una captura'), add: { since: 1, ch: ['^🔨 Soporte 3'] } },
+      { name: '⭐ OPINIONES', ch: ['#⭐ opiniones|Cuenta qué tal tu experiencia', '#💡 sugerencias', '!📊 encuestas|Vota y decide', '!🎁 sorteos'] },
+      { name: '💬 COMUNIDAD', ch: ['#💬 general', '#👋 preséntate', '#📸 fotos', '~🛋️ Sala de estar', '~🎧 Música'] },
+      { name: '🤝 ALIANZAS', ch: ['!📋 requisitos-alianzas', '!🤝 alianzas', '!📝 plantilla-alianzas|El mensaje que tiene que publicar el otro servidor'] },
+      { name: '🛍️ CLIENTES', see: ['cliente', 'vip', 'ventas', 'soporte'], ch: ['!📌 avisos-clientes||ventas', '#💬 chat-clientes', '!📥 descargas|Archivos y enlaces de tu compra|ventas', '~📞 Llamada con clientes'] },
+      { name: '💎 CLIENTES VIP', see: ['vip', 'ventas'], ch: ['!💎 ventajas-vip||ventas', '#🥂 chat-vip', '~💎 Sala VIP'] },
+      { name: '📦 VENTAS', see: ['ventas', 'factu'], ch: ['#📦 pedidos-pendientes', '#✅ pedidos-entregados', '#🧾 presupuestos', '#💼 chat-ventas', '~📞 Llamada de ventas'] },
+      { name: '💻 DESARROLLO', see: ['dev', 'disen'], ch: ['#📋 tareas|Qué hay que hacer y quién lo lleva', '#💻 chat-desarrollo', '#🎨 diseño', '#🧪 pruebas', '#🐞 errores-por-arreglar', '~💻 Sala de desarrollo'] },
+      { name: '📈 MARKETING', see: ['marketing', 'disen'], ch: ['#📅 publicaciones|Qué se publica y cuándo', '#🧠 ideas', '#🤝 colaboraciones'] },
+      { name: '💶 DIRECCIÓN', see: ['factu'], ch: ['#💼 chat-dirección', '#💶 cuentas|Ingresos y gastos', '#📝 contratos', '~🤝 Junta'] },
+      { ...staffCat('#🎓 formación|Guías para quien empieza'), see: ['dirEje', 'mod', 'soporte', 'soporteP'] },
+      { name: '📡 REGISTROS', see: ['dirEje', 'mod'], ch: ['!🗂️ registros|ASTRIX apunta aquí lo que pasa en el servidor', '!🔨 registro-moderación|Baneos, expulsiones y mensajes bloqueados', '!🚪 entradas-y-salidas', '!🎫 registro-tickets|Tickets cerrados, con su conversación', '!🔊 registro-voz|Quién entra y sale de los canales de voz', '!🚨 alertas-seguridad|Avisos de seguridad de ASTRIX'] },
     ],
   },
   {

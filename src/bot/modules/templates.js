@@ -351,7 +351,7 @@ async function build(client, gid, { id, by = null, ms = 40_000, onStep = null, s
         const wanted = auto ? new Set(pending(prev).map((k) => `r.${k}`)) : null;
         const keys = [...t.roles.map((r) => `r.${r.key}`).filter((k) => !next.roles[k.slice(2)]), ...t.cats.flatMap((c, ci) => [String(ci), ...c.ch.map((_, i) => `${ci}.${i}`)]).filter((k) => !have.cats[k] && !have.chans[k])];
         Object.assign(next, have, {
-          add: true, later0: !!pending(prev).length, config: prev?.config || null, ...(prev ? leftover(prev, have, now) : {}),
+          add: true, later0: !!pending(prev).length, config: prev?.config || null, tix: prev?.tix || null, ...(prev ? leftover(prev, have, now) : {}),
           foreign: [...Object.values(have.cats), ...Object.values(have.chans)].filter((x) => !own.has(x)),
           skip: keys.filter((k) => (wanted && !wanted.has(k)) || off.has(k) || (!k.startsWith('r.') && off.has(k.split('.')[0]))),
         });
@@ -551,6 +551,21 @@ async function armTrap(gid, set, job) {
   }
 }
 
+/** Los tipos de ticket de serie, tal como los guarda la configuración. */
+const stockTickets = () => require('../../config/schema').modules.find((m) => m.key === 'tickets').fields.find((f) => f.key === 'categories').default;
+const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Tipos de ticket propios de la plantilla: solo si el servidor no usaba los tickets, o para completar los que puso ella (roles que llegan después). */
+async function ticketTypes(gid, cfg, job, fresh) {
+  const list = find(job.tpl)?.tickets;
+  const cur = cfg.tickets.categories;
+  if (!list || !(job.tix ? sameJson(cur, job.tix) : fresh && sameJson(cur, stockTickets()))) return;
+  const { loadConfig, patchModule } = require('../../config');
+  const own = (keys) => keys.map((k) => job.roles[k]).filter((id) => id && job.own.includes(id));
+  await patchModule(gid, 'tickets', { categories: list.map(([key, emoji, name, description, roles, only, welcomeMessage]) => ({ key, name, emoji, description, access: only ? 'custom' : 'staff', viewRoles: own(roles), welcomeMessage })) });
+  job.tix = (await loadConfig(gid)).tickets.categories;
+}
+
 /** Rellena los ajustes de ASTRIX que estaban vacíos. Devuelve lo que ha puesto, para poder deshacerlo. */
 async function connect(gid, t, job, before) {
   const { loadConfig, patchModule } = require('../../config');
@@ -582,13 +597,15 @@ async function connect(gid, t, job, before) {
   if (!mods.honeypot && !safe.length && job.later0 && cfg.honeypot?.channel && cfg.honeypot.channel === byUse.get(TRAP) && want['general.adminRoles'].length) mods.honeypot = { exemptRoles: want['general.adminRoles'] };
   if (!mods.honeypot && safe.some((x) => want['general.adminRoles'].includes(x)) && want['general.adminRoles'].some((x) => !safe.includes(x))) grow('honeypot', 'exemptRoles', safe, want['general.adminRoles']);
   if (mods.logs && !cfg.logs.enabled) mods.logs.enabled = true; // vienen apagados: sin esto el canal nuevo se quedaría vacío
+  await ticketTypes(gid, cfg, job, mods.tickets?.panelChannel);
   for (const [m, partial] of Object.entries(mods)) await patchModule(gid, m, { ...partial, ...more[m] });
   return mods;
 }
 
-async function disconnect(gid, mods) {
+async function disconnect(gid, mods, tix) {
   const { loadConfig, patchModule } = require('../../config');
   const cfg = await loadConfig(gid);
+  if (tix && sameJson(cfg.tickets.categories, tix)) await patchModule(gid, 'tickets', { categories: stockTickets() });
   for (const [m, partial] of Object.entries(mods || {})) {
     const back = {};
     for (const [f, v] of Object.entries(partial)) if (Array.isArray(v)) { const cur = cfg[m]?.[f] || []; if (cur.some((x) => v.includes(x))) back[f] = cur.filter((x) => !v.includes(x)); } else if (JSON.stringify(cfg[m]?.[f]) === JSON.stringify(v)) back[f] = v === true ? false : null;
@@ -606,7 +623,7 @@ async function undo(client, gid, { by = null, ms = 40_000, onStep = null } = {})
     if (!job) throw new Error('No hay ninguna plantilla que deshacer.');
     await require('./botOrder').ensure(client, gid, { fresh: job.status !== 'undoing' });
     await schedule(gid, null);
-    if (job.status !== 'undoing') { job.status = 'undoing'; job.failed = []; await disconnect(gid, job.config); job.config = null; }
+    if (job.status !== 'undoing') { job.status = 'undoing'; job.failed = []; await disconnect(gid, job.config, job.tix); job.config = null; job.tix = null; }
     job.wait = 0;
     await saveJob(gid, job);
     const rest = restFor(client);
