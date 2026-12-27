@@ -292,6 +292,7 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
   const who = { ownerId: guild.ownerId, botId };
   const out = [];
   const nukeEvents = new Map(); // uid → [{ kind, t, target, n }]
+  const tell = []; // avisos: después de frenar a todos
   // Lo que no se puede dar sin ser de confianza (a una persona o a un rol) y lo que no puede tener @everyone
   const grantMask = (s.adminGuard ? ADMIN : 0n) | (s.dangerPerms ? DANGER_ROLE : 0n);
   const everyoneMask = (s.adminGuard ? ADMIN : 0n) | (s.dangerPerms ? DANGER_EVERYONE : 0n);
@@ -483,17 +484,26 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
     const wrecked = !!(counts.channelDelete || counts.roleDelete);
     if (wrecked) lines.push(s.nukeRestore !== false ? '♻️ Voy a recuperar los canales y roles borrados con la copia de seguridad.' : '♻️ Recupera lo borrado en Panel → Seguridad → «Copia de seguridad».');
     if (!res.ok) lines.push('👉 El rol del bot tiene que estar **por encima** de los roles de esa persona (Ajustes del servidor → Roles: arrastra el rol del bot arriba del todo).');
-    await alert(client, cfg, {
-      gid,
-      title: '🚨 Antinuke: alguien está destrozando el servidor',
-      kind: 'nuke',
-      uid,
-      acts: !res.ok ? ['ban', 'kick', 'mute'] : s.nukeAction === 'ban' ? ['unban', 'trust'] : (res.kicked || s.nukeAction === 'kick') ? ['ban', 'trust'] : ['ban', 'roles', 'trust'],
-      head: head('INTENTO DE NUKE', `ID ${uid}`, res.ok ? 'ATACANTE NEUTRALIZADO' : 'NO SE HA PODIDO FRENAR', res.ok),
-      lines,
+    const o = { type: 'nuke', uid, counts, res, wrecked, messy: !!(counts.channelCreate || counts.webhooks), t0: Math.min(...all.map((x) => x.t)), said: relevant.filter((e) => e.user_id === uid && e.reason).at(-1)?.reason };
+    out.push(o);
+    tell.push(async () => {
+      o.bot = !!(client.users?.cache?.get(uid)?.bot ?? (await require('./blacklist').whoIs(client, uid).catch(() => null))?.bot);
+      if (o.bot) {
+        o.origin = await require('./origin').trace(client, gid, uid, o);
+        lines.splice(3, 0, ...require('./origin').lines(o.origin));
+      }
+      await alert(client, cfg, {
+        gid,
+        title: '🚨 Antinuke: alguien está destrozando el servidor',
+        kind: 'nuke',
+        uid,
+        acts: !res.ok ? ['ban', 'kick', 'mute'] : s.nukeAction === 'ban' ? ['unban', 'trust'] : (res.kicked || s.nukeAction === 'kick') ? ['ban', 'trust'] : ['ban', 'roles', 'trust'],
+        head: head('INTENTO DE NUKE', `ID ${uid}`, res.ok ? 'ATACANTE NEUTRALIZADO' : 'NO SE HA PODIDO FRENAR', res.ok),
+        lines,
+      });
     });
-    out.push({ type: 'nuke', uid, counts, res, wrecked, messy: !!(counts.channelCreate || counts.webhooks) });
   }
+  for (const f of tell) await f();
   // Se lo cuenta al cerebro de seguridad (decide si es un ataque grave y hay que cerrar el servidor)
   const KIND = { nuke: 'nuke', bot: 'bot', 'admin-grant': 'admin', 'perm-grant': 'admin', 'admin-role': 'admin', 'perm-role': 'admin' };
   for (const o of out) {
@@ -501,13 +511,16 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
     await require('./brain').signal(client, gid, cfg, { kind: KIND[o.type], actor: o.uid, banned: o.type === 'nuke' && o.res?.ok && cfg.security.nukeAction === 'ban', detail: o.type === 'nuke' ? Object.entries(o.counts || {}).map(([k, v]) => `${v} ${KIND_LABEL[k]}`).join(', ') : o.type }, { now })
       .catch((e) => console.error('[cerebro]', e?.message || e));
   }
+  for (const o of out.filter((x) => x.type === 'nuke' && x.res?.ok)) {
+    await require('./liveStats').stopped(gid, { botId: o.bot ? o.uid : null });
+  }
   // Lo aprenden los demás servidores (aparte: no retrasa la respuesta a otro atacante)
   for (const o of out) {
     const bl = require('./blacklist');
     const weight = o.type === 'nuke' && bl.weigh(o.counts);
     if (!weight) continue;
     const what = ['channelDelete', 'roleDelete', 'bans'].filter((k) => o.counts[k]).map((k) => `${o.counts[k]} ${KIND_LABEL[k]}`).join(', ');
-    const job = bl.evidence(client, { gid, gname: guild.name, ownerId: guild.ownerId, cfg, uid: o.uid, weight, what: `Ataque al servidor: ${what}` }).catch((e) => console.error('[lista negra]', e?.message || e));
+    const job = bl.evidence(client, { gid, gname: guild.name, ownerId: guild.ownerId, cfg, uid: o.uid, weight, origin: o.origin, what: `Ataque al servidor: ${what}` }).catch((e) => console.error('[lista negra]', e?.message || e));
     if (process.env.VERCEL) await job;
   }
   if (s.nukeClean !== false) {
@@ -940,6 +953,7 @@ async function raidCheck(client, gid, cfg, humans, removed, now, deadline = Date
         '➜ 🚚 **¿Es gente vuestra?** Panel → Seguridad → «Modo mudanza».',
       ],
     });
+    if (first.done) await require('./liveStats').stopped(gid);
     await drainRaid(client, gid, cfg, { now, deadline });
   } else if (first.done || first.failed.length) {
     console.log(`[seguridad] cierre por raid en ${gid}: ${first.done} más`);

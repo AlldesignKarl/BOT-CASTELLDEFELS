@@ -218,6 +218,7 @@
   }
 
   async function route() {
+    if (checking) return null;
     closePickers();
     const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
     // /inicio: la presentación de ASTRIX, para invitar a gente. Sale siempre, también con la sesión abierta
@@ -341,6 +342,103 @@
     ['mask', '168,85,247', 'Bot con tu marca', 'Nombre, foto y banner propios en tu servidor. ⭐ Premium'],
   ];
 
+  // ───────────────────────── Comprobación de seguridad (una vez cada 30 días por navegador; ver src/web/check.js) ─────────────────────────
+  let checking = false;
+  function humanCheck() {
+    const root = document.documentElement;
+    if (!root.dataset.check) return Promise.resolve();
+    checking = true;
+    return new Promise((done) => {
+      const bar = h('i');
+      const say = h('span.ck-say', { role: 'status', 'aria-live': 'polite' }, 'Pulsa para continuar');
+      const btn = h('button.ck-btn', { type: 'button' }, h('span.ck-box'), h('span.ck-txt', h('b', 'Soy una persona'), say), h('span.ck-bar', bar));
+      const box = h('div.ck',
+        h('div.ck-top', langSwitch()),
+        h('div.ck-card',
+          h('div.ck-radar', { 'aria-hidden': 'true' }, h('span.ck-sweep'), emblem()),
+          h('h1', 'Comprobación de seguridad'),
+          h('p', 'Antes de entrar, ASTRIX comprueba que no eres un programa automático. Tarda un momento.'),
+          btn,
+          h('small', '🔒 No se guarda ningún dato tuyo. Solo te lo pedirá una vez al mes en este navegador.')));
+      const state = (k, text) => { box.dataset.state = k; say.textContent = text; };
+      const run = async () => {
+        btn.disabled = true;
+        bar.style.width = '4%';
+        state('run', 'Comprobando tu navegador…');
+        let w = null;
+        try {
+          const q = await api('GET', '/check');
+          const s = await new Promise((ok, ko) => {
+            w = new Worker(`/comprobar.js?v=${root.dataset.check}`);
+            w.onerror = () => ko(new Error('Tu navegador no ha podido hacer la comprobación. Prueba con otro.'));
+            w.onmessage = ({ data }) => { if (data.s) ok(data.s); else bar.style.width = `${Math.round((data.done / q.parts) * 100)}%`; };
+            w.postMessage(q);
+          });
+          await api('POST', '/check', { c: q.c, s });
+          state('ok', 'Verificado');
+          await new Promise((r) => { setTimeout(r, 650); });
+          delete root.dataset.check;
+          checking = false;
+          done();
+        } catch (e) {
+          bar.style.width = '0';
+          state('bad', e.message || 'No se ha podido comprobar. Vuelve a intentarlo.');
+          btn.disabled = false;
+        } finally { w?.terminate(); }
+      };
+      btn.addEventListener('click', run);
+      $app.replaceChildren(box);
+    });
+  }
+  /** Quien venía de «Entrar» o «Añadir a Discord» sigue solo hacia allí. */
+  function resume() {
+    const to = new URLSearchParams(location.search).get('ir') || '';
+    if (!/^\/(login|invite)(\?[^#]*)?$/.test(to)) return false;
+    history.replaceState(null, '', '/inicio');
+    location.href = to;
+    return true;
+  }
+
+  // ───────────────────────── Cifras en directo de la portada ─────────────────────────
+  const STAT_ICONS = {
+    servers: '<rect x="2.5" y="4" width="19" height="7" rx="1.6"/><rect x="2.5" y="13" width="19" height="7" rx="1.6"/><path class="cut" d="M14.5 7.5h.01M17.8 7.5h.01M14.5 16.5h.01M17.8 16.5h.01"/>',
+    users: '<circle cx="12" cy="9.4" r="3.3"/><path d="M6.2 19.5a5.8 5.8 0 0 1 11.6 0z"/><circle cx="5" cy="7.2" r="2.3"/><circle cx="19" cy="7.2" r="2.3"/><path d="M1 14.8a4.2 4.2 0 0 1 6.1-3.6 7.5 7.5 0 0 0-2.4 3.6zM23 14.8a4.2 4.2 0 0 0-6.1-3.6 7.5 7.5 0 0 1 2.4 3.6z"/>',
+    channels: '<path d="M2.5 18.5V6.3c0-1 .8-1.8 1.8-1.8h4.5l2 2.2h6.4c1 0 1.8.8 1.8 1.8v1H7.3c-.8 0-1.5.5-1.8 1.2z"/><path d="M7.4 11h14.2c.6 0 1 .6.8 1.1l-2.5 6.6c-.2.5-.6.8-1.1.8H4.1z"/>',
+    blacklist: '<path class="line" d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM6 6l12 12"/>',
+    raids: '<path d="M12 2.2l8.3 3v6.1c0 5-3.4 8.7-8.3 10.5-4.9-1.8-8.300-5.500-8.300-10.500V5.200z"/>',
+    bots: '<rect x="4" y="7.500" width="16" height="12.500" rx="3"/><rect x="11" y="2.800" width="2" height="5" rx="1"/><rect x="1.200" y="11" width="2" height="5.500" rx="1"/><rect x="20.800" y="11" width="2" height="5.500" rx="1"/><path class="cut" d="M8.800 12.300h.01M15.200 12.300h.01"/><path class="cut thin" d="M8.500 16.500h7"/>',
+    ping: '<rect x="2" y="17" width="2.800" height="4" rx="1"/><rect x="6.300" y="14" width="2.800" height="7" rx="1"/><rect x="10.600" y="10.500" width="2.800" height="10.500" rx="1"/><rect x="14.900" y="7" width="2.800" height="14" rx="1"/><rect x="19.200" y="3" width="2.800" height="18" rx="1"/>',
+    up: '<circle cx="12" cy="12" r="9.500"/><path class="cut thin" d="M12 6.800V12l3.300 2"/>',
+  };
+  const STATS = [['servers', 'Servidores'], ['users', 'Usuarios'], ['channels', 'Canales'], ['blacklist', 'Lista negra'], ['raids', 'Raids detenidos'], ['bots', 'Bots maliciosos'], ['ping', 'Ping'], ['up', 'Tiempo activo']];
+  function liveStats() {
+    const cells = {};
+    const pill = h('span.ls-pill', h('i'), h('span', 'En directo'));
+    const box = h('section.ls', { 'aria-label': 'ASTRIX en directo' }, h('div.ls-head', pill),
+      h('div.ls-grid', STATS.map(([k, name], i) => {
+        cells[k] = h('b', { translate: 'no' }, '···');
+        return h('div.ls-card', { style: `--i:${i}` }, h('i.ls-dot'), h('span.ls-ico', { 'aria-hidden': 'true', html: `<svg viewBox="0 0 24 24">${STAT_ICONS[k]}</svg>` }), cells[k], h('span', name));
+      })));
+    const upText = (since) => {
+      const m = Math.max(0, Math.floor((Date.now() - since) / 60_000));
+      const d = Math.floor(m / 1440);
+      const hh = Math.floor((m % 1440) / 60);
+      return [d ? `${d}d` : '', d || hh ? `${hh}h` : '', `${m % 60}m`].filter(Boolean).join(' ');
+    };
+    const load = async () => {
+      let s;
+      try { s = await (await fetch('/api/stats')).json(); if (s.error) throw new Error(s.error); } catch { if (cells.servers.textContent === '···') box.remove(); return; }
+      const put = (k, v) => { if (cells[k].textContent === v) return; const first = cells[k].textContent === '···'; cells[k].textContent = v; if (first) countUp(cells[k]); };
+      for (const k of ['servers', 'users', 'channels', 'blacklist', 'raids', 'bots']) put(k, s[k] === null ? '—' : fmtNum(s[k]));
+      put('ping', s.ping ? `${s.ping} ms` : '—');
+      put('up', s.since ? upText(s.since) : '—');
+      box.classList.toggle('on', !!s.on);
+    };
+    load();
+    const t = setInterval(() => { if (!box.isConnected) clearInterval(t); else if (!document.hidden) load(); }, 60_000);
+    return box;
+  }
+
   function renderLanding() {
     const err = new URLSearchParams(location.search).get('error');
     const errors = {
@@ -387,14 +485,9 @@
           h('div.trust', h('span', 'Actúa en segundos'), h('span', 'Inicio de sesión seguro con Discord'), h('span', 'Funciona 24/7')),
           h('div#setup')),
         h('div.stage3d', { 'aria-hidden': 'true' },
-          h('div.s-ring'), h('div.s-ring.two'), h('div.s-floor'),
-          art('verify', 's-main'),
-          art('tickets', 's-sat s1'), art('coins', 's-sat s2'), art('giveaway', 's-sat s3'), art('siren', 's-sat s4'), art('trophy', 's-sat s5'))),
-      h('div.l-stats',
-        h('div.l-stat', h('b.grad-text', { 'data-count': '1' }, '12'), h('span', 'protecciones activas a la vez')),
-        h('div.l-stat', h('b.grad-text', '< 1 s'), h('span', 'en reaccionar a un ataque')),
-        h('div.l-stat', h('b.grad-text', '24/7'), h('span', 'vigilando, aunque no estés')),
-        h('div.l-stat', h('b.grad-text', '0-100'), h('span', 'nota de seguridad del servidor'))),
+          h('div.s-ring'), h('div.s-ring.two'), h('div.s-ring.three'), h('div.s-sweep'),
+          h('img.s-logo', { src: '/brand-logo', alt: '', draggable: 'false' }))),
+      liveStats(),
       (() => {
         const tags = ['💣 Antinuke', '🚪 Antirraid', '🛡️ Escudo antiestafas', '🍯 Canal trampa', '🎭 Antisuplantación', '👑 Permisos peligrosos', '⚙️ Ajustes protegidos', '🤖 Bots no autorizados', '🔒 Cierre de emergencia', '🧒 Cuentas nuevas', '🔍 Escáner con nota', '🔗 Enlaces maliciosos'];
         const row = () => tags.map((t) => h('span.tag', h('i'), t));
@@ -1297,7 +1390,14 @@
       const why = h('textarea.input', { rows: 3, maxlength: 300, placeholder: 'Opcional: le llega por privado' });
       return modal('Rechazar la apelación', h('div.field', h('label', 'Respuesta'), why), { okText: 'Rechazar', danger: true, onOk: call('POST', `/creator/blacklist/${e.id}/reject`, () => ({ why: why.value }), 'Apelación rechazada') }).then((ok) => { if (ok) reload(); });
     };
-    const evs = (e) => h('ul.bl-ev', e.ev.slice(-5).map((x) => h('li', h('b', { translate: 'no' }, x.gname), ' · ', h('span', x.what), ' · ', blDate(x.at))));
+    // Quién está detrás de un bot: solo lo que dice Discord; lo demás se marca como pista o como «no se sabe»
+    const person = (p) => [h('b', { translate: 'no' }, p.name), ' ', h('code', { translate: 'no' }, p.id)];
+    const who = (x) => (x.by === undefined ? null : h('div.bl-from',
+      h('div', h('span', '👤 Quién lo metió:'), ' ', x.by ? [person(x.by), ' · ', blDate(x.by.at)] : h('span', x.denied ? 'ASTRIX no tiene permiso para ver el registro de auditoría de ese servidor' : 'Discord ya no lo guarda (solo 45 días)')),
+      h('div', h('span', x.order && !x.order.sure ? '🔎 Pista, justo antes escribió un comando:' : '🎮 Quién le dio la orden:'), ' ', x.order ? [person(x.order), x.order.cmd ? [' · ', h('code', { translate: 'no' }, x.order.cmd)] : null] : h('span', 'No se sabe: Discord no lo dice')),
+      x.said ? h('div', h('span', '📝 El bot dejó escrito:'), ' ', h('span', { translate: 'no' }, `«${x.said}»`)) : null,
+      x.out ? h('div', x.out === 'ban' ? '⛔ Baneado en ese servidor' : x.out === 'out' ? '👢 Ya no está en ese servidor' : '⚠️ Sigue dentro de ese servidor: sube el rol de ASTRIX arriba del todo') : null));
+    const evs = (e) => h('ul.bl-ev', e.ev.slice(-5).map((x) => h('li', h('b', { translate: 'no' }, x.gname), ' · ', h('span', x.what), ' · ', blDate(x.at), who(x))));
     const mode = h('select.input', [['nunca', 'Nunca: los reviso todos yo'], ['dos', 'Si el bot ataca 2 servidores de dueños distintos (recomendado)'], ['siempre', 'Al primer ataque de un bot']].map(([v, l]) => h('option', { value: v, selected: v === a.mode }, l)));
     mode.addEventListener('change', () => call('POST', '/creator/blacklist/mode', () => ({ mode: mode.value }), 'Guardado')().catch((e) => { mode.value = a.mode; toast(e.message, 'error'); }));
     const appeals = a.on.filter((e) => e.appeal);
@@ -1310,7 +1410,7 @@
       a.wait.length ? a.wait.map((e) => h('div.don-claim', h('div.grow', h('div.bl-who', blWho(e), e.verified ? h('span.badge.ok', 'Verificado por Discord') : null, e.wasSafe ? h('span.badge', 'Ya lo diste por bueno') : null), evs(e)),
         h('div.don-claim-b', h('button.btn.small.danger', { onclick: () => put(e) }, 'Banear en todos'), h('button.btn.small', { onclick: () => clear(e, true) }, 'Está bien')))) : h('p.muted', 'Nada por revisar.'),
       h('div.section-label', 'En la lista', h('span', String(a.on.length))),
-      a.on.length ? h('div.bl-list', a.on.map((e) => h('div.bl-row', h('div.grow', h('div.bl-who', blWho(e)), h('small', e.reason), h('small', `${blDate(e.at)} · ${e.by === 'auto' ? 'Automático' : 'Añadido por ti'} · Baneado en ${e.bans} servidor(es)`)), h('button.btn.small', { onclick: () => clear(e) }, 'Quitar')))) : h('p.muted', 'Todavía no hay nadie en la lista.'));
+      a.on.length ? h('div.bl-list', a.on.map((e) => h('div.bl-row', h('div.grow', h('div.bl-who', blWho(e)), h('small', e.reason), h('small', `${blDate(e.at)} · ${e.by === 'auto' ? 'Automático' : 'Añadido por ti'} · Echado de ${e.bans} servidor(es)`), e.ev.length ? evs(e) : null), h('button.btn.small', { onclick: () => clear(e) }, 'Quitar')))) : h('p.muted', 'Todavía no hay nadie en la lista.'));
   }
 
   // ───────── Donaciones a ASTRIX ─────────
@@ -3583,5 +3683,5 @@
     setTimeout(() => dot.remove(), 650);
   });
 
-  route();
+  humanCheck().then(() => { if (!resume()) route(); });
 })();

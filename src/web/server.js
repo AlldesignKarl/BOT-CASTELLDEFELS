@@ -515,6 +515,15 @@ function createApp() {
     res.json({ ok: true, setup, creators, cron, trap, bot24h, site: { main: mainOrigin(), login: await authBase(req).catch(() => null), ...(fixed ? { fixed } : {}) } });
   });
 
+  // Cifras de la portada: públicas. Vercel las guarda 30 s, así mil visitas cuentan como una
+  app.get('/api/stats', rateLimit({ windowMs: 60_000, limit: 60 }), async (req, res) => {
+    const s = await require('../bot/modules/liveStats').read().catch((err) => { console.error('[cifras]', err.message); return null; });
+    if (!s) return res.status(503).set('Cache-Control', 'no-store').json({ error: 'No disponible' });
+    return res.set('Cache-Control', 'public, max-age=0, s-maxage=30, stale-while-revalidate=300').json(s);
+  });
+  const human = require('./check').create({ secret: sessionSecret(), secure });
+  human.mount(app);
+
   app.use(session({
     name: secure ? '__Host-castell' : 'castell.sid',
     store: new DbStore(),
@@ -530,7 +539,7 @@ function createApp() {
   let botGuildsCache = { at: 0, list: [] }; // servidores donde está el bot (caché corta)
   const deniedUntil = new Map(); // "usuario:servidor" -> hasta cuándo no se vuelve a comprobar (no tiene permiso)
   const authLimit = rateLimit({ windowMs: 60_000, limit: 20 });
-  app.get('/login', authLimit, async (req, res) => {
+  app.get('/login', authLimit, human.need, async (req, res) => {
     if (!process.env.CLIENT_ID) await discord.ensureUser().catch(() => {});
     if (!clientSecret || !clientId()) return res.status(500).send('Faltan CLIENT_ID o CLIENT_SECRET en la configuración. Mira la guía de instalación.');
     const base = await authBase(req);
@@ -636,7 +645,7 @@ function createApp() {
     res.redirect('/');
   }));
 
-  app.get('/invite', async (req, res) => {
+  app.get('/invite', human.need, async (req, res) => {
     // Se invita SIEMPRE al bot del DISCORD_TOKEN (aunque CLIENT_ID fuera de otra aplicación)
     const bot = await discord.ensureUser().catch(() => null);
     const inviteId = bot?.id || clientId();
@@ -1953,7 +1962,7 @@ function createApp() {
   // Versión del diseño: cambia con cada cambio de styles.css / app.js, así el navegador nunca usa uno viejo
   const assetVersion = crypto.createHash('sha256')
     .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js')))
-    .update(fs.readFileSync(path.join(pub, 'i18n.js'))).update(fs.readFileSync(path.join(pub, 'i18n', 'en.json')))
+    .update(fs.readFileSync(path.join(pub, 'comprobar.js'))).update(fs.readFileSync(path.join(pub, 'i18n.js'))).update(fs.readFileSync(path.join(pub, 'i18n', 'en.json')))
     .digest('hex').slice(0, 10);
   const indexHtml = fs.readFileSync(path.join(pub, 'index.html'), 'utf8')
     .replace('href="/styles.css"', `href="/styles.css?v=${assetVersion}"`)
@@ -1962,7 +1971,9 @@ function createApp() {
   const sendIndex = (req, res) => {
     res.set('Cache-Control', 'no-cache'); // la página siempre se comprueba: así carga la versión nueva al momento
     const base = require('../bot/utils/storedImages').publicBase() || '';
-    res.type('html').send(indexHtml.replace('content="/banner/astrix.gif"', `content="${base}/banner/astrix.gif"`));
+    // data-check: a este navegador le falta la comprobación de seguridad (la pinta app.js; Discord lee la página igual)
+    const page = human.passed(req) ? indexHtml : indexHtml.replace('<html lang="es"', `<html lang="es" data-check="${assetVersion}"`);
+    res.type('html').send(page.replace('content="/banner/astrix.gif"', `content="${base}/banner/astrix.gif"`));
   };
   // Animación del privado de bienvenida (vista previa del panel)
   app.get('/banner/astrix.gif', (_req, res) => {

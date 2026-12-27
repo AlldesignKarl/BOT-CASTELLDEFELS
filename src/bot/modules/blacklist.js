@@ -78,10 +78,11 @@ function weigh(counts = {}) {
 }
 
 /** ASTRIX acaba de frenar a `uid` en un servidor: se apunta y, si toca, se confirma. */
-async function evidence(client, { gid, gname, ownerId, cfg, uid, what, weight }) {
+async function evidence(client, { gid, gname, ownerId, cfg, uid, what, weight, origin = null }) {
   if (!isId(uid) || !weight || cfg?.security?.blacklistShare === false || await untouchable(client, uid)) return null;
   const u = await whoIs(client, uid);
   if (u.gone || (!u.bot && weight !== 'strong')) return null;
+  const from = u.bot ? { ...(origin || await require('./origin').trace(client, gid, uid)), out: await require('./origin').where(client, gid, uid) } : {};
   const m = await mode();
   let turnedOn = false;
   const e = await edit(uid, (old) => {
@@ -89,7 +90,7 @@ async function evidence(client, { gid, gname, ownerId, cfg, uid, what, weight })
     if (old?.status === 'on') return null;
     // Ya se revisó y estaba bien: no se vuelve a molestar en un mes, y nunca más entra solo
     if (old?.status === 'safe' && now - old.doneAt < 30 * DAY) return null;
-    const ev = [...(old?.ev || []).filter((x) => x.gid !== gid), { gid, gname: clean(gname, 100) || gid, owner: ownerId || null, what: clean(what, 160), weight, at: now }].slice(-20);
+    const ev = [...(old?.ev || []).filter((x) => x.gid !== gid), { gid, gname: clean(gname, 100) || gid, owner: ownerId || null, what: clean(what, 160), weight, at: now, ...from }].slice(-20);
     const owners = new Set(ev.filter((x) => x.weight === 'strong' && x.owner).map((x) => x.owner)).size;
     const auto = u.bot && !u.verified && !old?.wasSafe && old?.status !== 'safe' && weight === 'strong' && (m === 'siempre' || (m === 'dos' && owners >= 2));
     turnedOn = auto;
@@ -119,7 +120,8 @@ async function tellCreator(client, e, appeal = null) {
     color: appeal ? 0x38BDF8 : 0xEF4444,
     title: appeal ? '📨 Alguien apela la lista negra' : e.status === 'on' ? '⛔ Nuevo baneo global automático' : '🔎 Un ataque por revisar',
     description: appeal ? `**${e.name}** (\`${e.id}\`)\n\n${clean(appeal.text, 900)}` : `**${e.name}** (\`${e.id}\`) ${e.bot ? '· 🤖 bot' : '· 👤 persona'}\n${e.status === 'on' ? 'Ha atacado y ASTRIX lo ha añadido a la lista.' : 'ASTRIX lo ha frenado. **No se banea en más sitios hasta que tú lo digas.**'}`,
-    fields: !appeal && last ? [{ name: '📝 Qué ha hecho', value: last.what || '—' }, { name: '🏰 Dónde', value: [...new Set(e.ev.map((x) => x.gname))].slice(-5).join(', ').slice(0, 1000) }] : undefined,
+    fields: !appeal && last ? [{ name: '📝 Qué ha hecho', value: last.what || '—' }, { name: '🏰 Dónde', value: [...new Set(e.ev.map((x) => x.gname))].slice(-5).join(', ').slice(0, 1000) },
+      ...(e.bot && last.by !== undefined ? [{ name: '🕵️ Quién está detrás', value: require('./origin').lines(last).join('\n').slice(0, 1000) }] : [])] : undefined,
     ...image(), footer: { text: 'ASTRIX Security · Lista negra global' },
   };
   const owners = (await require('./premium').ownerIds(client).catch(() => [])).slice(0, 3);
@@ -219,8 +221,30 @@ async function spread(client, id, { ms = 20_000 } = {}) {
   return { left: left.length };
 }
 
+const looked = new Map(); // «servidor:bot» → cuándo se miró por última vez
+/** Completa lo que falta de los bots apuntados: quién lo metió y si sigue en el servidor que atacó. */
+async function fill(client) {
+  const now = Date.now();
+  const jobs = [];
+  for (const e of (await all()).values()) {
+    if (!e.bot || e.status === 'safe') continue;
+    for (const x of e.ev || []) {
+      if (x.weight === 'report' || !isId(x.gid) || (x.out !== undefined && x.out !== 'in')) continue;
+      if (now - (looked.get(`${x.gid}:${e.id}`) || 0) > 10 * 60_000) jobs.push({ id: e.id, x });
+    }
+  }
+  const origin = require('./origin');
+  for (const { id, x } of jobs.slice(0, 3)) {
+    looked.set(`${x.gid}:${id}`, now);
+    const more = { out: await origin.where(client, x.gid, id), ...(x.by === undefined ? await origin.trace(client, x.gid, id, { t0: x.at }) : {}) };
+    if (more.out === x.out) continue;
+    await edit(id, (e) => (e ? { ...e, ev: e.ev.map((y) => (y.gid === x.gid && y.at === x.at ? { ...y, ...more } : y)) } : null));
+  }
+}
+
 /** Sigue los repartos que se quedaron a medias (lo llama el bot 24 h y el cron). */
 async function resume(client, { ms = 10_000 } = {}) {
+  await fill(client).catch((err) => console.error('[lista negra] origen', err?.message || err));
   const e = [...(await all()).values()].find((x) => x.status === 'on' && (x.todo === null || x.todo?.length));
   return e ? spread(client, e.id, { ms }) : null;
 }
@@ -364,10 +388,10 @@ async function view(cfg, { creator = false } = {}) {
     here: { on: active(cfg), action: s.blacklist, news: s.blacklistNews !== false, share: s.blacklistShare !== false },
   };
   if (creator) {
-    const full = (e) => ({ ...pub(e), verified: !!e.verified, wasSafe: !!e.wasSafe, by: e.by, bans: (e.bans || []).length, left: (e.todo || []).length, appeal: e.appeal && !e.appeal.state ? { name: e.appeal.name, uid: e.appeal.uid, text: e.appeal.text, at: e.appeal.at } : null, ev: (e.ev || []).map((x) => ({ gname: x.gname, what: x.what, at: x.at, weight: x.weight })) });
+    const full = (e) => ({ ...pub(e), verified: !!e.verified, wasSafe: !!e.wasSafe, by: e.by, bans: new Set([...(e.bans || []), ...(e.ev || []).filter((x) => x.out === 'ban' || x.out === 'out').map((x) => x.gid)]).size, left: (e.todo || []).length, appeal: e.appeal && !e.appeal.state ? { name: e.appeal.name, uid: e.appeal.uid, text: e.appeal.text, at: e.appeal.at } : null, ev: (e.ev || []).map((x) => ({ gname: x.gname, what: x.what, at: x.at, weight: x.weight, by: x.by, denied: !!x.denied, order: x.order || null, said: x.said || null, out: x.out || null })) });
     out.admin = { mode: await mode(), wait: list.filter((e) => e.status === 'wait').sort((a, b) => b.ev.length - a.ev.length || b.at - a.at).slice(0, 100).map(full), on: on.slice(0, 200).map(full) };
   }
   return out;
 }
 
-module.exports = { evidence, weigh, onJoins, scan, spread, resume, add, clear, report, lookup, appeal, rejectAppeal, view, setMode, mode, active, get, REASON, _reset() { memo = null; } };
+module.exports = { all, whoIs, evidence, weigh, onJoins, scan, spread, resume, add, clear, report, lookup, appeal, rejectAppeal, view, setMode, mode, active, get, REASON, fill, _reset() { memo = null; looked.clear(); } };

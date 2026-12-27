@@ -186,6 +186,7 @@ async function respond(client, gid, cfg, ev, list, now) {
       analysis ? `\n🤖 **Análisis de la IA:**\n${analysis.slice(0, 1000)}` : null,
     ],
   }).catch(() => false);
+  if (out.lock?.ok || out.banned) await require('./liveStats').stopped(gid);
   const logs = require('./logs');
   await logs.send(client, gid, [{ cat: 'moderation', embed: logs.card({
     color: 0xEF4444,

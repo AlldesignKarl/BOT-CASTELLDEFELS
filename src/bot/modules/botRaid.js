@@ -84,6 +84,7 @@ async function onMessage(client, msg, cfg) {
   } else res = await guard.neutralize(client, msg.guild, cfg, uid, `raid con un bot (${what})`);
   const n = await wipe(client, list);
   if (!res.ok) acted.set(key, now + 10 * 60_000); // no se le ha podido echar: al menos se le sigue borrando
+  const origin = ext ? null : await require('./origin').trace(client, gid, uid, { t0: list[0].t });
   await guard.alert(client, cfg, {
     gid,
     title: ext ? '🧩 Raid con una app externa' : '🤖 Raid con un bot del servidor',
@@ -97,14 +98,16 @@ async function onMessage(client, msg, cfg) {
       '',
       `➜ ⚡ **Resultado:** ${res.text}`,
       `➜ 🧹 **Mensajes borrados:** ${n}`,
+      ...require('./origin').lines(origin),
       ext ? '💡 Para que nadie pueda: Panel → Seguridad → Escáner → «Arreglar» le quita a @everyone el permiso «Usar aplicaciones externas».' : null,
       res.ok ? null : '👉 Sube el rol de ASTRIX arriba del todo (Ajustes del servidor → Roles).',
     ],
   });
   await require('./brain').signal(client, gid, cfg, { kind: 'bot', actor: uid, banned: !ext && res.ok, detail: `raid con ${ext ? 'una app externa' : 'un bot'}: ${what}` })
     .catch((e) => console.error('[cerebro]', e?.message || e));
+  if (res.ok) await require('./liveStats').stopped(gid, { botId: ext ? null : uid });
   // Solo el @everyone repetido es una señal clara: un bot normal puede mandar el mismo texto a varios canales
-  require('./blacklist').evidence(client, { gid, gname: msg.guild?.name, ownerId: msg.guild?.ownerId, cfg, uid, weight: pings >= 2 ? 'strong' : 'weak', what: `Raid de mensajes: ${what}` })
+  require('./blacklist').evidence(client, { gid, gname: msg.guild?.name, ownerId: msg.guild?.ownerId, cfg, uid, weight: pings >= 2 ? 'strong' : 'weak', origin, what: `Raid de mensajes: ${what}` })
     .catch((e) => console.error('[lista negra]', e?.message || e));
   return { uid, ext: !!ext, res, deleted: n };
 }

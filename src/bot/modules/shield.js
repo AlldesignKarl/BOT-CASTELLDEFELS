@@ -336,6 +336,7 @@ async function scan(client, gid, cfg, messages, { memberRoles, isExemptUser, now
         timestamp: new Date(now).toISOString(),
         footer: { text: `🛡️ ${brand.name} Security · Escudo antirraid` },
       }, { gid, ping: true, banner: await securityAttachment('raid') });
+      if (!res?.error) await require('./liveStats').stopped(gid);
     }
   }
   return { threats, found: found.length };

@@ -347,6 +347,7 @@ async function announceMany(client, gid, cfg, st, all, { getGuild, now }) {
   await logs.send(client, gid, [{ cat: 'moderation', embed: logs.card({
     color: 0xED4245, title: `🍯 Canal trampa · ataque en masa: ${count}`, lines: [`⚖️ ${act.done} · 📍 <#${h.channel}>`, names || null, ...extra], who: brand.name, at: now,
   }) }], cfg).catch(() => {});
+  if (ok.length) await require('./liveStats').stopped(gid);
   return { punished: ok.length, results, mass: true };
 }
 
