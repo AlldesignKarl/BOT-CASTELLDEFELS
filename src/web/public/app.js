@@ -782,6 +782,7 @@
       h('div.page-head',
         h('div', h('h1.page-title', 'Tus servidores'), h('p.page-sub', 'Elige un servidor para configurar el bot. Solo salen los servidores que puedes administrar.')),
         h('div.page-actions',
+          h('a.btn.small', { href: '/inicio', target: '_blank', rel: 'noopener' }, 'Web de ASTRIX ↗'),
           h('button.btn.small', { onclick: () => runDiag(diagBox), title: 'Comprobar con Discord que todo está bien puesto' }, '🔍 Comprobar'),
           h('button.btn.small', { onclick: refresh, title: 'Volver a cargar la lista de servidores' }, '🔄 Actualizar'))),
       bot ? h('div.bot-strip',
@@ -901,6 +902,9 @@
       h('div.side-search', search),
       h(`a.side-link.don-link${state.page === 'donate' ? '.active' : ''}`, { 'data-search': 'donaciones donar apoyar astrix', onclick: () => { closeSide(); go(`#/g/${G.guild.id}/donate`); } },
         h('div.tile.sm.g-donate', h('span.don-heart', '💙')), h('span', 'Donaciones'), G.supporter ? h('span.don-badge.mini', { style: `--dc:${G.supporter.color}` }, G.supporter.name) : h('span.don-pill', 'Apoyar')),
+      // En otra pestaña: así no se pierde lo que se esté cambiando en el panel
+      h('a.side-link.web-link', { href: '/inicio', target: '_blank', rel: 'noopener', 'data-search': 'web de astrix pagina inicio presentacion', onclick: closeSide },
+        h('div.tile.sm', emblem()), h('span', 'Web de ASTRIX'), h('span.web-go', { 'aria-hidden': 'true' }, '↗')),
       h('div.side-group', 'Panel'),
       link('overview', '🏠', 'Resumen', 'Configuración'),
       link('cmdlist', '⌨️', 'Lista de comandos', 'Configuración'),

@@ -1730,3 +1730,7 @@ h1, h2, h3 { color: #fff; }
   .news-top { padding-inline: 18px; } .news ul { padding: 0 14px; } .news-foot { padding: 14px; } .news h2 { font-size: 26px; }
 }
 @media (prefers-reduced-motion: reduce) { .x-wave, .x-dust, .x-ring, .x-pill i, .ls-dot, .news { animation: none !important; } .x-ring { transform: scale(.8); } .landing .reveal { opacity: 1; transform: none; } }
+/* Enlace a la web desde el menú del panel */
+.side-link.web-link { margin-bottom: 6px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .126); }
+.web-link .tile .emblem { width: 100%; height: 100%; border-radius: inherit; box-shadow: none; }
+.web-go { margin-left: auto; color: var(--muted); font-weight: 700; }
