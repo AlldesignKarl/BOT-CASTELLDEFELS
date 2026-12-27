@@ -10,7 +10,7 @@ const { lib, rgba, fitText, cleanText, roundRect, fetchImage, drawCover } = requ
 const { spacedText, loadDefaultPhoto } = require('./premium');
 
 const ASSETS = path.join(__dirname, '..', '..', '..', 'assets');
-const cache = new Map();
+const cache = require('./bitmaps').bitmapCache();
 async function asset(canvasLib, name) {
   if (cache.has(name)) return cache.get(name);
   let img = null;

@@ -1917,7 +1917,7 @@ function createApp() {
   for (const [url, dir] of [['/art', 'heroes'], ['/art/scene', 'scenes']]) app.use(url, express.static(path.join(__dirname, '..', '..', 'assets', dir), { maxAge: '7d', fallthrough: true, index: false }));
   // Cabeceras generales de ASTRIX (las usa /ayuda y la portada)
   const ASTRIX_BANNERS = {
-    portada: { scene: 'verify', title: 'El bot de rol que protege tu servidor', subtitle: 'Seguridad, tickets, economía, sorteos y más', serverName: null, label: 'ASTRIX', eyebrow: 'Bot de Discord', pills: [['GRATIS', '#22C55E'], ['ES · EN']] },
+    portada: { scene: 'verify', title: 'El bot de seguridad que protege tu servidor', subtitle: 'Seguridad, tickets, economía, sorteos y más', serverName: null, label: 'ASTRIX', eyebrow: 'Bot de Discord', pills: [['GRATIS', '#22C55E'], ['ES · EN']] },
     ayuda: { serverName: null, scene: 'help', title: '¿En qué te ayudo?', subtitle: 'Elige una categoría y pulsa un comando', label: 'ASTRIX', eyebrow: 'Centro de ayuda', accent: '#FF6A1F' },
     // Muestras de la portada: el mismo diseño que manda el bot, con datos inventados
     sorteo: { scene: 'giveaway', title: 'Vehículo VIP + 50.000 €', subtitle: 'Pulsa el botón y participa', eyebrow: 'Sorteo', pills: [['1 PREMIO', '#EC4899'], ['GRATIS']] },
@@ -1961,11 +1961,12 @@ function createApp() {
   });
   // Versión del diseño: cambia con cada cambio de styles.css / app.js, así el navegador nunca usa uno viejo
   const assetVersion = crypto.createHash('sha256')
-    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js')))
+    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js')))
     .update(fs.readFileSync(path.join(pub, 'comprobar.js'))).update(fs.readFileSync(path.join(pub, 'i18n.js'))).update(fs.readFileSync(path.join(pub, 'i18n', 'en.json')))
     .digest('hex').slice(0, 10);
   const indexHtml = fs.readFileSync(path.join(pub, 'index.html'), 'utf8')
     .replace('href="/styles.css"', `href="/styles.css?v=${assetVersion}"`)
+    .replace('src="/logo3d.js"', `src="/logo3d.js?v=${assetVersion}"`)
     .replace('src="/app.js"', `src="/app.js?v=${assetVersion}"`)
     .replace('src="/i18n.js"', `src="/i18n.js?v=${assetVersion}"`);
   const sendIndex = (req, res) => {

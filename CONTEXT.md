@@ -4,12 +4,15 @@ Referencia principal del proyecto. Se actualiza al terminar cada trabajo y tras 
 Repo público: aquí no van datos privados.
 
 ## CURRENT_STATE
-**Fecha:** 2026-12-27 · **Último cambio de código publicado:** cifras reales, comprobación de seguridad, quién está detrás de un bot y fondo negro (el commit que trae esta línea) · **Sin subir:** nada
+**Fecha:** 2026-12-27 · **Último cambio de código publicado:** más seguridad con menos memoria, web y panel en azul y blanco, logo en 3D y anuncio de novedades (el commit que trae esta línea) · **Sin subir:** nada
 
 **Funciona y está publicado:** todo lo de «Funcionalidades». Las pruebas son contra un Discord simulado; en Discord real lo confirma el usuario.
 
 **Lo último**
-- Portada: logo de ASTRIX en grande con radar (antes, un escudo verde) y 8 cifras reales (`/api/stats`). Fondo de web y panel casi negro (`#050506`).
+- Seguridad nueva: el antinuke también frena silenciar en masa, renombrar canales y roles (los deja como estaban), borrar emojis y quitar reglas del AutoMod (las repone); raids lentos de cuentas hechas en serie; tokens y webhooks pegados en un chat; enlaces disfrazados; aviso si a ASTRIX le bajan el rol o le quitan permisos.
+- Memoria del bot 24 h con 2.000 miembros, 60 entradas de golpe: pico de 373 MB a 266–282 MB (medido con el Discord simulado).
+- Web: titular «El bot de seguridad…», logo en 3D que gira y se puede arrastrar, menú fijo, azul y blanco. Anuncio con las novedades al entrar, una vez por navegador.
+- Portada con 8 cifras reales (`/api/stats`). Fondo de web y panel casi negro (`#050506`).
 - Comprobación de seguridad al entrar en la web, una vez por navegador cada 30 días.
 - Lista negra global: ya no se avisa a los servidores donde el bot nunca estuvo.
 - Lista negra global: quién metió al bot atacante, quién le dio la orden (si Discord lo deja ver) y si sigue baneado donde atacó. Las fichas antiguas se completan solas con el bot 24 h.
@@ -35,8 +38,9 @@ Repo público: aquí no van datos privados.
 Bot de Discord de seguridad y roleplay para muchos servidores, «el mejor bot de seguridad», con panel web, gratis de mantener y con un plan Premium que se vende con códigos. Lo usa Castelldefels RP (ER:LC), pero la marca es ASTRIX.
 
 ## Decisiones vigentes
-- **Marca:** ASTRIX, sin «Castelldefels» en web ni bot. Fondo negro muy oscuro en web y panel, animaciones, logo que se pixela y se recompone.
+- **Marca:** ASTRIX, sin «Castelldefels» en web ni bot. Fondo negro muy oscuro en web y panel; letras y botones en azul y blanco. El dorado es solo de Premium y donaciones; ámbar y rojo, solo avisos. Animaciones, logo que se pixela y se recompone.
 - **Alojamiento gratis:** Vercel (panel, comandos, botones) + Wispbyte (bot 24 h) + Neon. Descartados los que piden tarjeta. No gastar de más: la base de datos tiene que poder dormir, por eso el bot 24 h guarda en memoria y Vercel le avisa de los cambios (`link.js`).
+- **Memoria del bot 24 h:** el alojamiento gratis tiene poca. Nada nuevo puede guardar listas sin límite ni dibujar varias imágenes a la vez (`bitmaps.js`, límites en `src/bot/index.js`).
 - **La seguridad es gratis y no se para nunca.** Premium: plantillas, ER:LC, escudo antirraid e IA, economía, PDA, perfil del bot y sin máximo de miembros.
 - **Máximo del plan gratis:** 1.000 miembros. Al pasarse: aviso al dueño, 7 días seguidos y se paran solo bienvenida, despedida, cumpleaños, voz, sorteos, encuestas y sugerencias. Sin máximo: Premium, servidores del creador, los que ya tenían ASTRIX el 2026-12-27 a las 12:00 UTC y los que él elija.
 - **Acciones en masa** (montar, deshacer, borrar todo, recuperar): bloqueadas hasta que ASTRIX esté por encima de los bots que podrían banearlo (`botOrder.js`). Se hizo porque otro bot lo baneó en todas partes.
@@ -62,12 +66,13 @@ Node 22, CommonJS, discord.js 14, express 5, Postgres (Neon; PGlite en local y p
 - **Panel** (`src/web/public`): `app.js` (una sola página, crea el HTML con `h()`), `styles.css`, `i18n.js` + `i18n/en.json` (JSON en una línea; `{0}`, `{1}` para lo variable).
 
 ## Dónde está cada cosa (`src/bot/modules`)
-- **Seguridad:** `guard` (antinuke, antirraid, permisos, avisos), `modWatch` (auditoría), `instant` + `botRaid` (al instante), `brain` (decide banear o cerrar), `lockdown` + `freeze` (cierre), `honeypot` + `trapWatch`, `shield` (Premium), `blacklist` (global), `origin` (quién metió al bot y quién dio la orden), `automod`, `backup`, `securityScan`, `secActions`, `secEvents`, `botOrder`.
+- **Seguridad:** `guard` (antinuke, antirraid, permisos, avisos), `modWatch` (auditoría), `instant` + `botRaid` (al instante), `brain` (decide banear o cerrar), `lockdown` + `freeze` (cierre), `honeypot` + `trapWatch`, `shield` (Premium), `blacklist` (global), `origin` (quién metió al bot y quién dio la orden), `automod`, `backup`, `securityScan`, `secActions`, `secEvents`, `botOrder`, `leakGuard` (claves en el chat), `selfGuard` (ASTRIX se vigila a sí mismo; solo con el bot 24 h).
 - **Plantillas:** `templatesData` (contenido, `VERSION`, `since` para novedades, `WAS` nombres antiguos), `templates` (montar, deshacer, lo que falta, `resumeLater`), `t.tickets` (tipos de ticket de una plantilla: solo se ponen si el servidor no tenía panel ni tipos propios; `job.tix` los recuerda para deshacer y para cuando lleguen los roles), `wipe` (borrar todo).
 - **Comunidad:** `welcome`, `memberWatch`, `voiceWatch`, `birthdays`, `community` (sorteos, encuestas, eventos, estado), `suggestions`, `verification`, `rules`, `tickets`, `reports`, `requests`.
 - **Staff y rol:** `moderation`, `staff`, `shifts`, `documents`, `economy`, `erlc`, `pda`.
 - **IA:** `ai` (proveedor), `aiMod`, `aiStaff`. **Marca:** `botProfile`, `channelLook`. **Negocio:** `premium`, `memberLimit`, `donate`. **Web:** `liveStats` (cifras), `src/web/check.js` + `public/comprobar.js` (comprobación de seguridad).
-- **Imágenes:** `src/bot/utils` (`scene`, `premium`, tarjetas `*Card`), escenas y fuentes en `assets`.
+- **Portada:** `renderLanding` en `app.js`, `public/logo3d.js` (WebGL sin librerías; si el navegador no puede, sale la imagen). Anuncio: `NEWS` en `app.js`; para uno nuevo, cambiar `id`, `until` y la lista.
+- **Imágenes:** `src/bot/utils` (`bitmaps`: fondos que se sueltan solos y cola para dibujar de una en una; `scene`, `premium`, tarjetas `*Card`), escenas y fuentes en `assets`.
 
 ## Detalles que cuesta redescubrir
 - Canales en `templatesData`: `#` texto, `!` texto donde solo escribe el staff, `~` voz, `^` voz donde solo entra el staff; tras `|`, el tema y los roles que también escriben.
@@ -84,7 +89,7 @@ Seguridad completa con copia y recuperación, niveles y centro de control · lis
 
 ## Pruebas
 - En el repo: `npm run check` (comandos y configuración).
-- Las demás se crearon en la carpeta temporal de la sesión, no en el repo: un Discord simulado (`mock-discord.js`) y un archivo por tema: `tpltest` (`PART=a…n`), `limittest`, `sweep` (todos los comandos, `PART=0/4…3/4`), `cmdtest`, `sectest`, `newsec`, `segtest`, `fasttrap`, `crontest`, `voicetest`, `donatetest`, `bltest`, `v7test`, `checktest`, `origintest`; en modo Vercel hace falta la cookie de la comprobación (`okcookie`); panel: `secui` y `langtest`; con Postgres real: `botraid`, `freeze24`, `nuke24`, `bot24` (tarda unos 7 min a propósito).
+- Las demás se crearon en la carpeta temporal de la sesión, no en el repo: un Discord simulado (`mock-discord.js`) y un archivo por tema: `tpltest` (`PART=a…n`), `limittest`, `sweep` (todos los comandos, `PART=0/4…3/4`), `cmdtest`, `sectest`, `newsec`, `segtest`, `fasttrap`, `crontest`, `voicetest`, `donatetest`, `bltest`, `v7test`, `checktest`, `origintest`, `plus` (seguridad nueva), `ramtest` (memoria), `v8test` (portada y anuncio), `nuke24`, `botraid`, `bot24` (más de 5 min); en modo Vercel hace falta la cookie de la comprobación (`okcookie`); panel: `secui` y `langtest`; con Postgres real: `botraid`, `freeze24`, `nuke24`, `bot24` (tarda unos 7 min a propósito).
 - Si ya no existen: levantar un servidor HTTP que imite la API de Discord, apuntar `DISCORD_API_URL` a él, `DATA_DIR=':memory:'` y usar `api/index.js`.
 
 ## Publicar

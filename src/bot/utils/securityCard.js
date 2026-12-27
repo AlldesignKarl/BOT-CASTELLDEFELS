@@ -61,7 +61,7 @@ async function securityCard(kind, opts = {}) {
   if (cache.has(key)) return cache.get(key);
   let buf = null;
   try { buf = await draw(kind, opts); } catch (err) { console.error('[securityCard]', err?.message); buf = null; }
-  if (cache.size > 60) cache.delete(cache.keys().next().value);
+  if (cache.size > (process.env.VERCEL ? 60 : 12)) cache.delete(cache.keys().next().value);
   cache.set(key, buf);
   return buf;
 }

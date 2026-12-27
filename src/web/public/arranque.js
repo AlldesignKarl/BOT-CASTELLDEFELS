@@ -119,8 +119,8 @@ module.exports = async function start({ url, code, dir = process.cwd() }) {
   /** Enciende una versión. Se resuelve con true si llega a conectar con Discord. */
   let fails = 0;
   const run = (sha) => new Promise((ok) => {
-    const c = spawn(node, ['--max-old-space-size=320', 'src/index.js', '--companion'], {
-      cwd: file(`v-${sha}`), env: { ...process.env, ...readEnv(ENV), NODE_ENV: 'production', ASTRIX_VERSION: sha.slice(0, 7) }, stdio: ['ignore', 'pipe', 'pipe'],
+    const c = spawn(node, ['--max-old-space-size=320', '--max-semi-space-size=8', 'src/index.js', '--companion'], {
+      cwd: file(`v-${sha}`), env: { MALLOC_ARENA_MAX: '2', ...process.env, ...readEnv(ENV), NODE_ENV: 'production', ASTRIX_VERSION: sha.slice(0, 7) }, stdio: ['ignore', 'pipe', 'pipe'],
     });
     child = c;
     const timer = setTimeout(() => ok(false), READY_MS);

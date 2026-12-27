@@ -284,7 +284,9 @@ function photoBackdrop(ctx, img, W, H, accent, { gray = false } = {}) {
  * opts: { kind: 'welcome'|'goodbye', avatarUrl, title, name, subtitle, background, accent,
  *         serverName, serverIcon, memberCount, date, userId }
  */
-async function memberCard(opts) {
+/** De una en una: si entra mucha gente de golpe, no se dibujan todas a la vez. */
+const memberCard = (opts) => require('./bitmaps').inTurn(() => drawMemberCard(opts));
+async function drawMemberCard(opts) {
   if (opts.style !== 'pase') return photoMemberCard(opts);
   const canvasLib = lib();
   if (!canvasLib) return null;

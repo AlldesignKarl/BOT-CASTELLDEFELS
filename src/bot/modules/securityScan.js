@@ -126,6 +126,8 @@ async function scan(client, gid, cfg, { premium = null } = {}) {
     if (!s.dangerPerms) off.push('permisos peligrosos');
     if (!s.serverGuard) off.push('ajustes del servidor');
     if (!s.impersonation) off.push('antisuplantación');
+    if (s.leakGuard === false) off.push('borrado de claves');
+    if (s.raidClones === false) off.push('raids lentos');
     if (off.length) add(off.some((x) => /antinuke|bots|Administrador/.test(x)) ? 'critical' : 'risk', '🧩', 'Hay protecciones apagadas', `Apagadas: ${off.join(', ')}.`);
     else add('ok', '✅', 'Todas las protecciones de Seguridad están encendidas');
     if (!guard.alertChannel(cfg)) add('risk', '📍', 'No hay canal de alertas', 'Sin él no te enteras de lo que hace el bot. Elige uno en Seguridad.');

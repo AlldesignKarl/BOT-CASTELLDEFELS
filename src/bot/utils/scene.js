@@ -21,13 +21,12 @@ const SCENES = {
   stage: '#FFFFFF', cake: '#EC4899', tree: '#22C55E', rocket: '#38BDF8', star: '#FFB020', heart: '#EC4899', voice: '#22C55E',
 };
 
-const cache = new Map();
+const cache = require('./bitmaps').bitmapCache();
 async function asset(file) {
   if (cache.has(file)) return cache.get(file);
   const canvasLib = lib();
   let img = null;
   try { if (canvasLib) img = await canvasLib.loadImage(fs.readFileSync(path.join(ROOT, file))); } catch { img = null; }
-  if (cache.size > 24) cache.delete(cache.keys().next().value);
   cache.set(file, img);
   return img;
 }
@@ -138,7 +137,7 @@ async function drawHero(ctx, name, cx, cy, size, { glow = SCENES[name], rot = 0,
 }
 
 /** Escenario vacío (peana y aro de neón) teñido con un color, para ponerlo encima de una foto. */
-const stageCache = new Map();
+const stageCache = require('./bitmaps').bitmapCache(7, 2);
 async function tintedStage(accent, second) {
   const key = `${accent}|${second}`;
   if (stageCache.has(key)) return stageCache.get(key);
@@ -162,7 +161,6 @@ async function tintedStage(accent, second) {
   f.addColorStop(1, 'rgb(255,255,255)');
   c.fillStyle = f;
   c.fillRect(0, 0, img.width, img.height);
-  if (stageCache.size > 6) stageCache.delete(stageCache.keys().next().value);
   stageCache.set(key, cv);
   return cv;
 }

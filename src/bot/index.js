@@ -6,7 +6,7 @@
  *    tickets borrados y tareas programadas. Los comandos los atiende Vercel.
  *  - Todo en uno en tu propio PC/servidor (sin Vercel): también atiende los comandos.
  */
-const { Client, GatewayIntentBits, Partials, Events, ActivityType } = require('discord.js');
+const { Client, GatewayIntentBits, Partials, Events, ActivityType, Options } = require('discord.js');
 const { loadConfig, getConfig } = require('../config');
 const core = require('./core');
 const welcome = require('./modules/welcome');
@@ -15,6 +15,7 @@ const tickets = require('./modules/tickets');
 const logs = require('./modules/logs');
 const modWatch = require('./modules/modWatch');
 const link = require('./modules/link');
+const selfGuard = require('./modules/selfGuard');
 const db = require('../database');
 
 /** Versión del código (para verla en el panel). */
@@ -23,11 +24,19 @@ function version() {
   try { return require('child_process').execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: __dirname, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { return null; }
 }
 
+/**
+ * Lo que discord.js guarda en memoria. Los mensajes (200 por canal si no se dice nada) no los vuelve a leer nadie:
+ * cada uno se revisa al llegar y se suelta. Miembros, roles y canales sí hacen falta para la seguridad.
+ */
+const MEMORY = Object.fromEntries(['MessageManager', 'ReactionManager', 'ReactionUserManager', 'PresenceManager', 'GuildScheduledEventManager',
+  'StageInstanceManager', 'ThreadMemberManager', 'AutoModerationRuleManager', 'GuildInviteManager', 'GuildBanManager', 'GuildStickerManager',
+  'BaseGuildEmojiManager', 'GuildEmojiManager', 'ApplicationCommandManager'].map((k) => [k, 0]));
+
 function startScheduler(client) {
   // Aviso a Vercel cada minuto: mientras llegue, allí no se hacen las revisiones (ver modules/link.js)
   const v = version();
   const info = () => ({ v, ...require('./modules/liveStats').gateway(client), guilds: client.guilds.cache.size, ping: Math.max(0, Math.round(client.ws.ping)), mem: Math.round(process.memoryUsage().rss / 1048576), up: Math.round(process.uptime()), dm: welcome.dmReport([...client.guilds.cache.keys()]) });
-  const beat = () => link.beat(info());
+  const beat = () => { require('./utils/bitmaps').tidy(); return link.beat(info()); };
   setInterval(beat, 60_000);
   beat();
   let stopping = false;
@@ -91,6 +100,7 @@ async function startBot() {
         ...(withContent ? [GatewayIntentBits.MessageContent] : []),
       ],
       partials: [Partials.GuildMember, Partials.User, Partials.Channel, Partials.Message],
+      makeCache: Options.cacheWithLimits({ ...Options.DefaultMakeCacheSettings, ...MEMORY }),
       allowedMentions: { parse: ['users', 'roles'], repliedUser: false },
       ...(process.env.DISCORD_API_URL ? { rest: { api: process.env.DISCORD_API_URL } } : {}), // solo para pruebas
     });
@@ -109,6 +119,7 @@ async function startBot() {
       for (const guild of c.guilds.cache.values()) {
         await loadConfig(guild.id).catch((e) => console.error('[config]', e?.message));
         await core.registerCommands(c, guild.id).catch((e) => console.error(`[comandos] ${guild.name}:`, e.message));
+        selfGuard.remember(guild);
         await guild.members.fetch().catch((e) => console.warn(`[miembros] ${guild.name}: ${e.message} (¿activaste el intent SERVER MEMBERS?)`));
       }
       startScheduler(c);
@@ -117,6 +128,7 @@ async function startBot() {
     client.on(Events.GuildCreate, async (guild) => {
       console.log(`➕ Añadido a ${guild.name}`);
       await core.registerCommands(client, guild.id, { force: true }).catch((e) => console.error('[comandos]', e.message));
+      selfGuard.remember(guild);
       await guild.members.fetch().catch(() => {});
     });
 
@@ -130,7 +142,7 @@ async function startBot() {
       const cfg = getConfig(m.guild.id);
       if (guard.wantsJoins(cfg)) {
         const raw = { user: { id: m.user.id, bot: m.user.bot, username: m.user.username, global_name: m.user.globalName, avatar: m.user.avatar }, nick: m.nickname, roles: [...m.roles.cache.keys()], joined_at: m.joinedAt?.toISOString() };
-        const allMembers = new Map([...m.guild.members.cache.values()].map((x) => [x.id, { user: { id: x.id, bot: x.user.bot, username: x.user.username, global_name: x.user.globalName }, nick: x.nickname, roles: [...x.roles.cache.keys()] }]));
+        const allMembers = guard.staffMembers(m.guild, cfg);
         const kicked = await guard.onJoins(client, m.guild.id, cfg, [raw], { ownerId: m.guild.ownerId, allMembers }).catch(() => new Set());
         if (kicked.has(m.user.id)) return;
       }
@@ -141,7 +153,13 @@ async function startBot() {
       await welcome.onMemberLeave(m);
       await logs.onLeave(client, m.guild.id, { id: m.user.id, username: m.user.username, global_name: m.user.globalName, avatar: m.user.avatar }, m.joinedAt?.toISOString() || null);
     }));
-    client.on(Events.GuildMemberUpdate, (o, n) => withConfig(n.guild.id, 'roles', () => staff.onMemberRolesChanged(o, n)));
+    client.on(Events.GuildMemberUpdate, (o, n) => {
+      withConfig(n.guild.id, 'roles', () => staff.onMemberRolesChanged(o, n));
+      if (n.id === client.user?.id) selfGuard.check(client, n.guild);
+    });
+    // ¿Sigue ASTRIX pudiendo proteger el servidor? (su rol y sus permisos)
+    client.on(Events.GuildRoleUpdate, (_o, r) => selfGuard.check(client, r.guild));
+    client.on(Events.GuildRoleCreate, (r) => selfGuard.check(client, r.guild));
     client.on(Events.VoiceStateUpdate, (o, n) => require('./modules/voiceWatch').onVoiceState(client, o, n).catch((e) => console.error('[voz]', e?.message || e)));
     client.on(Events.ChannelDelete, (ch) => {
       if (ch.guild) withConfig(ch.guild.id, 'canales', () => tickets.onChannelDelete(ch));

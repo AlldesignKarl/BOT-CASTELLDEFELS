@@ -37,13 +37,33 @@ const KINDS = {
   22: 'bans', // baneo
   10: 'channelCreate',
   50: 'webhooks',
+  24: 'timeouts', // aislar a alguien
+  11: 'renames', // cambiar el nombre a un canal…
+  31: 'renames', // …o a un rol
+  62: 'emojis',
+  92: 'emojis', // stickers
+  141: 'automod',
+  142: 'automod',
 };
+/** Estas acciones son de todos los días: solo cuentan cuando hacen daño. */
+const HARMFUL = {
+  24: (e) => (e.changes || []).some((c) => c.key === 'communication_disabled_until' && c.new_value),
+  11: (e) => renamed(e),
+  31: (e) => renamed(e),
+  141: (e) => (e.changes || []).some((c) => c.key === 'enabled' && c.new_value === false),
+};
+const renamed = (e) => (e.changes || []).find((c) => c.key === 'name' && c.old_value && c.new_value) || null;
+const kindOf = (e) => (HARMFUL[e.action_type] && !HARMFUL[e.action_type](e) ? null : KINDS[e.action_type] || null);
 const KIND_LABEL = {
   channelDelete: 'canales borrados',
   roleDelete: 'roles borrados',
   bans: 'baneos/expulsiones',
   channelCreate: 'canales creados',
   webhooks: 'webhooks creados',
+  timeouts: 'personas aisladas',
+  renames: 'canales o roles renombrados',
+  emojis: 'emojis o stickers borrados',
+  automod: 'reglas de AutoMod quitadas',
 };
 const THRESHOLD_KEY = {
   channelDelete: 'nukeChannelDelete',
@@ -51,6 +71,10 @@ const THRESHOLD_KEY = {
   bans: 'nukeBans',
   channelCreate: 'nukeChannelCreate',
   webhooks: 'nukeWebhooks',
+  timeouts: 'nukeTimeouts',
+  renames: 'nukeRenames',
+  emojis: 'nukeEmojis',
+  automod: 'nukeAutomod',
 };
 
 // Permisos peligrosos: con ellos se puede destrozar el servidor
@@ -216,6 +240,14 @@ async function cleanBotMess(client, gid, cfg, uid, windowMs) {
   return { channels, hooks };
 }
 
+/** Devuelve los nombres de canales y roles que ha cambiado el atacante. */
+async function undoRenames(client, gid, list) {
+  for (const x of list.slice(0, 100)) {
+    const route = x.role ? Routes.guildRole(gid, x.id) : Routes.channel(x.id);
+    await client.rest.patch(route, { body: { name: x.old }, reason: reasonText('se devuelve el nombre que tenía antes del ataque') }).catch(() => {});
+  }
+}
+
 /** Recupera con la copia de seguridad los canales y roles que ha borrado el atacante, y avisa. */
 async function recoverNuke(client, gid, cfg, uid, windowMs) {
   const backup = require('./backup');
@@ -281,7 +313,7 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
   const s = cfg.security;
   const botId = client.user?.id;
   const fresh = entries.filter((e) => e.user_id && e.user_id !== botId && now - snowflakeTime(e.id) < FRESH_MS);
-  const relevant = fresh.filter((e) => (s.antinuke && KINDS[e.action_type])
+  const relevant = fresh.filter((e) => (s.antinuke && kindOf(e))
     || (s.blockBots && e.action_type === 28)
     || ((s.adminGuard || s.dangerPerms) && [25, 30, 31].includes(e.action_type))
     || (s.serverGuard && e.action_type === 1)
@@ -300,12 +332,13 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
   for (const e of relevant) {
     const uid = e.user_id;
     // 🎭 Apodo que suplanta al staff: da igual quién lo ponga (salvo alguien de confianza)
-    if (e.action_type === 24) {
+    const nickEdit = e.action_type === 24 && s.impersonation && (e.changes || []).some((c) => c.key === 'nick' && c.new_value);
+    if (nickEdit) {
       if (trusted(cfg, uid, who) && uid !== e.target_id) continue;
       const nick = (e.changes || []).find((c) => c.key === 'nick')?.new_value;
       const r = await checkImpersonation(client, gid, cfg, { id: e.target_id, nick }, { guild, ownerId: guild.ownerId, source: 'apodo' }).catch((err) => { console.error('[seguridad] suplantación', err?.message || err); return null; });
       if (r) out.push({ type: 'impersonation', uid: e.target_id, res: r });
-      continue;
+      if (!kindOf(e)) continue;
     }
     if (trusted(cfg, uid, who)) continue;
     const t = snowflakeTime(e.id);
@@ -378,14 +411,11 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
     }
 
     // 👑 Permisos peligrosos puestos a un rol (o a @everyone) → se quitan
-    if (e.action_type === 30 || e.action_type === 31) {
-      const perm = (e.changes || []).find((c) => c.key === 'permissions');
-      if (!perm) continue;
-      const nowP = big(perm.new_value);
-      const before = e.action_type === 31 ? big(perm.old_value) : 0n;
-      const isEveryone = e.target_id === gid;
-      const added = nowP & ~before & (isEveryone ? everyoneMask : grantMask);
-      if (!added) continue;
+    const perm = (e.action_type === 30 || e.action_type === 31) && (s.adminGuard || s.dangerPerms) && (e.changes || []).find((c) => c.key === 'permissions');
+    const nowP = perm ? big(perm.new_value) : 0n;
+    const isEveryone = e.target_id === gid;
+    const added = nowP & ~(e.action_type === 31 && perm ? big(perm.old_value) : 0n) & (isEveryone ? everyoneMask : grantMask);
+    if (added) {
       const role = guild.roles.cache.get(e.target_id);
       const names = permList(added);
       let res;
@@ -414,7 +444,6 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
         ],
       });
       out.push({ type: admin ? 'admin-role' : 'perm-role', uid, target: e.target_id, res });
-      continue;
     }
 
     // ⚙️ Ajustes del servidor cambiados por alguien que no es de confianza → se dejan como estaban
@@ -441,11 +470,12 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
     }
 
     // 💣 Acciones destructivas: se cuentan
-    const kind = s.antinuke && KINDS[e.action_type];
+    const kind = s.antinuke && kindOf(e);
     if (!kind) continue;
+    if (kind === 'automod') out.push({ type: 'automod-off', uid });
     const n = e.action_type === 21 ? Math.max(1, Number(e.options?.members_removed) || 1) : 1;
     if (!nukeEvents.has(uid)) nukeEvents.set(uid, []);
-    nukeEvents.get(uid).push({ kind, t, n, target: e.action_type === 22 ? e.target_id : null });
+    nukeEvents.get(uid).push({ kind, t, n, target: e.action_type === 22 ? e.target_id : null, ...(kind === 'renames' ? { id: e.target_id, role: e.action_type === 31, old: String(renamed(e).old_value).slice(0, 100) } : {}) });
   }
 
   // Se suma a lo que ya llevaba (puede venir de revisiones anteriores) y se mira si pasa algún límite
@@ -457,7 +487,7 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
     await db.kvSet(key, { events: all }, windowMs + 60_000).catch(() => {});
     const counts = {};
     for (const x of all) counts[x.kind] = (counts[x.kind] || 0) + x.n;
-    const over = Object.keys(counts).filter((k) => counts[k] >= s[THRESHOLD_KEY[k]]);
+    const over = Object.keys(counts).filter((k) => counts[k] >= (s[THRESHOLD_KEY[k]] || Infinity));
     if (!over.length) continue;
     // Una sola reacción por persona aunque haya dos instancias o siga haciendo cosas
     if (!(await db.lock(`guard:act:${gid}:${uid}`, 30 * 60_000))) continue;
@@ -484,7 +514,10 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
     const wrecked = !!(counts.channelDelete || counts.roleDelete);
     if (wrecked) lines.push(s.nukeRestore !== false ? '♻️ Voy a recuperar los canales y roles borrados con la copia de seguridad.' : '♻️ Recupera lo borrado en Panel → Seguridad → «Copia de seguridad».');
     if (!res.ok) lines.push('👉 El rol del bot tiene que estar **por encima** de los roles de esa persona (Ajustes del servidor → Roles: arrastra el rol del bot arriba del todo).');
-    const o = { type: 'nuke', uid, counts, res, wrecked, messy: !!(counts.channelCreate || counts.webhooks), t0: Math.min(...all.map((x) => x.t)), said: relevant.filter((e) => e.user_id === uid && e.reason).at(-1)?.reason };
+    const names = new Map(); // el primer nombre que tenía cada canal o rol antes de que lo cambiara
+    for (const x of [...all].sort((a, b) => a.t - b.t)) if (x.kind === 'renames' && !names.has(x.id)) names.set(x.id, x);
+    if (over.includes('renames')) lines.push('✏️ Voy a devolver los nombres que ha cambiado.');
+    const o = { names: over.includes('renames') ? [...names.values()] : [], type: 'nuke', uid, counts, res, wrecked, messy: !!(counts.channelCreate || counts.webhooks), t0: Math.min(...all.map((x) => x.t)), said: relevant.filter((e) => e.user_id === uid && e.reason).at(-1)?.reason };
     out.push(o);
     tell.push(async () => {
       o.bot = !!(client.users?.cache?.get(uid)?.bot ?? (await require('./blacklist').whoIs(client, uid).catch(() => null))?.bot);
@@ -528,6 +561,14 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
       const job = cleanBotMess(client, gid, cfg, o.uid, windowMs).catch((e) => console.error('[seguridad] limpieza', e?.message || e));
       if (process.env.VERCEL) await job;
     }
+  }
+  for (const o of out.filter((x) => x.names?.length)) {
+    const job = undoRenames(client, gid, o.names).catch((e) => console.error('[seguridad] nombres', e?.message || e));
+    if (process.env.VERCEL) await job;
+  }
+  // Le han quitado a AutoMod las reglas de ASTRIX: se vuelven a poner
+  if (cfg.automod?.enabled && out.some((o) => o.type === 'automod-off') && await db.lock(`guard:rules:${gid}`, 60_000)) {
+    await require('./automod').syncRules(client, gid).catch((e) => console.error('[seguridad] reglas', e?.message || e));
   }
   // Lo último: volver a crear lo borrado. En el bot 24 h va aparte, para no retrasar la respuesta a otro atacante
   if (s.nukeRestore !== false) {
@@ -643,6 +684,25 @@ function impersonates(name, { people = [], words = [] } = {}) {
 const displayNames = (u) => [u?.global_name, u?.username].filter(Boolean);
 const STAFF_ROLE_KEYS = ['staffRoles', 'adminRoles', 'fundacionRoles'];
 const staffRolesOf = (cfg) => STAFF_ROLE_KEYS.flatMap((k) => cfg.general?.[k] || []);
+
+/**
+ * Bot 24 h: solo el dueño, los de confianza y el staff (lo que necesita la antisuplantación). Se recorre la lista de
+ * miembros sin copiarla y se guarda 30 s, para que un raid no la recorra una vez por cada cuenta que entra.
+ */
+const staffMemo = new Map();
+function staffMembers(guild, cfg, now = Date.now()) {
+  const hit = staffMemo.get(guild.id);
+  if (hit && now - hit.at < 30_000) return hit.map;
+  const roles = staffRolesOf(cfg);
+  const ids = new Set([guild.ownerId, ...(cfg.security?.trustedUsers || [])]);
+  const map = new Map();
+  for (const x of guild.members.cache.values()) {
+    if (x.user.bot || !(ids.has(x.id) || roles.some((r) => x._roles.includes(r)))) continue;
+    map.set(x.id, { user: { id: x.id, bot: false, username: x.user.username, global_name: x.user.globalName }, nick: x.nickname, roles: [...x._roles] });
+  }
+  staffMemo.set(guild.id, { at: now, map });
+  return map;
+}
 
 /**
  * Nombres protegidos: el dueño, las personas de confianza y el staff (con roles de staff del panel), y el bot.
@@ -882,6 +942,70 @@ async function drainRaid(client, gid, cfg, { now, deadline, max = Infinity }) {
   return out;
 }
 
+/** Parte fija de un nombre: «raider_01», «raider-02»… → «raider». Vacío si es muy corta para fiarse. */
+function namePattern(u) {
+  const p = String(u?.username || '').toLowerCase().replace(/[\d_.\s-]+/g, '');
+  return p.length >= 4 ? p.slice(0, 24) : '';
+}
+
+const CLONES = 5; // cuentas
+const CLONE_AGE_MS = 30 * 86_400_000;
+/**
+ * Raid lento: pocas entradas (no llega al límite), pero son cuentas recientes hechas en serie: el mismo nombre con otro
+ * número, o creadas casi a la vez. Solo se actúa sobre esas cuentas; la puerta sigue abierta para los demás.
+ */
+function findClones(list, now) {
+  const young = list.filter((x) => now - x.t < 10 * 60_000 && now - snowflakeTime(x.id) < CLONE_AGE_MS);
+  if (young.length < CLONES) return null;
+  const by = new Map();
+  for (const x of young) if (x.p) by.set(x.p, [...(by.get(x.p) || []), x]);
+  const same = [...by.values()].sort((a, b) => b.length - a.length)[0];
+  if (same?.length >= CLONES) return { group: same, key: same[0].p, why: `se llaman casi igual («${same[0].p}…»)` };
+  const born = [...young].sort((a, b) => snowflakeTime(a.id) - snowflakeTime(b.id));
+  for (let i = 0; i + CLONES <= born.length; i++) {
+    const from = snowflakeTime(born[i].id);
+    const group = born.filter((x) => snowflakeTime(x.id) >= from && snowflakeTime(x.id) - from < 3_600_000);
+    if (group.length >= CLONES) return { group, key: String(from), why: 'se crearon todas en la misma hora' };
+  }
+  return null;
+}
+
+async function clonesCheck(client, gid, cfg, kept, fresh, removed, now, deadline) {
+  const hit = findClones(kept, now);
+  if (!hit || !hit.group.some((x) => fresh.some((f) => f.id === x.id))) return;
+  const s = cfg.security;
+  const act = s.raidAction !== 'alert';
+  const first = await db.lock(`guard:clones:${gid}:${hit.key}`, 30 * 60_000);
+  let done = { done: 0, failed: [] };
+  if (act) {
+    const list = (await db.kvGet(raidQKey(gid)).catch(() => null))?.list || [];
+    const have = new Set(list.map((x) => `${x.id}:${x.t}`));
+    await db.kvSet(raidQKey(gid), { list: [...list, ...hit.group.filter((x) => !have.has(`${x.id}:${x.t}`)).map(({ id, t }) => ({ id, t }))] }, 30 * 60_000);
+    if (s.raidAction !== 'timeout') {
+      const outs = await raidOut(gid);
+      for (const x of hit.group) { removed.add(x.id); outs.add(x.id); }
+      await db.kvSet(raidOutKey(gid), { ids: [...outs].slice(-3000) }, 60 * 60_000).catch(() => {});
+    }
+    done = await drainRaid(client, gid, cfg, { now, deadline });
+  }
+  if (!first) return;
+  const verb = s.raidAction === 'kick' ? 'expulsadas' : s.raidAction === 'timeout' ? 'aisladas 1 h' : null;
+  await alert(client, cfg, {
+    gid,
+    title: '👯 Raid lento: cuentas hechas en serie',
+    kind: 'raid',
+    head: head('CUENTAS CLONADAS', `${hit.group.length} cuentas en 10 min`, verb ? verb.toUpperCase() : 'SOLO AVISO', !!verb),
+    lines: [
+      `Han entrado **${hit.group.length} cuentas nuevas** que ${hit.why}.`,
+      '',
+      verb ? `➜ ⚡ **Resultado:** ${done.done} ${verb}${done.failed.length ? ` · ${done.failed.length} sin poder (${done.failed[0]})` : ''}. Si entra otra igual, también.` : null,
+      `➜ 👥 **Cuentas:** ${hit.group.slice(-20).map((x) => `<@${x.id}>`).join(' ')}`,
+      '➜ 🚪 La puerta sigue abierta para los demás.',
+    ],
+  });
+  if (done.done) await require('./liveStats').stopped(gid);
+}
+
 /** Antirraid: muchas entradas seguidas → cierre unos minutos. Añade a `removed` a quien se expulsa. */
 async function raidCheck(client, gid, cfg, humans, removed, now, deadline = Date.now() + 30_000) {
   const s = cfg.security;
@@ -892,7 +1016,7 @@ async function raidCheck(client, gid, cfg, humans, removed, now, deadline = Date
   const key = `guard:joins:${gid}`;
   const windowMs = s.raidSeconds * 1000;
   const byId = new Map(((await db.kvGet(key).catch(() => null))?.list || []).map((x) => [x.id, x]));
-  const fresh = rest.map((m) => ({ id: m.user.id, t: Date.parse(m.joined_at || '') || now }));
+  const fresh = rest.map((m) => ({ id: m.user.id, t: Date.parse(m.joined_at || '') || now, p: namePattern(m.user) }));
   for (const x of fresh) if (!(byId.get(x.id)?.t >= x.t)) byId.set(x.id, x); // si vuelve a entrar, cuenta otra vez
   const kept = [...byId.values()].filter((x) => now - x.t < Math.max(windowMs, 10 * 60_000)).sort((a, b) => a.t - b.t).slice(-2000);
   if (fresh.length) await db.kvSet(key, { list: kept }, 15 * 60_000).catch(() => {});
@@ -919,6 +1043,7 @@ async function raidCheck(client, gid, cfg, humans, removed, now, deadline = Date
   }
 
   const act = s.raidAction !== 'alert';
+  if (s.raidClones !== false && fresh.length && !raidGroup && !(lock?.until > now)) await clonesCheck(client, gid, cfg, kept, fresh, removed, now, deadline);
   if (act && lock?.until > now) {
     // Cierre activo: a quien ha entrado en el raid y a quien entra ahora, sin dejarse a nadie
     const list = (await db.kvGet(raidQKey(gid)).catch(() => null))?.list || [];
@@ -992,19 +1117,19 @@ function commandAllowed(interaction, cfg, now = Date.now()) {
 // ───────────────────────── Niveles de protección (un clic) ─────────────────────────
 
 const LEVEL_ON = Object.fromEntries(['antinuke', 'antiraid', 'blockBots', 'adminGuard', 'dangerPerms', 'serverGuard', 'impersonation', 'brain', 'cmdLimit',
-  'nukeUndoBans', 'nukeRestore', 'nukeClean', 'botSpam', 'backups'].map((k) => [k, true]));
+  'nukeUndoBans', 'nukeRestore', 'nukeClean', 'botSpam', 'backups', 'raidClones', 'leakGuard', 'selfGuard'].map((k) => [k, true]));
 /** Solo cambian límites y castigos: canales, roles, personas de confianza, textos y estilo se quedan como estén. */
 const LEVELS = {
   suave: {
-    ...LEVEL_ON, nukeMinutes: 5, nukeChannelDelete: 8, nukeRoleDelete: 8, nukeBans: 15, nukeChannelCreate: 20, nukeWebhooks: 10, nukeAction: 'roles',
+    ...LEVEL_ON, nukeMinutes: 5, nukeChannelDelete: 8, nukeRoleDelete: 8, nukeBans: 15, nukeChannelCreate: 20, nukeWebhooks: 10, nukeTimeouts: 25, nukeRenames: 25, nukeEmojis: 20, nukeAutomod: 5, nukeAction: 'roles',
     raidJoins: 20, raidSeconds: 60, raidAction: 'timeout', lockdownMinutes: 5, minAccountAge: 0, impersonationAction: 'alert', brainSensitivity: 'baja',
   },
   equilibrado: {
-    ...LEVEL_ON, nukeMinutes: 5, nukeChannelDelete: 4, nukeRoleDelete: 4, nukeBans: 8, nukeChannelCreate: 10, nukeWebhooks: 5, nukeAction: 'roles',
+    ...LEVEL_ON, nukeMinutes: 5, nukeChannelDelete: 4, nukeRoleDelete: 4, nukeBans: 8, nukeChannelCreate: 10, nukeWebhooks: 5, nukeTimeouts: 15, nukeRenames: 15, nukeEmojis: 10, nukeAutomod: 3, nukeAction: 'roles',
     raidJoins: 10, raidSeconds: 60, raidAction: 'kick', lockdownMinutes: 10, minAccountAge: 0, impersonationAction: 'rename', brainSensitivity: 'normal',
   },
   maximo: {
-    ...LEVEL_ON, nukeMinutes: 10, nukeChannelDelete: 2, nukeRoleDelete: 2, nukeBans: 4, nukeChannelCreate: 6, nukeWebhooks: 3, nukeAction: 'ban',
+    ...LEVEL_ON, nukeMinutes: 10, nukeChannelDelete: 2, nukeRoleDelete: 2, nukeBans: 4, nukeChannelCreate: 6, nukeWebhooks: 3, nukeTimeouts: 8, nukeRenames: 8, nukeEmojis: 5, nukeAutomod: 2, nukeAction: 'ban',
     raidJoins: 6, raidSeconds: 60, raidAction: 'kick', lockdownMinutes: 30, minAccountAge: 7, impersonationAction: 'timeout', brainSensitivity: 'alta',
   },
 };
@@ -1026,6 +1151,6 @@ function panelAllowed(cfg, uid, ownerId) {
 
 module.exports = {
   neutralize, alert, head, errText, LEVELS, levelOf, on, premiumOk, trusted, wantsAudit, wantsJoins, alertChannel, onAuditEntries, onJoins, lockdownStatus, raidOut, raidPending, movingUntil, setMoving,
-  checkImpersonation, impersonates, normName, permList, DANGER_EVERYONE, DANGER_ROLE,
+  staffMembers, checkImpersonation, impersonates, normName, permList, DANGER_EVERYONE, DANGER_ROLE,
   commandAllowed, canEditSecurity, panelAllowed, _cmdHits: cmdHits,
 };

@@ -44,6 +44,8 @@ async function onMessage(client, msg, cfg) {
   const raid = await require('./botRaid').onMessage(client, msg, cfg).catch((e) => { console.error('[raid con bots]', e?.message || e); return null; });
   if (raid) return { raid };
   if (!msg.author || msg.author.bot && !msg.webhookId) return null;
+  const leak = await require('./leakGuard').onMessage(client, msg, cfg).catch((e) => { console.error('[claves]', e?.message || e); return null; });
+  if (leak) return { leak };
   const premium = await require('./premium').isPremium(gid).catch(() => false);
   if (!premium) return null;
   const shieldOn = !!cfg.shield?.enabled;

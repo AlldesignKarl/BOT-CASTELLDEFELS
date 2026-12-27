@@ -499,6 +499,10 @@ const modules = [
       { key: 'nukeBans', type: 'number', label: 'Baneos y expulsiones', default: 8, min: 1, max: 100, section: '💣 Antinuke' },
       { key: 'nukeChannelCreate', type: 'number', label: 'Canales creados', default: 10, min: 1, max: 100, section: '💣 Antinuke' },
       { key: 'nukeWebhooks', type: 'number', label: 'Webhooks creados', default: 5, min: 1, max: 50, section: '💣 Antinuke' },
+      { key: 'nukeTimeouts', type: 'number', label: 'Personas aisladas (silenciadas)', default: 15, min: 1, max: 100, section: '💣 Antinuke' },
+      { key: 'nukeRenames', type: 'number', label: 'Canales o roles renombrados', default: 15, min: 1, max: 100, section: '💣 Antinuke', help: 'Al frenarlo, el bot les devuelve el nombre que tenían.' },
+      { key: 'nukeEmojis', type: 'number', label: 'Emojis o stickers borrados', default: 10, min: 1, max: 100, section: '💣 Antinuke' },
+      { key: 'nukeAutomod', type: 'number', label: 'Reglas de AutoMod borradas o apagadas', default: 3, min: 1, max: 20, section: '💣 Antinuke', help: 'Las reglas que puso ASTRIX se vuelven a poner solas a la primera.' },
       {
         key: 'nukeAction', type: 'select', label: 'Qué se le hace', default: 'roles', section: '💣 Antinuke',
         options: [
@@ -514,6 +518,8 @@ const modules = [
 
       { key: 'blockBots', type: 'boolean', label: 'Expulsar bots añadidos por alguien que no es de confianza', default: true, section: '🤖 Bots y permisos', help: 'Los bots maliciosos son la forma más común de destrozar un servidor.' },
       { key: 'botSpam', type: 'boolean', label: 'Frenar raids de mensajes hechos con bots', default: true, section: '🤖 Bots y permisos', help: 'Si un bot hace @everyone sin parar o repite lo mismo en muchos canales, se expulsa. Si alguien usa una app externa (un bot que no está en el servidor) para hacer spam, se le aísla 24 h. Necesita el bot 24 h encendido.' },
+      { key: 'leakGuard', type: 'boolean', label: 'Borrar claves que alguien pegue en un chat', default: true, section: '🤖 Bots y permisos', help: 'Si alguien escribe el token de un bot o la dirección de un webhook, cualquiera podría usarlos para atacar. El mensaje se borra al momento, el webhook de este servidor se elimina y se avisa a esa persona. Necesita el bot 24 h encendido.' },
+      { key: 'selfGuard', type: 'boolean', label: 'Avisar si ASTRIX se queda sin poder protegerte', default: true, section: '🤖 Bots y permisos', help: 'Si alguien baja el rol de ASTRIX o le quita permisos, te llega un aviso enseguida. Necesita el bot 24 h encendido.' },
       { key: 'adminGuard', type: 'boolean', label: 'Quitar el «Administrador» si lo da alguien que no es de confianza', default: true, section: '🤖 Bots y permisos', help: 'Si alguien da un rol con Administrador o le pone Administrador a un rol, el bot lo deshace y avisa. Dar roles de moderación normales sí se puede.' },
       { key: 'dangerPerms', type: 'boolean', label: 'Bloquear también otros permisos peligrosos', default: true, section: '🤖 Bots y permisos', help: 'Si alguien que no es de confianza da un rol con «Gestionar servidor», «Gestionar roles» o «Gestionar webhooks» (o se los pone a un rol), se deshace. Y @everyone nunca puede tener permisos de banear, expulsar, mencionar a todos ni gestionar canales. Quien tenga que repartir esos roles, ponlo en «Personas de confianza».' },
       { key: 'serverGuard', type: 'boolean', label: 'Proteger los ajustes del servidor', default: true, section: '🤖 Bots y permisos', help: 'Si alguien que no es de confianza cambia el nombre, el icono, el nivel de verificación, el filtro de contenido, las notificaciones o los canales del sistema, el bot lo deja como estaba y avisa.' },
@@ -553,6 +559,7 @@ const modules = [
           { value: 'alert', label: '📣 Solo avisar' },
         ],
       },
+      { key: 'raidClones', type: 'boolean', label: 'Frenar raids lentos: cuentas hechas en serie', default: true, section: '🚪 Antirraid', help: 'Si en 10 minutos entran 5 cuentas de menos de un mes que se llaman casi igual (raider01, raider02…) o que se crearon en la misma hora, se les aplica lo de arriba. La puerta sigue abierta para los demás.' },
       { key: 'lockdownMinutes', type: 'number', label: 'Minutos que dura el cierre tras un raid', default: 10, min: 1, max: 1440, section: '🚪 Antirraid', help: 'Mientras dura, a quien entra se le aplica lo mismo.' },
       { key: 'minAccountAge', type: 'number', label: 'Edad mínima de la cuenta de Discord (días · 0 = no)', default: 0, min: 0, max: 365, section: '🚪 Antirraid', help: 'Las cuentas más nuevas se expulsan al entrar (se les avisa por privado). Frena multicuentas y trolls. Recomendado: 3 días.' },
 

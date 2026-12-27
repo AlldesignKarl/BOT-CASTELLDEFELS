@@ -8,7 +8,7 @@ const { lib, rgba } = require('./images');
 const { photoMemberCard } = require('./premium');
 
 const ASSETS = path.join(__dirname, '..', '..', '..', 'assets');
-const cache = new Map();
+const cache = require('./bitmaps').bitmapCache();
 async function asset(canvasLib, name) {
   if (cache.has(name)) return cache.get(name);
   let img = null;

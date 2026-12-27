@@ -134,7 +134,7 @@ async function greet(member) {
 
   // 4) Mensaje privado
   if (cfg.welcome.enabled && cfg.welcome.dmEnabled && cfg.welcome.dmMessage) {
-    await member.user.send(buildDm(member)).then(() => { dmStats.sent++; dmStats.last = 'enviado'; }, (e) => {
+    await require('../utils/bitmaps').sendInTurn(() => member.user.send(buildDm(member))).then(() => { dmStats.sent++; dmStats.last = 'enviado'; }, (e) => {
       dmStats.failed++;
       dmStats.last = e?.code === 50007 ? 'privados cerrados' : `error ${e?.code || e?.status || e?.name || ''}`.trim();
       if (e?.code !== 50007) console.error('[bienvenida] privado', e?.message);

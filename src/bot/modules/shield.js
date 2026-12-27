@@ -36,6 +36,9 @@ const SCAM_TEXT = [
   /\bwho\s+is\s+(first|first\?)\b|\bfirst\s+\d+\s+(people|users)\b/i, /\b(qr\s*code|scan\s+(this|the)\s+qr)\b/i,
 ];
 const DANGER_EXT = /\.(exe|scr|bat|cmd|com|msi|vbs|vbe|js|jse|wsf|ps1|jar|apk|dll|lnk|hta|cpl|reg|pif|gadget|application)$/i;
+const MASKED_RE = /\[([^\]\n]{3,200})\]\(<?(https?:\/\/[^\s)>]+)/gi;
+/** Dominio principal de una dirección («https://www.discord.com/x» → «discord.com»), o null si no lo es. */
+const siteOf = (t) => String(t).trim().toLowerCase().match(/^(?:https?:\/\/)?(?:[a-z0-9-]+\.)*([a-z0-9-]+\.[a-z]{2,24})(?:[/:?#].*)?$/)?.[1] || null;
 const URL_RE = /https?:\/\/([^\s/<>"')]+)/gi;
 const INVITE_RE = /(discord\.(gg|io|me|li)|discord(app)?\.com\/invite)\/[a-z0-9-]+/i;
 const ZALGO = /[\u0300-\u036f\u0489\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g;
@@ -59,6 +62,13 @@ function analyze(m, cfg, { level = 'agresivo', isStaffUser = false } = {}) {
   const hosts = [];
   for (const match of content.matchAll(URL_RE)) hosts.push(match[1].toLowerCase().replace(/^www\./, '').split(':')[0]);
   if (s.scamLinks) {
+    // [discord.com](https://otra-web.com): se lee una dirección y lleva a otra
+    for (const [, text, to] of content.matchAll(MASKED_RE)) {
+      const shown = siteOf(text);
+      if (shown && siteOf(to) && shown !== siteOf(to) && !(OFFICIAL.test(shown) && OFFICIAL.test(siteOf(to)))) {
+        reasons.push(`🎭 Enlace disfrazado: pone \`${shown}\` y lleva a \`${siteOf(to)}\``); score += OFFICIAL.test(shown) ? 4 : 2; bump(OFFICIAL.test(shown) ? 'high' : 'medium');
+      }
+    }
     for (const h of hosts) {
       if (IP_LOGGERS.test(h)) { reasons.push(`🕵️ IP logger / robo de datos (\`${h}\`)`); score += 4; bump('high'); }
       else if (!OFFICIAL.test(h) && LOOKALIKE.test(h)) { reasons.push(`🎣 Web falsa que imita a Discord / Steam (\`${h}\`)`); score += 4; bump('high'); }
