@@ -38,11 +38,30 @@ const colo = (raw) => {
 
 let mine = null;
 let triedAt = 0;
-/** Dónde está este proceso. Se pregunta una vez al encenderse; si falla, se repite cada hora. */
+let asking = null;
+/** Pregunta a Discord por qué centro de Cloudflare entra este proceso: en la cabecera `cf-ray` (`…-OTP`) o, si no viene, en su página de diagnóstico. */
+async function ask(get = fetch) {
+  const why = [];
+  try {
+    const r = await get('https://discord.com/api/v10/gateway', { signal: AbortSignal.timeout(15_000) });
+    const pop = /-([A-Z]{3})$/.exec(r.headers.get('cf-ray') || '')?.[1];
+    await r.text();
+    if (pop) return colo(`colo=${pop}`);
+    why.push(`api ${r.status}`);
+  } catch (err) { why.push(`api ${err?.cause?.code || err?.name}`); }
+  try {
+    const r = await get('https://discord.com/cdn-cgi/trace', { signal: AbortSignal.timeout(15_000) });
+    const at = colo(await r.text());
+    if (at) return at;
+    why.push(`trace ${r.status}`);
+  } catch (err) { why.push(`trace ${err?.cause?.code || err?.name}`); }
+  return { why: why.join(', ') };
+}
+/** Dónde está este proceso. Se pregunta al encenderse; si falla, otra vez a los 5 minutos. */
 function self() {
-  if (!mine && Date.now() - triedAt > 3_600_000 && !process.env.DISCORD_API_URL) {
+  if (!mine?.pop && !asking && Date.now() - triedAt > 300_000 && !process.env.DISCORD_API_URL) {
     triedAt = Date.now();
-    fetch('https://discord.com/cdn-cgi/trace', { signal: AbortSignal.timeout(8000) }).then((r) => r.text()).then((t) => { mine = colo(t); }).catch(() => {});
+    asking = ask().then((at) => { mine = at; }).finally(() => { asking = null; });
   }
   return mine;
 }
@@ -70,4 +89,4 @@ const REGION = {
 /** Dónde está la web, si no está en el mismo servidor que el bot. */
 const web = () => { const r = process.env.VERCEL && REGION[process.env.VERCEL_REGION]; return r ? { city: r[0], country: r[1], lat: r[2], lon: r[3] } : null; };
 
-module.exports = { best, fromHeaders, colo, self, web };
+module.exports = { ask, best, fromHeaders, colo, self, web };
