@@ -35,7 +35,7 @@ const MEMORY = Object.fromEntries(['MessageManager', 'ReactionManager', 'Reactio
 function startScheduler(client) {
   // Aviso a Vercel cada minuto: mientras llegue, allí no se hacen las revisiones (ver modules/link.js)
   const v = version();
-  const info = () => ({ v, ...require('./modules/liveStats').gateway(client), guilds: client.guilds.cache.size, ping: Math.max(0, Math.round(client.ws.ping)), mem: Math.round(process.memoryUsage().rss / 1048576), up: Math.round(process.uptime()), dm: welcome.dmReport([...client.guilds.cache.keys()]) });
+  const info = () => ({ v, at: require('../where').self(), ...require('./modules/liveStats').gateway(client), guilds: client.guilds.cache.size, ping: Math.max(0, Math.round(client.ws.ping)), mem: Math.round(process.memoryUsage().rss / 1048576), up: Math.round(process.uptime()), dm: welcome.dmReport([...client.guilds.cache.keys()]) });
   let beatAt = 0;
   const beat = async () => {
     beatAt = Date.now();
@@ -55,7 +55,7 @@ function startScheduler(client) {
     process.once(sig, async () => {
       if (stopping) return;
       stopping = true;
-      await link.beat(info(), { stop: true });
+      await Promise.all([link.beat(info(), { stop: true }), Promise.race([require('./modules/history').flush(client, { force: true }).catch(() => {}), new Promise((r) => { setTimeout(r, 3000); })])]);
       process.exit(0);
     });
   }
@@ -67,6 +67,7 @@ function startScheduler(client) {
     if (Date.now() - before > 3 * 60_000 && Date.now() - tasksAt < 20 * 60_000) return;
     tasksAt = Date.now();
     await core.runScheduledTasks(client).catch((err) => console.error('[tareas]', err?.message || err));
+    await require('./modules/history').flush(client).catch((err) => console.error('[resumen]', err?.message || err));
     db.forgetUse(before);
   };
   setInterval(tick, 30_000);
@@ -148,6 +149,8 @@ async function startBot() {
     client.on(Events.InteractionCreate, (interaction) => core.dispatch(interaction));
 
     // Al entrar alguien se usa la configuración recién guardada: la base de datos se consulta igualmente (lista negra)
+    client.on(Events.GuildMemberAdd, (m) => require('./modules/history').joined(m.guild.id));
+    client.on(Events.GuildMemberRemove, (m) => require('./modules/history').left(m.guild.id));
     client.on(Events.GuildMemberAdd, (m) => loadConfig(m.guild.id, 5000).then(async () => {
       // Seguridad (antirraid, edad de la cuenta): si se le expulsa, no hay bienvenida
       const guard = require('./modules/guard');

@@ -39,7 +39,7 @@ const equal = (a, b) => { const x = Buffer.from(String(a || '')); const y = Buff
 
 // ───────────────────────── En Vercel ─────────────────────────
 /** Recibe el aviso del bot 24 h. `text` es el cuerpo tal cual (va firmado). null si la firma no vale. */
-async function receive(text, signature) {
+async function receive(text, signature, place = null) {
   if (!process.env.DISCORD_TOKEN || !equal(signature, sign(text))) return null;
   let b;
   try { b = JSON.parse(text); } catch { return null; }
@@ -47,7 +47,7 @@ async function receive(text, signature) {
   if (!(Math.abs(now - Number(b.at)) < 2 * 60_000)) return { ok: false, error: 'reloj', now };
   const before = await cache().get(STATE).catch(() => null);
   const running = before && !before.stop && now - before.at < ALIVE_MS;
-  const state = { at: now, stop: !!b.stop, since: running ? before.since : now, info: b.info || null };
+  const state = { at: now, stop: !!b.stop, since: running ? before.since : now, info: b.info || null, place: place || null };
   await cache().set(STATE, state, { ttl: 7 * 86_400 }).catch(() => {});
   lastSeen = now;
   heard = b.stop ? 0 : now;

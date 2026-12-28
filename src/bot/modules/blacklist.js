@@ -151,6 +151,7 @@ async function apply(client, gid, cfg, e, { ownerId = null, joined = false } = {
   if (res.ok && action === 'ban') {
     await edit(e.id, (cur) => (cur && !cur.bans?.includes(gid) ? { ...cur, bans: [...(cur.bans || []), gid].slice(-2000) } : null)).catch(() => {});
   }
+  if (res.removed && e.bot) await require('./history').botOut(client, gid, e.id, 'Lista negra global');
   const url = appealUrl();
   await guard.alert(client, cfg, {
     gid, uid: e.id, kind: 'blacklist',

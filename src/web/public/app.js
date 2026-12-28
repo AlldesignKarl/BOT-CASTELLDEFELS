@@ -2042,6 +2042,7 @@
           h('button.btn.small.primary', { onclick: () => accessDiagnosis() }, '🩺 Ver qué pasa'),
           G.bot.permissions.admin ? null : h('a.btn.small', { href: `/invite?guild=${G.guild.id}&full=1` }, '🔓 Dar acceso a todos los canales'),
           h('button.btn.small.ghost', { onclick: (e) => recheckAccess(e.currentTarget) }, '🔄 Comprobar'))),
+      insights(G),
       statsBox,
       h('div.two',
         h('div.card',
@@ -2090,6 +2091,119 @@
       statsBox.replaceChildren(h('div.alert', e.message));
     }
     return null;
+  }
+
+  // ───────── Gráficas del resumen ─────────
+  const HUE = { a: '#3987e5', b: '#16a394', c: '#a66bff', d: '#c98500' };
+  function insights(G) {
+    const C = window.AstrixCharts;
+    if (!C) return null;
+    const gid = G.guild.id;
+    const box = h('section.gx', h('div.skeleton.gx-globe'), h('div.skeleton.gx-side'), h('div.skeleton.gx-wide'), h('div.skeleton.gx-side'));
+    const country = (code) => { try { return new Intl.DisplayNames([LOC()], { type: 'region' }).of(code); } catch { return code; } };
+    const where = (p) => h('span', { translate: 'no' }, [p.city, country(p.country)].filter(Boolean).join(', '));
+    const head = (icon, group, title, sub, extra) => h('div.card-head', tile(icon, group), h('div.grow', h('h3', title), sub ? h('p', sub) : null), extra || null);
+    /** Los mismos datos en una tabla, para quien no pueda o no quiera usar la gráfica. */
+    const table = (cols, rows) => {
+      const det = h('details.gx-data', h('summary', 'Ver los datos'));
+      det.addEventListener('toggle', () => {
+        if (det.open && !det.querySelector('table')) det.append(h('div.gx-scroll', h('table', h('thead', h('tr', cols.map((c) => h('th', c)))), h('tbody', rows().map((r) => h('tr', r.map((c) => h('td', c))))))));
+      });
+      return det;
+    };
+    const n = (v) => (v === null || v === undefined ? '—' : fmtNum(v));
+    const plot = (el, fn) => requestAnimationFrame(() => { if (el.isConnected) fn(el); });
+
+    function globeCard(d) {
+      const p = d.node.place;
+      const stage = h('div.gx-stage');
+      const tag = p ? h('div.gx-tag', h('div', h('b', { translate: 'no' }, p.city || country(p.country)), h('small', 'Tu servidor, conectado aquí'))) : null;
+      const webTag = d.node.web ? h('div.gx-tag.web', h('div', h('small', 'Web del panel'))) : null;
+      plot(stage, () => C.globe(stage, { still: calm, points: [p ? { ...p, main: true, tag } : null, d.node.web ? { ...d.node.web, tag: webTag } : null].filter(Boolean) }));
+      const fact = (label, value, cls = '') => h('div.gx-fact', { class: cls }, h('span', label), h('b', value));
+      return h('div.card.gx-globe',
+        h('div.gx-title', h('small.eyebrow', 'Conexión en directo'), h('h3', d.node.on ? 'Tu servidor está conectado a ASTRIX' : 'Esperando la señal de ASTRIX'),
+          h('p', p ? [p.near ? 'El bot que lo protege está encendido cerca de ' : 'El bot que lo protege está encendido en ', where(p), '.'] : 'La ubicación sale en cuanto el bot mande su próximo aviso, en un minuto más o menos.')),
+        stage,
+        h('div.gx-facts',
+          fact('Estado', d.node.on ? 'En línea' : 'Sin señal', d.node.on ? 'ok' : 'off'),
+          fact('Ubicación', p ? where(p) : '—'),
+          fact('Respuesta de Discord', d.node.ping ? `${fmtNum(d.node.ping)} ms` : '—'),
+          fact('Encendido desde hace', d.node.since ? fmtWait(Math.max(0, Math.round((Date.now() - d.node.since) / 1000))) : '—')));
+    }
+    function channelCard(d) {
+      const c = d.channels;
+      const parts = [{ name: 'Texto', color: HUE.a, n: c.text }, { name: 'Voz', color: HUE.b, n: c.voice }, { name: 'Foros', color: HUE.c, n: c.forum }];
+      if (c.other) parts.push({ name: 'Otros', color: HUE.d, n: c.other });
+      const total = parts.reduce((a, x) => a + x.n, 0);
+      const el = h('div');
+      C.donut(el, { parts, total, unit: total === 1 ? 'canal' : 'canales', label: 'Canales por tipo' });
+      return h('div.card.gx-side', head('💬', 'Comunidad', 'Canales', 'Los que ASTRIX ve en tu servidor'), el,
+        h('div.gx-mini', h('div', h('b', n(c.categories)), h('span', 'Categorías')), h('div', h('b', n(d.roles)), h('span', 'Roles'))));
+    }
+    function memberCard(d) {
+      const list = d.members.list;
+      const el = h('div');
+      const joins = list.reduce((a, x) => a + (x.j || 0), 0);
+      const left = list.some((x) => x.l !== null) ? list.reduce((a, x) => a + (x.l || 0), 0) : null;
+      const has = list.filter((x) => x.n !== null).length > 1;
+      const est = list.some((x) => x.est && x.n !== null);
+      if (has) {
+        plot(el, () => C.area(el, {
+          days: d.days, values: list.map((x) => x.n), est: list.map((x) => x.est), color: HUE.a, label: 'Miembros de los últimos 30 días',
+          tip: (i) => [[HUE.a, list[i].est ? 'miembros (estimado)' : 'miembros', n(list[i].n)], [null, 'entraron', n(list[i].j)], [null, 'salieron', n(list[i].l)]],
+        }));
+      }
+      return h('div.card.gx-wide', head('👥', 'Comunidad', 'Miembros', 'Últimos 30 días', h('div.gx-big', h('b', n(d.members.total)), d.members.bots ? h('small', `${fmtNum(d.members.bots)} son bots`) : null)),
+        h('div.gx-pills', h('span', h('b', n(joins)), h('em', 'han entrado')), h('span', h('b', n(left)), h('em', 'han salido'))),
+        has ? el : h('p.gx-empty', 'ASTRIX empieza a apuntar los miembros hoy: la línea irá creciendo cada día.'),
+        est && has ? h('p.gx-note', 'La parte a trazos es una estimación con la fecha de entrada de quienes siguen en el servidor. La línea continua son los días apuntados de verdad, también quién sale.') : null,
+        has ? table(['Día', 'Miembros', 'Entraron', 'Salieron'], () => [...list].reverse().map((x) => [C.date(x.d), n(x.n), n(x.j), n(x.l)])) : null);
+    }
+    function blackCard(d) {
+      const b = d.blacklist;
+      return h('div.card.gx-side.gx-black', head('⛔', 'Moderación', 'Lista negra', 'Quien ataca un servidor no entra en los demás'),
+        h('div.gx-hero', h('b', n(b.global)), h('span', 'en la lista global')),
+        h('ul.gx-rows',
+          h('li', h('span', 'Bots maliciosos'), h('b', n(b.bots))),
+          h('li', h('span', 'Cuentas de personas'), h('b', b.global === null || b.bots === null ? '—' : n(b.global - b.bots))),
+          h('li', h('span', 'En la blacklist de tu servidor'), h('b', n(b.here)))),
+        h('button.btn.small', { onclick: () => go(`#/g/${gid}/blacklist`) }, 'Ver la lista negra'));
+    }
+    function activityCard(d) {
+      const a = d.activity;
+      const series = [{ name: 'Tickets', color: HUE.a, values: a.tickets }, { name: 'Sanciones', color: HUE.b, values: a.sanctions }, { name: 'Avisos de seguridad', color: HUE.c, values: a.alerts }].filter((x) => x.values);
+      const el = h('div');
+      const total = (x) => x.values.reduce((p, q) => p + q, 0);
+      const any = series.some(total);
+      if (any) plot(el, () => C.columns(el, { days: d.days, series, label: 'Actividad de los últimos 30 días', tip: (i) => series.map((x) => [x.color, x.name.toLowerCase(), n(x.values[i])]) }));
+      return h('div.card.gx-wide', head('📈', 'Eventos', 'Actividad', 'Últimos 30 días'),
+        h('ul.gx-keys', series.map((x) => h('li', h('i', { style: `background:${x.color}` }), h('span', x.name), h('b', n(total(x)))))),
+        any ? el : h('p.gx-empty', 'Todo tranquilo: ni tickets, ni sanciones, ni avisos en estos 30 días.'),
+        any ? table(['Día', ...series.map((x) => x.name)], () => d.days.map((day, i) => [C.date(day), ...series.map((x) => n(x.values[i]))]).reverse()) : null);
+    }
+    function botsCard(d) {
+      const b = d.botsOut;
+      return h('div.card.gx-side', head('🤖', 'Moderación', 'Bots expulsados', 'Los que ASTRIX ha echado de tu servidor'),
+        h('div.gx-hero', h('b', n(b?.n)), h('span', b?.n === 1 ? 'bot expulsado' : 'bots expulsados')),
+        b?.list.length ? h('ul.gx-bots', b.list.map((x) => h('li', h('i', { 'aria-hidden': 'true' }, emo('🤖')), h('div', h('b', { translate: 'no' }, x.name || x.id), h('small', x.why || 'Echado por ASTRIX')), x.t ? h('time', new Date(x.t).toLocaleDateString(LOC(), { day: 'numeric', month: 'short' })) : null)))
+          : h('p.gx-empty', b ? 'Ninguno por ahora. Si un bot ataca o entra sin permiso, saldrá aquí.' : 'No se ha podido leer ahora mismo.'));
+    }
+    let last = null;
+    const paint = () => box.replaceChildren(...[globeCard, channelCard, memberCard, blackCard, activityCard, botsCard].map((card) => card(last)));
+    // Fechas, números y países van en el idioma elegido: al cambiarlo se vuelven a pintar
+    const onLang = () => { if (!box.isConnected) window.removeEventListener('astrix:lang', onLang); else if (last) paint(); };
+    window.addEventListener('astrix:lang', onLang);
+    const load = async () => {
+      try {
+        last = await api('GET', `/guilds/${gid}/insights`);
+        paint();
+      } catch (err) {
+        box.replaceChildren(h('div.alert.gx-fail', h('span', err.message), ' ', h('button.btn.small', { onclick: (e) => busy(e.currentTarget, load) }, 'Reintentar')));
+      }
+    };
+    load();
+    return box;
   }
 
   // ───────── Centro de seguridad (portada) ─────────

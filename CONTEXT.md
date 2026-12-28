@@ -4,11 +4,12 @@ Referencia principal del proyecto. Se actualiza al terminar cada trabajo y tras 
 Repo público: aquí no van datos privados.
 
 ## CURRENT_STATE
-**Fecha:** 2026-12-28 · **Último cambio de código publicado:** la verificación puede dar varios roles (el commit que trae esta línea) · **Sin subir:** nada
+**Fecha:** 2026-12-28 · **Último cambio de código publicado:** gráficas y bola del mundo en el resumen del panel (el commit que trae esta línea) · **Sin subir:** nada
 
 **Funciona y está publicado:** todo lo de «Funcionalidades». Las pruebas son contra un Discord simulado; en Discord real lo confirma el usuario.
 
 **Lo último**
+- Resumen del panel: bola del mundo con el punto donde está encendido el bot y gráficas de miembros, canales, actividad, bots expulsados y lista negra. Todo con datos reales. Las salidas de miembros y los bots expulsados se cuentan desde el 2026-12-28; los miembros de días anteriores son una estimación (a trazos) con la fecha de entrada de quienes siguen.
 - Verificación: da varios roles a la vez (`verifiedRoles`, hasta 15). El antiguo `verifiedRole` pasa solo a la lista (`upgrade` en `config/index.js`). Para contar como verificado hacen falta todos los que existan; si alguno está por encima de ASTRIX, da los demás y dice cuál falla.
 - Seguridad → «Borrar canales»: el dueño elige los roles altos que pueden borrar canales sin que el antinuke los frene (`channelRoles`; tope de 30 seguidos, `channelRolesMax`, por si roban una cuenta). El botón «Dar permiso para borrar canales» les pone «Gestionar canales» en Discord. Lo demás se les sigue vigilando.
 - Botón «Eliminar todos los canales» (Plantillas): además del dueño, las personas de confianza y los roles de `channelRoles` que entren al panel. Si no es el dueño, al dueño le llega un privado (`tellOwner` en `wipe.js`). «Eliminar todos los roles» sigue siendo solo del dueño. El creador del bot no puede cambiar `trustedUsers` ni `channelRoles` en servidores donde no es dueño ni de confianza.
@@ -87,6 +88,7 @@ Node 22, CommonJS, discord.js 14, express 5, Postgres (Neon; PGlite en local y p
 - **Comunidad:** `welcome`, `memberWatch`, `voiceWatch`, `birthdays`, `community` (sorteos, encuestas, eventos, estado), `suggestions`, `verification`, `rules`, `tickets`, `reports`, `requests`.
 - **Staff y rol:** `moderation`, `staff`, `shifts`, `documents`, `economy`, `erlc`, `pda`.
 - **IA:** `ai` (proveedor), `aiMod`, `aiStaff`. **Marca:** `botProfile`, `channelLook`. **Negocio:** `premium`, `memberLimit`, `donate`. **Web:** `liveStats` (cifras), `src/web/check.js` + `public/comprobar.js` (comprobación de seguridad).
+- **Gráficas del resumen:** `insights` en `app.js`, dibujos en `public/graficas.js` (`AstrixCharts`: bola en canvas, resto en SVG, sin librerías; colores comprobados para daltonismo: azul y violeta nunca juntos). Datos: `GET /api/guilds/:id/insights` → `history.js` (tabla `guild_days`, la escribe el bot 24 h como mucho cada 30 min y solo si la base de datos ya está despierta; bots expulsados en kv `out:bots:<gid>`). Ubicación: `src/where.js`, de las cabeceras de Vercel del aviso del bot (nunca se enseña la IP); si el bot y la web van juntos, el centro de datos de Discord más cercano («cerca de…»).
 - **Portada:** `renderLanding` en `app.js`, `public/logo3d.js` (WebGL sin librerías; si el navegador no puede, sale la imagen). Anuncio: `NEWS` en `app.js`; para uno nuevo, cambiar `id`, `until` y la lista.
 - **Imágenes:** `src/bot/utils` (`bitmaps`: fondos que se sueltan solos y cola para dibujar de una en una; `scene`, `premium`, tarjetas `*Card`), escenas y fuentes en `assets`.
 

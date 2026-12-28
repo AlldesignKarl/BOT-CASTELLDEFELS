@@ -276,7 +276,7 @@ function createApp() {
   // ───────── Bot 24 horas (servidor propio) ─────────
   app.post('/api/companion/beat', rateLimit({ windowMs: 60_000, limit: 30 }), express.text({ type: '*/*', limit: '4kb' }), async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    const r = await link.receive(typeof req.body === 'string' ? req.body : '', req.get('x-astrix-signature'));
+    const r = await link.receive(typeof req.body === 'string' ? req.body : '', req.get('x-astrix-signature'), require('../where').fromHeaders((k) => req.get(k)));
     return r ? res.status(r.ok ? 200 : 400).json(r) : res.status(401).json({ error: 'Firma no válida' });
   });
   // El instalador cambia el código de un solo uso (lo crea el creador en el panel) por su configuración
@@ -527,7 +527,7 @@ function createApp() {
     const creators = setup.token ? await premiumMod.ownerSummary(discord.getRestClient()).catch(() => null) : null;
     const trap = await trapWatch.report().catch(() => null);
     const st = await link.state().catch(() => null);
-    const bot24h = { on: await link.alive().catch(() => false), lastBeat: iso(st?.at), cache: await link.cacheOk().catch(() => false), version: st?.info?.v || null, dm: st?.info?.dm || null };
+    const bot24h = { on: await link.alive().catch(() => false), lastBeat: iso(st?.at), cache: await link.cacheOk().catch(() => false), version: st?.info?.v || null, dm: st?.info?.dm || null, place: st?.place || st?.info?.at || null };
     res.json({ ok: true, setup, creators, cron, trap, bot24h, site: { main: mainOrigin(), login: await authBase(req).catch(() => null), ...(fixed ? { fixed } : {}) } });
   });
 
@@ -1947,6 +1947,16 @@ function createApp() {
     }
   });
 
+  // Gráficas del «Resumen»
+  api.get('/guilds/:guildId/insights', guildAccess, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      res.json(await require('../bot/modules/history').view(req.guild, { fresh: req.query.fresh === '1' }));
+    } catch (err) {
+      console.error('[resumen]', err?.message || err);
+      res.status(500).json({ error: 'No se han podido cargar las gráficas. Prueba otra vez en un momento.' });
+    }
+  });
   api.get('/guilds/:guildId/data/:dataset', guildAccess, async (req, res) => {
     try {
       res.json(await actions.dataset(req.params.dataset, { guild: req.guild, query: req.query }));
@@ -1961,7 +1971,7 @@ function createApp() {
   const pub = path.join(__dirname, 'public');
   // Lo que es igual para todos se queda guardado en la red de Vercel hasta la próxima publicación: así cada visita no
   // vuelve a encender la función (el plan gratis tiene un límite al mes). Sin Set-Cookie y solo si ha salido bien.
-  const SHARED = /^\/(?:(?:fonts|art|img|sec-banner|banner|icons|i18n)\/|(?:app|logo3d|i18n|comprobar)\.js$|styles\.css$|logo\.png$|lockdown-cierre\.jpg$|brand-logo(?:-gold)?$)/;
+  const SHARED = /^\/(?:(?:fonts|art|img|sec-banner|banner|icons|i18n)\/|(?:app|logo3d|graficas|i18n|comprobar)\.js$|styles\.css$|logo\.png$|lockdown-cierre\.jpg$|brand-logo(?:-gold)?$)/;
   app.use((req, res, next) => {
     if (!['GET', 'HEAD'].includes(req.method) || !SHARED.test(req.path)) return next();
     const { writeHead } = res;
@@ -2054,12 +2064,13 @@ function createApp() {
   });
   // Versión del diseño: cambia con cada cambio de styles.css / app.js, así el navegador nunca usa uno viejo
   const assetVersion = crypto.createHash('sha256')
-    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js')))
+    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js'))).update(fs.readFileSync(path.join(pub, 'graficas.js')))
     .update(fs.readFileSync(path.join(pub, 'comprobar.js'))).update(fs.readFileSync(path.join(pub, 'i18n.js'))).update(fs.readFileSync(path.join(pub, 'i18n', 'en.json')))
     .digest('hex').slice(0, 10);
   const indexHtml = fs.readFileSync(path.join(pub, 'index.html'), 'utf8')
     .replace('href="/styles.css"', `href="/styles.css?v=${assetVersion}"`)
     .replace('src="/logo3d.js"', `src="/logo3d.js?v=${assetVersion}"`)
+    .replace('src="/graficas.js"', `src="/graficas.js?v=${assetVersion}"`)
     .replace('src="/app.js"', `src="/app.js?v=${assetVersion}"`)
     .replace('src="/i18n.js"', `src="/i18n.js?v=${assetVersion}"`);
   const sendIndex = (req, res) => {

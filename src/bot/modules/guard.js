@@ -404,6 +404,7 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
           '💡 Si era de fiar, añade a esa persona a «Personas de confianza» y vuelve a invitarlo.',
         ],
       });
+      if (res.startsWith('👢')) await require('./history').botOut(client, gid, e.target_id, 'Bot no autorizado');
       out.push({ type: 'bot', uid, target: e.target_id, res });
       continue;
     }
@@ -582,6 +583,7 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
       .catch((e) => console.error('[cerebro]', e?.message || e));
   }
   for (const o of out.filter((x) => x.type === 'nuke' && x.res?.ok)) {
+    if (o.bot) await require('./history').botOut(client, gid, o.uid, 'Ataque al servidor');
     await require('./liveStats').stopped(gid, { botId: o.bot ? o.uid : null });
   }
   // Lo aprenden los demás servidores (aparte: no retrasa la respuesta a otro atacante)

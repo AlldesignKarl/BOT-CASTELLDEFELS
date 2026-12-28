@@ -336,6 +336,15 @@ CREATE TABLE IF NOT EXISTS suggestion_votes (
   vote BIGINT NOT NULL,
   PRIMARY KEY (suggestion_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS guild_days (
+  guild_id TEXT NOT NULL,
+  day TEXT NOT NULL,
+  members BIGINT NOT NULL,
+  channels BIGINT NOT NULL,
+  joins BIGINT NOT NULL DEFAULT 0,
+  leaves BIGINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (guild_id, day)
+);
 CREATE TABLE IF NOT EXISTS form_answers (
   id BIGSERIAL PRIMARY KEY,
   guild_id TEXT NOT NULL,
