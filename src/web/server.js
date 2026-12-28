@@ -691,6 +691,7 @@ function createApp() {
 
   // ───────── API ─────────
   const api = express.Router();
+  api.use((req, res, next) => { res.set('X-Panel', assetVersion); next(); }); // el panel abierto sabe si hay uno más nuevo
   api.use(rateLimit({ windowMs: 60_000, limit: 240, standardHeaders: true, legacyHeaders: false }));
   api.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');

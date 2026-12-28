@@ -4,13 +4,14 @@ Referencia principal del proyecto. Se actualiza al terminar cada trabajo y tras 
 Repo público: aquí no van datos privados.
 
 ## CURRENT_STATE
-**Fecha:** 2026-12-28 · **Último cambio de código publicado:** «Eliminar todos los canales» también para la gente de confianza (el commit que trae esta línea) · **Sin subir:** nada
+**Fecha:** 2026-12-28 · **Último cambio de código publicado:** el panel dice por qué no deja eliminar canales, y las listas de personas ya no pierden un ID escrito (el commit que trae esta línea) · **Sin subir:** nada
 
 **Funciona y está publicado:** todo lo de «Funcionalidades». Las pruebas son contra un Discord simulado; en Discord real lo confirma el usuario.
 
 **Lo último**
 - Seguridad → «Borrar canales»: el dueño elige los roles altos que pueden borrar canales sin que el antinuke los frene (`channelRoles`; tope de 30 seguidos, `channelRolesMax`, por si roban una cuenta). El botón «Dar permiso para borrar canales» les pone «Gestionar canales» en Discord. Lo demás se les sigue vigilando.
 - Botón «Eliminar todos los canales» (Plantillas): además del dueño, las personas de confianza y los roles de `channelRoles` que entren al panel. Si no es el dueño, al dueño le llega un privado (`tellOwner` en `wipe.js`). «Eliminar todos los roles» sigue siendo solo del dueño. El creador del bot no puede cambiar `trustedUsers` ni `channelRoles` en servidores donde no es dueño ni de confianza.
+- Si el botón está apagado, sale un cuadro con el ID de la cuenta con la que se ha entrado y «Comprobar otra vez» (`wipeWhy`). Las listas de personas (`usersEditor`) añaden el ID al pegarlo o al salir de la casilla. Una pestaña abierta con el panel viejo se recarga sola al cambiar de página (cabecera `X-Panel`, una vez por versión, nunca con cambios sin guardar).
 - Formularios (Premium, `forms.js`): solicitudes con preguntas propias (hasta 15, de 5 en 5 por el tope de Discord), que el equipo acepta o rechaza con botones; al aceptar da un rol y avisa por privado. Las respuestas se ven en el panel, en Registros. Sin Premium no entran nuevas, pero las pendientes se pueden contestar.
 - Avisos de voz: ahora solo en Premium. Los servidores sin Premium conservan los ajustes, pero no se avisa.
 - Seguridad nueva: el antinuke también frena silenciar en masa, renombrar canales y roles (los deja como estaban), borrar emojis y quitar reglas del AutoMod (las repone); raids lentos de cuentas hechas en serie; tokens y webhooks pegados en un chat; enlaces disfrazados; aviso si a ASTRIX le bajan el rol o le quitan permisos.
@@ -28,6 +29,7 @@ Repo público: aquí no van datos privados.
 - Plantilla de rol: 29 categorías, 113 canales y 72 roles, en el orden que eligió el usuario. Las oficinas se llaman todas «Oficina».
 
 **Por confirmar por el usuario**
+- Que ya le deje «Eliminar todos los canales» en el servidor donde es persona de confianza (la causa exacta allí no se ha visto: no hay acceso a sus datos).
 - Que «Seguir» le haya montado los canales tras el tope de roles, y que los roles pendientes aparezcan solos.
 - Qué hacer con unas categorías viejas vacías de su servidor (quitarlas o recuperar los canales de la copia).
 - Que la ficha antigua de su lista negra ya diga quién metió al bot.

@@ -66,6 +66,16 @@
     setTimeout(() => { t.style.transition = 'opacity .3s'; t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, type === 'error' ? 6000 : 3200);
   }
 
+  // Una pestaña abierta de antes sigue con el panel viejo: al cambiar de página se carga el nuevo
+  const PANEL_V = new URL(document.currentScript?.src || location.href).searchParams.get('v');
+  let newPanel = null;
+  function renewPanel() {
+    if (!newPanel || state.dirty) return false;
+    try { if (sessionStorage.getItem('castell:v') === newPanel) return false; sessionStorage.setItem('castell:v', newPanel); } catch { return false; } // una vez por versión
+    location.reload();
+    return true;
+  }
+
   async function api(method, url, body) {
     const res = await fetch(`/api${url}`, {
       method,
@@ -73,6 +83,8 @@
       headers: { 'X-Requested-With': 'castell-panel', ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
+    const v = res.headers.get('X-Panel');
+    if (PANEL_V && v) newPanel = v === PANEL_V ? null : v;
     let data = {};
     try { data = await res.json(); } catch { /* sin cuerpo */ }
     if (!res.ok) {
@@ -213,7 +225,7 @@
   const state = { me: null, guild: null, page: 'overview', draft: null, dirty: false };
 
   // ───────────────────────── Router ─────────────────────────
-  window.addEventListener('hashchange', () => route());
+  window.addEventListener('hashchange', () => { if (!renewPanel()) route(); });
   window.addEventListener('beforeunload', (e) => { if (state.dirty) { e.preventDefault(); e.returnValue = ''; } });
 
   function go(hash) {
@@ -1281,8 +1293,19 @@
         j ? h('div.tpl-act', h('button.btn.small.danger', { onclick: () => wipeAll(kind, null) }, `Seguir (quedan ${j.left})`), h('button.btn.small', { onclick: (e) => busy(e.currentTarget, async () => { await api('DELETE', `/guilds/${gid}/wipe?what=${kind}`); await refresh(); }).catch((x) => toast(x.message, 'error')) }, 'No borrar más'))
           : h('button.btn.danger', { disabled: !(kind === 'roles' ? d.owner : d.canWipe), onclick: () => askWipe(kind) }, 'Eliminar todos'));
     };
+    /** Por qué está apagado, con la cuenta con la que se ha entrado (mucha gente tiene dos). */
+    const wipeWhy = () => {
+      const u = state.me.user;
+      return h('div.callout.warn.wipe-why', h('div.callout-icon', '🔒'), h('div.grow',
+        h('b', 'Tu cuenta todavía no puede eliminar los canales'),
+        h('p', 'Has entrado como ', h('b', { translate: 'no' }, u.globalName || u.username), '. En la lista de este servidor no está este ID:'),
+        h('div.mw-row', h('code.mw-url', u.id), h('button.btn.small', { type: 'button', onclick: () => { navigator.clipboard?.writeText(u.id); toast('ID copiado', 'ok'); } }, '📋 Copiar')),
+        h('p', 'El dueño lo añade en Seguridad → «Personas de confianza» y pulsa «Guardar cambios». Estar en «Equipo del panel» solo sirve para entrar.'),
+        h('button.btn.small', { type: 'button', onclick: (e) => busy(e.currentTarget, async () => { try { await refresh(); toast(d.canWipe ? 'Ya puedes eliminar los canales' : 'Todavía no: este ID no está en la lista', d.canWipe ? 'ok' : 'error'); } catch (x) { toast(x.message, 'error'); } }) }, '🔄 Comprobar otra vez')));
+    };
     const dangerBox = () => h('section.tpl-danger', dangerRow('channels'), dangerRow('roles'),
       d.owner ? null : h('p.help.muted', d.canWipe ? 'Eliminar todos los roles: solo el dueño del servidor.' : 'Canales: el dueño, las personas de confianza y los roles que el dueño elija en Seguridad → «Borrar canales». Roles: solo el dueño.'),
+      d.canWipe ? null : wipeWhy(),
       d.owner || (d.canWipe && G.viewer?.canEditSecurity) ? backupBox(gid) : d.canWipe ? h('p.help.muted', 'Recuperar una copia: el dueño o una persona de confianza.') : null);
 
     let sel = d.job?.tpl || d.templates[0].id;
@@ -3049,11 +3072,15 @@
       const input = h('input.input', { type: 'text', placeholder: 'ID de Discord (p. ej. 123456789012345678)', maxlength: 30, inputmode: 'numeric' });
       const add = () => {
         const v = input.value.trim().replace(/^<@!?(\d+)>$/, '$1');
+        if (!v) { input.focus(); return; }
         if (!/^\d{16,21}$/.test(v)) { toast('Pon el ID de Discord: clic derecho en el usuario → Copiar ID (activa el Modo desarrollador)', 'error'); return; }
         if (!list.includes(v) && list.length < (f.max || 25)) { obj[f.key] = [...list, v]; onChange(); resolve([v]); }
         input.value = '';
       };
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+      // Pegar el ID o salir de la casilla también lo añade: si no, se quedaba escrito y no se guardaba
+      input.addEventListener('input', (e) => { if (e.inputType === 'insertFromPaste' && /^\s*(<@!?)?\d{17,20}>?\s*$/.test(input.value)) add(); });
+      input.addEventListener('change', () => { if (input.isConnected && input.value.trim()) add(); });
       box.replaceChildren(chips, h('div.row', h('div.grow', input), h('button.btn', { type: 'button', onclick: add }, 'Añadir')));
     };
     const resolve = (ids) => {

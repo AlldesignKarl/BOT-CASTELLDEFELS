@@ -1745,3 +1745,7 @@ h1, h2, h3 { color: #fff; }
 .form-answers p { margin: 4px 0 0; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .tpl-danger-top > .btn, .tpl-danger-top > .tpl-act { margin-left: auto; }
+.wipe-why { margin-top: 14px; }
+.wipe-why p b { display: inline; }
+.wipe-why .mw-row { margin: 8px 0; }
+.wipe-why p + .btn { margin-top: 10px; }
