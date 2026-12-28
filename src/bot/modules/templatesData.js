@@ -66,11 +66,17 @@ const RP_ROLES = [
   ['encAper', '🚪 Encargado de aperturas', '#3498DB', null, true, 5], ['encLegal', '🚨 Encargado facciones legales', '#2ECC71', null, true, 5], ['eqLegal', '🚨 Equipo facciones legales', '#2ECC71', null, true, 5],
   ['encIlegal', '⛓️ Encargado facciones ilegales', '#992D22', null, true, 5], ['eqIlegal', '⛓️ Equipo facciones ilegales', '#992D22', null, true, 5],
   ['encDis', '🎨 Encargado de diseño', '#206694', null, true, 5], ['disen', '🎨 Diseñadores', '#206694', null, true, 5],
+  ['encEco', '💰 Encargado de economía', '#D4A017', null, true, 7], ['encEmp', '🏢 Encargado de empresas', '#0F766E', null, true, 7], ['nego', '🕊️ Negociador', '#7DD3FC', null, true, 7],
   line('l_corp', 'CORPORACIONES'),
   ['jefe', '⭐ Jefe de facción', '#F59E0B', null, true],
   ...CORPS.flatMap(([k, e, n, c]) => [[`j_${k}`, `${e} Jefatura ${n}`, c, null, true, 5], [`m_${k}`, `${e} Miembro ${n}`, c, null, true, 5]]),
   ['policia', '🚓 Policía', '#2F6BFF', null, true], ['sheriff', '🤠 Sheriff', '#B45309', null, true], ['bomberos', '🚒 Bomberos', '#EF4444', null, true], ['ems', '🚑 Sanitarios', '#EC4899', null, true],
   ['obras', '🚧 Obras públicas', '#F97316', null, true], ['mecanico', '🔧 Mecánicos', '#94A3B8', null, true], ['banda', '🥷 Bandas', '#A855F7', null, true],
+  ['jefeIl', '☠️ Jefe de facción ilegal', '#7F1D1D', null, true, 7], ['mafia', '🕴️ Mafia', '#B91C1C', null, true, 7], ['cartel', '💀 Cártel', '#CA8A04', null, true, 7], ['moteros', '🏍️ Moteros', '#78716C', null, true, 7],
+  [...line('l_gob', 'GOBIERNO Y JUSTICIA').slice(0, 5), 7],
+  ['presi', '🏛️ Presidente del Gobierno', '#1D4ED8', null, true, 7], ['ministro', '📜 Ministro', '#3B82F6', null, true, 7], ['func', '🗂️ Funcionario', '#93C5FD', null, true, 7],
+  ['juez', '⚖️ Juez', '#7E22CE', null, true, 7], ['fiscal', '📕 Fiscal', '#BE185D', null, true, 7], ['abogado', '💼 Abogado', '#A16207', null, true, 7],
+  ['empresa', '🏢 Empresario', '#0D9488', null, true, 7], ['empleado', '👷 Empleado', '#5EEAD4', null, true, 7],
   line('l_ciu', 'CIUDADANÍA'),
   ['verif', '✅ Verificado', '#22C55E', null, false, 5], ['whitelist', '🪪 Whitelist', '#14B8A6', null, false], ['civil', '🏙️ Ciudadano', '#CBD5E1', null, true], ['impuestos', '💶 Impuestos', '#3F6212', null, false, 5],
   ['pj1', '👱 PJ-1', '#71368A', null, false, 5], ['pj2', '👱 PJ-2', '#71368A', null, false, 5], ['pj3', '👱 PJ-3', '#71368A', null, false, 5], ['pj4', '🕵️ PJ-4 (solo staff)', '#992D22', null, false, 5],
@@ -109,7 +115,7 @@ const BIZ_TICKETS = [
 const TEMPLATES = [
   {
     id: 'rp', icon: '🚓', name: 'Roleplay', color: '#3B82F6', scene: 'siren',
-    desc: 'Para servidores de rol (ER:LC, FiveM…): facciones con sus canales privados, whitelist, denuncias y radio.',
+    desc: 'Para servidores de rol (ER:LC, FiveM…): facciones legales e ilegales, gobierno, justicia, economía, empresas, whitelist y radio.',
     roles: RP_ROLES,
     style: { sep: '┃', frame: '{e}═══『{}』═══{e}' },
     // El orden y los nombres son los que eligió el dueño del bot: no cambiarlos por gusto
@@ -129,8 +135,13 @@ const TEMPLATES = [
       { since: 3, name: '🥳 EVENTOS', ch: ['!🎉 eventos|Qué hay y cuándo', '!🎁 sorteos', '~🎊 Escenario'] },
       { name: '🪪 TU PERSONAJE', ch: ['!🗝️ cómo-entrar', '#📝 whitelist|Solicita tu whitelist', '#🪪 documentación|DNI, carnet y licencias', '#📖 historias'] },
       { name: '🏙️ CIUDAD', ch: [], add: { since: 6, ch: ['#📱 pda|Tu PDA: DNI, multas y todo lo de tu personaje'] } },
+      { since: 7, name: '💰 ECONOMÍA', ch: ['!📖 guía-economía|Cómo se gana y se gasta el dinero en la ciudad|encEco', '#🏦 banco|Usa /saldo, /depositar, /retirar y /transferir', '#⛏️ trabajar|Usa /trabajar, /diario y /sueldo', '#🛒 tienda|Usa /tienda, /comprar e /inventario', '#🏆 más-ricos|Usa /ranking', '#🔁 compra-venta|Vende y compra entre ciudadanos', '!💸 multas-e-impuestos|Qué se paga y cuánto|encEco,func'] },
+      { since: 7, name: '🏢 EMPRESAS', ch: ['!📋 cómo-abrir-empresa|Requisitos y pasos|encEmp', '#📝 solicitar-empresa|Nombre, a qué se dedica y quién la lleva', '!🏢 empresas-registradas||encEmp', '!📣 publicidad|Anuncios de las empresas|empresa,encEmp', '#💼 ofertas-de-empleo', '#🙋 busco-trabajo', '#📑 contratos|Acuerdos entre empresas y empleados', '~🏢 Reunión de empresas', '^🚪 Despacho||empresa,encEmp'] },
+      { since: 7, name: '🏛️ GOBIERNO', ch: ['!📣 comunicados-gobierno||presi,ministro', '!👥 miembros-del-gobierno||presi', '!📜 leyes|Las leyes de la ciudad|presi,ministro', '!📊 presupuestos||presi,ministro', '#📨 peticiones-al-gobierno|Pide algo o cuenta un problema de la ciudad', '#🗳️ elecciones|Candidaturas y debates', '#📄 trámites|Licencias y permisos', '~🏛️ Congreso', '^🤝 Consejo de ministros||presi,ministro'] },
+      { since: 7, name: '⚖️ JUSTICIA', ch: ['!📣 avisos-justicia||juez,fiscal', '!📕 código-penal|Delitos y penas|juez', '#📁 demandas|Quién denuncia a quién, por qué y con qué pruebas', '!📅 juicios|Fecha, hora y acusado|juez,fiscal', '!🔨 sentencias||juez', '#🧑‍⚖️ buscar-abogado', '~⚖️ Sala de juicios 1', '~⚖️ Sala de juicios 2', '^🤫 Deliberación||juez', '^💼 Abogados||abogado,fiscal,juez'] },
       { name: '🟢 ESTADO DEL SERVIDOR', ch: ['!🟢 estado-servidor|Cuándo abrimos y cuándo cerramos|encAper'] },
       { since: 2, name: '🌆 ESCENAS', ch: Array.from({ length: 8 }, (_, i) => `~🌆 Escena ${i + 1}`) },
+      { since: 7, name: '🎭 CANALES DE VOZ {IC}', see: [...TEAM.mod, ...TEAM.sop, 'equipo'], ch: ['!📠 avisos-sts||equipo,mod', '^🎤 STS', '^🧨 Equipo Administrativo', '^☎️ Llamadas Mod'] },
       { since: 2, name: '🌙 ZONA CHILL', ch: ['#👾 chat-chill|Para hablar tranquilos, sin prisas', '~👾 Chill 1', '~👾 Chill 2', '~👾 Chill 3', '~👾 Chill 4'] },
       { since: 3, name: '🚨 CORPORACIONES', ch: ['!📣 anuncios-corporaciones||encLegal,eqLegal', '#🏛️ asuntos-internos|Quejas sobre la actuación de una corporación', '!👮 policía-nacional||j_cnp', '!🛡️ guardia-civil||j_gc', '!🚨 policía-municipal||j_pmm', '!🚑 summa-112||j_summa', '!👩‍🚒 bomberos||j_bomb', '!🦺 protección-civil||j_pc', '!🛣️ conservación-de-carreteras||j_cons', '!🪖 fae||j_fae'] },
       { since: 3, name: '📻 RADIOS', see: ['policia', 'sheriff', 'bomberos', 'ems', 'obras', 'jefe', ...corps(...CORPS.map((c) => c[0])), 'encLegal', 'eqLegal'], ch: ['~🚨 Radio conjunta', '~🚓 Radio CNP', '~🚓 Radio GC', '~🚓 Radio PMM', '~👩‍🚒 Radio bomberos', '~🚑 Radio SUMMA', '~🛻 Radio conservación'] },
@@ -138,9 +149,11 @@ const TEMPLATES = [
       { since: 6, name: '🙋 Guardia civil', see: ['sheriff', 'jefe', ...corps('gc')], ch: ['!⭐ órdenes-guardia-civil||j_gc', '#🙋 guardia-civil', '~📻 Radio Guardia civil'] },
       { name: '🚒 EMERGENCIAS', see: ['bomberos', 'ems', 'jefe', ...corps('summa', 'bomb', 'pc')], ch: ['!🆘 avisos-emergencias', '#🔥 bomberos', '#🩺 sanitarios', '~📻 Radio emergencias'] },
       { name: '🔧 SERVICIOS', see: ['mecanico', 'obras', 'jefe', ...corps('cons')], ch: ['#🔧 taller-mecánico', '#🚧 obras-públicas', '~📻 Radio servicios'] },
-      { name: '🥷 BANDAS', see: ['banda', 'encIlegal', 'eqIlegal'], ch: ['#🥷 chat-bandas', '#🗺️ territorios', '~🤫 Reunión bandas'] },
-      { since: 3, name: '☠️ FACCIONES ILEGALES', ch: ['!📜 servidor-facciones-ilegales|Cómo entrar en su servidor|encIlegal,eqIlegal', '!📣 anuncios-fi||encIlegal,eqIlegal', '#💰 robos|Avisa de un robo y organiza la escena', '!☠️ ck|Personajes que han muerto para siempre|encIlegal,eqIlegal'] },
+      { name: '🥷 BANDAS', see: ['banda', 'jefeIl', 'encIlegal', 'eqIlegal'], ch: ['#🥷 chat-bandas', '#🗺️ territorios', '~🤫 Reunión bandas'] },
+      { since: 3, name: '☠️ FACCIONES ILEGALES', ch: ['!📜 servidor-facciones-ilegales|Cómo entrar en su servidor|encIlegal,eqIlegal', '!📣 anuncios-fi||encIlegal,eqIlegal', '#💰 robos|Avisa de un robo y organiza la escena', '!☠️ ck|Personajes que han muerto para siempre|encIlegal,eqIlegal'], add: { since: 7, ch: ['#📝 solicitar-facción|Nombre, historia y quién la forma', '!📋 facciones-activas||encIlegal,eqIlegal', '!🕴️ mafia||mafia', '!💀 cártel||cartel', '!🏍️ moteros||moteros', '!🥷 bandas||banda', '#🕶️ mercado-negro|Compra y venta fuera de la ley, siempre dentro del rol', '^📻 Radio ilegal||jefeIl,mafia,cartel,moteros,banda', '^🤫 Reunión de jefes||jefeIl,encIlegal,eqIlegal'] } },
+      { since: 7, name: '🕊️ NEGOCIACIONES', ch: ['!📋 normas-negociación|Qué se puede pedir y qué no|nego', '#📞 pedir-negociación|Quién, con quién y por qué', '#🚨 rehenes-y-atracos|Peticiones durante una escena', '!📑 acuerdos|Tratos y treguas ya cerrados|nego,jefe,jefeIl', '~🪑 Espera negociación', ...[1, 2, 3].map((n) => `^🤝 Negociación ${n}||nego,jefe,jefeIl,encLegal,encIlegal`)] },
       { since: 3, name: '♨️ OTROS', ch: ['#💎 highlights|Las mejores jugadas y momentos', '!🗺️ mapa-erlc', '!♨️ horarios-de-apertura||encAper'] },
+      { since: 7, name: '🎨 DISEÑADORES', see: ['disen', 'encDis'], ch: ['!📌 avisos-diseño||encDis', '#📋 encargos|Qué hay que diseñar, para quién y para cuándo', '#🎨 chat-diseñadores', '#👕 uniformes', '#🚘 vehículos|Rotulación de coches y camiones', '#🖼️ logos-y-banners', '#✅ trabajos-entregados', '#🔗 recursos|Plantillas, fuentes e ideas', '~🎨 Sala de diseño'] },
       { ...staffCat('#📋 revisar-whitelist'), see: [...TEAM.mod, ...TEAM.sop] },
       { name: '📡 REGISTROS', see: TEAM.mod, ch: ['!👀 logs|ASTRIX apunta aquí lo que pasa en el servidor', '!🚨 alertas-seguridad|Avisos de seguridad de ASTRIX'] },
     ],
@@ -272,7 +285,7 @@ const TEMPLATES = [
 const SEPS = ['┃', '・', '│', '»', '-', '', '┊〔{}〕'];
 const FRAMES = ['━━ {} ━━', '╭・{}', '【 {} 】', '▬▬ {} ▬▬', '{}', '{e}═══『{}』═══{e}'];
 /** Sube al añadir categorías o canales a las plantillas (con `since`): así se ofrecen a quien ya había personalizado la suya. */
-const VERSION = 6;
+const VERSION = 7;
 const STYLE = { sep: '┃', frame: '━━ {} ━━' };
 /** Con `{}` en el separador, el emoji va dentro; con `{e}` en el marco, el emoji va a los lados. */
 const join = (x, sep) => (!x.emoji ? x.label : sep.includes('{}') ? sep.replace('{}', () => x.emoji) + x.label : `${x.emoji}${sep}${x.label}`);

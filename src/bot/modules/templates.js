@@ -60,7 +60,7 @@ const made = (j) => Object.keys(j.roles).length + Object.keys(j.cats).length + O
 const errText = (e) => (e?.code === 50013 || e?.status === 403 ? 'al bot le falta permiso' : String(e?.message || e).slice(0, 100));
 
 // ───────────────────────── Personalizar (panel → «Plantillas» → «Personalizar») ─────────────────────────
-const LIMITS = { cats: 40, perCat: 50, channels: 200, roles: 120 };
+const LIMITS = { cats: 50, perCat: 50, channels: 300, roles: 150 };
 const drafts = (gid) => require('../../config').getState(gid, 'tplDrafts', {});
 
 /** La plantilla tal como la ha dejado este servidor (o la original). */
@@ -215,7 +215,10 @@ function compare(t, now, job) {
   const own = new Set(prev ? [prev.cats, prev.chans, prev.moreCats || {}, prev.moreChans || {}].flatMap((x) => Object.values(x)).filter((id) => !(prev.foreign || []).includes(id)) : []);
   const have = present(t, now.channels, own);
   const n = Object.keys(have.cats).length;
-  const installed = prev ? n + Object.keys(have.chans).length > 0 : t.cats.length > 0 && n >= Math.max(2, t.cats.length / 2);
+  // La mitad de las categorías con las que nació: si se midiera con las de ahora, al crecer la plantilla
+  // un servidor montado hace tiempo no se reconocería y se le repetirían los canales
+  const first = t.cats.filter((c) => (c.since || 1) === 1).length || t.cats.length;
+  const installed = prev ? n + Object.keys(have.chans).length > 0 : t.cats.length > 0 && n >= Math.max(2, first / 2);
   // Una categoría con otro nombre, pero con todos sus canales, no falta
   const moved = t.cats.flatMap((c, ci) => (!have.cats[ci] && c.ch.length && c.ch.every((_, i) => have.chans[`${ci}.${i}`]) ? [String(ci)] : []));
   return { prev, own, have, installed, moved };

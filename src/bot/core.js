@@ -51,6 +51,7 @@ const COMPONENT_MODULES = [
   require('./modules/securityScan'),
   require('./modules/secActions'),
   require('./modules/templates'),
+  require('./modules/trust'),
 ];
 
 const commands = [];

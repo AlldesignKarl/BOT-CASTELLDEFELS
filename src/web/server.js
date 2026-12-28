@@ -1027,7 +1027,7 @@ function createApp() {
     const canWipe = await wipe.canChannels(discord.getRestClient(), req.guild.id, req.session.user.id, req.guild.ownerId).catch(() => false);
     res.json({ templates: await templates.list(req.guild.id), job: templates.publicJob(await templates.getJob(req.guild.id)), premium: await premiumMod.isPremium(req.guild.id).catch(() => false), can: await canBuild(req), gate: await botOrder.view(discord.getRestClient(), req.guild.id),
       gap: await templates.getJob(req.guild.id).then((j) => (j?.status === 'done' ? templates.missing(discord.getRestClient(), req.guild.id, j.tpl) : null)).catch(() => null),
-      owner: req.guild.ownerId === req.session.user.id, canWipe, wipe: canWipe ? wipe.publicJob(await wipe.getJob(req.guild.id)) : null,
+      owner: req.guild.ownerId === req.session.user.id, canWipe, asked: canWipe ? false : (await require('../bot/modules/trust').list(req.guild.id)).some((r) => r.id === req.session.user.id), wipe: canWipe ? wipe.publicJob(await wipe.getJob(req.guild.id)) : null,
       wipeRoles: req.guild.ownerId === req.session.user.id ? wipe.publicJob(await wipe.getJob(req.guild.id, 'roles')) : null });
   });
   // Si ya está montada, qué le falta
@@ -1603,6 +1603,7 @@ function createApp() {
   // Nombres de usuarios a partir de su ID (para la lista de personas de confianza)
   // Vista previa de la imagen de verificación (con lo que se está editando, antes de guardar)
   const verifyPreviewCache = new Map();
+  const trust = require('../bot/modules/trust');
 
   // ───────── Equipo del panel: quién puede entrar y solicitudes de acceso ─────────
   const REQ_KEY = (gid) => `panel:req:${gid}`;
@@ -1622,11 +1623,32 @@ function createApp() {
   }
   const avatarOf = (u) => (u?.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=64` : null);
   async function personInfo(guild, id) {
-    const m = await guild.client.rest.get(Routes.guildMember(guild.id, id)).catch(() => null);
-    const u = m?.user || await guild.client.rest.get(Routes.user(id)).catch(() => null);
-    if (!u) return { id, name: null, username: null, avatar: null, inGuild: false };
+    // Que Discord falle o tarde no es que la cuenta no exista: `failed` lo distingue
+    let failed = false;
+    const get = async (route) => {
+      for (let i = 0; i < 2; i++) {
+        try { return await guild.client.rest.get(route); } catch (err) {
+          if (err?.status === 404) return null;
+          if (i) failed = true; else await new Promise((r) => { setTimeout(r, 400); });
+        }
+      }
+      return null;
+    };
+    const m = await get(Routes.guildMember(guild.id, id));
+    const u = m?.user || await get(Routes.user(id));
+    if (!u) return { id, name: null, username: null, avatar: null, inGuild: false, failed };
     return { id, name: m?.nick || u.global_name || u.username, username: u.username, avatar: avatarOf(u), inGuild: !!m, bot: !!u.bot };
   }
+  /** Un ID que no es de ninguna cuenta: de qué es, para que se copie el bueno. */
+  function whyNoAccount(guild, id) {
+    if (id === guild.id) return 'Ese es el ID del servidor, no el de una persona.';
+    const ch = guild.channels.cache.get(id);
+    if (ch) return `Ese es el ID del canal «${ch.name}», no el de una persona.`;
+    const role = guild.roles.cache.get(id);
+    if (role) return `Ese es el ID del rol «${role.name}», no el de una persona.`;
+    return 'Discord dice que ese ID no es de ninguna cuenta. Puede ser el de un mensaje: copia el ID desde el perfil de la persona, o búscala por su nombre.';
+  }
+  const cleanId = (v) => String(v || '').replace(/[^\x21-\x7e]/g, '').replace(/^<@!?(\d+)>$/, '$1');
   async function saveTeam(req, ids) {
     const cur = getConfig(req.guild.id).general;
     await setModule(req.guild.id, 'general', { ...cur, dashboardUsers: [...new Set(ids)].slice(0, 50) });
@@ -1636,16 +1658,21 @@ function createApp() {
     const gid = req.guild.id;
     const cfg = getConfig(gid);
     const ids = cfg.general?.dashboardUsers || [];
-    const [owner, people, requests, canEdit] = await Promise.all([
+    const trustIds = cfg.security?.trustedUsers || [];
+    const canTrust = guard.canEditSecurity(cfg, req.session.user.id, req.guild.ownerId);
+    const [owner, people, requests, canEdit, trustedPeople, trustReqs] = await Promise.all([
       personInfo(req.guild, req.guild.ownerId),
       Promise.all(ids.map((id) => personInfo(req.guild, id))),
       panelRequests(gid),
       isPanelAdmin(req),
+      Promise.all(trustIds.filter((x) => !ids.includes(x)).map((id) => personInfo(req.guild, id))),
+      canTrust ? trust.list(gid) : [],
     ]);
     const roles = (cfg.general?.dashboardRoles || []).map((id) => ({ id, name: req.guild.roles.cache.get(id)?.name || null }));
     res.json({
-      canEdit, owner, people, requests, roles,
-      trusted: (cfg.security?.trustedUsers || []).length,
+      canEdit, owner, people, requests, roles, canTrust, trustIds, trustedPeople,
+      trustReqs: trustReqs.filter((r) => !trustIds.includes(r.id)),
+      trusted: trustIds.length,
       ownerOnly: !!cfg.security?.panelOwnerOnly,
       me: req.session.user.id,
     });
@@ -1653,11 +1680,13 @@ function createApp() {
 
   // Buscar a alguien del servidor por nombre (o por ID) para añadirlo
   api.get('/guilds/:guildId/team/search', guildAccess, async (req, res) => {
-    const q = String(req.query.q || '').trim().slice(0, 40);
+    const q = String(req.query.q || '').trim().slice(0, 60);
     if (!q) return res.json({ results: [] });
-    if (/^\d{16,21}$/.test(q)) {
-      const p = await personInfo(req.guild, q);
-      return res.json({ results: p.username ? [p] : [] });
+    const asId = cleanId(q);
+    if (/^\d+$/.test(asId) && asId.length >= 12) {
+      if (!/^\d{16,21}$/.test(asId)) return res.json({ results: [], hint: `Ese ID no está completo: tiene ${asId.length} números y los de Discord llevan entre 17 y 20.` });
+      const p = await personInfo(req.guild, asId);
+      return res.json({ results: p.username || p.failed ? [p] : [], hint: p.username || p.failed ? null : whyNoAccount(req.guild, asId) });
     }
     try {
       const list = await req.guild.client.rest.get(Routes.guildMembersSearch(req.guild.id), { query: new URLSearchParams({ query: q, limit: '10' }) });
@@ -1669,10 +1698,10 @@ function createApp() {
 
   api.post('/guilds/:guildId/team', writeLimit, guildAccess, async (req, res) => {
     if (!(await isPanelAdmin(req))) return res.status(403).json({ error: 'Solo el dueño, los administradores y las personas de confianza pueden añadir gente al panel.' });
-    const id = String(req.body?.userId || '');
+    const id = cleanId(req.body?.userId);
     if (!/^\d{16,21}$/.test(id)) return res.status(400).json({ error: 'Pon un ID de Discord válido' });
     const p = await personInfo(req.guild, id);
-    if (!p.username) return res.status(404).json({ error: 'No existe ninguna cuenta de Discord con ese ID' });
+    if (!p.username && !p.failed) return res.status(404).json({ error: whyNoAccount(req.guild, id) });
     if (p.bot) return res.status(400).json({ error: 'Los bots no pueden entrar al panel' });
     const cur = getConfig(req.guild.id).general?.dashboardUsers || [];
     if (!cur.includes(id) && cur.length >= 50) return res.status(400).json({ error: 'Ya hay 50 personas en el panel: quita a alguien antes' });
@@ -1680,8 +1709,8 @@ function createApp() {
     const reqs = (await panelRequests(req.guild.id)).filter((r) => r.id !== id);
     await db.kvSet(REQ_KEY(req.guild.id), reqs, 30 * 86_400_000).catch(() => {});
     deniedUntil.delete(`${id}:${req.guild.id}`);
-    console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) añadió al panel a ${p.username} (${id}) en ${req.guild.id}`);
-    keepAlive(logs.onPanelChange(req.guild.client, req.guild.id, req.session.user, `${p.name} (${p.username})`, 'ha dado acceso al panel a').catch(() => {}));
+    console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) añadió al panel a ${p.username || '?'} (${id}) en ${req.guild.id}`);
+    keepAlive(logs.onPanelChange(req.guild.client, req.guild.id, req.session.user, p.username ? `${p.name} (${p.username})` : `<@${id}>`, 'ha dado acceso al panel a').catch(() => {}));
     res.json({ ok: true, person: p });
   });
 
@@ -1701,6 +1730,33 @@ function createApp() {
     const reqs = (await panelRequests(req.guild.id)).filter((r) => r.id !== req.params.userId);
     await db.kvSet(REQ_KEY(req.guild.id), reqs, 30 * 86_400_000);
     res.json({ ok: true });
+  });
+
+  // Personas de confianza sin copiar ningún ID: lo pide quien ya entra al panel y lo acepta el dueño
+  const trustLimit = rateLimit({ windowMs: 60 * 60_000, limit: 10, keyGenerator: (req) => req.session.user?.id || ipKeyGenerator(req.ip) });
+  api.post('/guilds/:guildId/trust-request', trustLimit, guildAccess, async (req, res) => {
+    const u = req.session.user;
+    if (await trust.canDecide(req.guild.id, u.id, req.guild.ownerId)) return res.json({ ok: true, already: true });
+    const r = await trust.ask(discord.getRestClient(), req.guild, { id: u.id, name: u.globalName || u.username, username: u.username, avatar: avatarOf({ id: u.id, avatar: u.avatar }) });
+    return res.json({ ok: true, sent: r.sent });
+  });
+  api.post('/guilds/:guildId/trust/:userId', writeLimit, guildAccess, async (req, res) => {
+    const u = req.session.user;
+    if (!(await trust.canDecide(req.guild.id, u.id, req.guild.ownerId))) return res.status(403).json({ error: 'Las personas de confianza solo las eligen el dueño del servidor y sus personas de confianza.' });
+    const id = req.params.userId;
+    try {
+      if (req.body?.drop) { await trust.drop(req.guild.id, id); return res.json({ ok: true }); }
+      const on = req.body?.on === true;
+      if (on) {
+        const p = await personInfo(req.guild, id);
+        if (p.bot) return res.status(400).json({ error: 'Un bot no puede ser persona de confianza' });
+        if (!p.username && !p.failed) return res.status(404).json({ error: whyNoAccount(req.guild, id) });
+      }
+      await trust.set(req.guild.id, id, on);
+      console.log(`[panel] ${u.username} (${u.id}) ${on ? 'puso' : 'quitó'} de confianza a ${id} en ${req.guild.id}`);
+      keepAlive(logs.onPanelChange(req.guild.client, req.guild.id, u, `<@${id}>`, on ? 'ha puesto como persona de confianza a' : 'ha quitado de las personas de confianza a').catch(() => {}));
+      return res.json({ ok: true });
+    } catch (err) { return res.status(400).json({ error: err.message }); }
   });
 
   // Una cuenta sin acceso pide entrar al panel de un servidor donde ya está el bot

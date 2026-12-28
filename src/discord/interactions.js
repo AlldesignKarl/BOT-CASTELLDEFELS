@@ -244,11 +244,11 @@ async function resolveReopen(raw) {
   return { raw: { ...orig, id: raw.id, token: raw.token, member: raw.member, app_permissions: raw.app_permissions } };
 }
 
-/** En un mensaje privado: servidor al que pertenecen los botones (preguntas de verificación y estrellas del ticket). */
+/** En un mensaje privado: servidor al que pertenecen los botones (verificación, estrellas del ticket y permiso al dueño). */
 function dmGuildId(r) {
   if (r.guild_id) return r.guild_id;
   if (![InteractionType.MessageComponent, InteractionType.ModalSubmit].includes(r.type)) return null;
-  return /^(?:vq:(?:begin|next|page)|rate:ticket):(\d{16,21})(?::|$)/.exec(r.data?.custom_id || '')?.[1] || null;
+  return /^(?:vq:(?:begin|next|page)|rate:ticket|trq:(?:ok|no)):(\d{16,21})(?::|$)/.exec(r.data?.custom_id || '')?.[1] || null;
 }
 
 /** Crea el objeto de interacción de discord.js a partir de los datos crudos. */
@@ -323,7 +323,7 @@ async function handleRequest({ rawBody, headers, respond, keepAlive, run, onGuil
         return;
       }
       let ir = re.raw;
-      // Mensajes privados: solo las preguntas de verificación, que llevan el servidor en el propio botón
+      // Mensajes privados: solo los botones que llevan el servidor dentro (dmGuildId)
       const gid = ir.guild_id || dmGuildId(ir);
       if (!gid) {
         ctl.sendHttp({ type: InteractionResponseType.ChannelMessageWithSource, data: { content: 'Este bot solo funciona dentro de un servidor.', flags: MessageFlags.Ephemeral } });

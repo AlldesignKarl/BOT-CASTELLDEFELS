@@ -1298,10 +1298,11 @@
       const u = state.me.user;
       return h('div.callout.warn.wipe-why', h('div.callout-icon', '🔒'), h('div.grow',
         h('b', 'Tu cuenta todavía no puede eliminar los canales'),
-        h('p', 'Has entrado como ', h('b', { translate: 'no' }, u.globalName || u.username), '. En la lista de este servidor no está este ID:'),
+        h('p', 'Has entrado como ', h('b', { translate: 'no' }, u.globalName || u.username), '. Pídeselo al dueño: le llega un mensaje privado de ASTRIX y solo tiene que pulsar «Aceptar».'),
+        h('button.btn.primary', { type: 'button', disabled: d.asked, onclick: (e) => busy(e.currentTarget, async () => { try { const r = await api('POST', `/guilds/${gid}/trust-request`); await refresh(); toast(r.already ? 'Ya puedes eliminar los canales' : r.sent ? 'Petición enviada al dueño' : 'El dueño tiene los privados cerrados: que entre en el panel → «Equipo del panel» y te acepte ahí', r.sent || r.already ? 'ok' : 'error'); } catch (x) { toast(x.message, 'error'); } }) }, d.asked ? '⏳ Petición enviada' : '🤝 Pedir permiso al dueño'),
+        h('p', d.asked ? 'Si no le llega, puede aceptarte en el panel → «Equipo del panel».' : 'También puede ponerte él en «Equipo del panel» → «De confianza». Tu ID es este:'),
         h('div.mw-row', h('code.mw-url', u.id), h('button.btn.small', { type: 'button', onclick: () => { navigator.clipboard?.writeText(u.id); toast('ID copiado', 'ok'); } }, '📋 Copiar')),
-        h('p', 'El dueño lo añade en Seguridad → «Personas de confianza» y pulsa «Guardar cambios». Estar en «Equipo del panel» solo sirve para entrar.'),
-        h('button.btn.small', { type: 'button', onclick: (e) => busy(e.currentTarget, async () => { try { await refresh(); toast(d.canWipe ? 'Ya puedes eliminar los canales' : 'Todavía no: este ID no está en la lista', d.canWipe ? 'ok' : 'error'); } catch (x) { toast(x.message, 'error'); } }) }, '🔄 Comprobar otra vez')));
+        h('button.btn.small', { type: 'button', onclick: (e) => busy(e.currentTarget, async () => { try { await refresh(); toast(d.canWipe ? 'Ya puedes eliminar los canales' : 'Todavía no: el dueño no te ha aceptado', d.canWipe ? 'ok' : 'error'); } catch (x) { toast(x.message, 'error'); } }) }, '🔄 Comprobar otra vez')));
     };
     const dangerBox = () => h('section.tpl-danger', dangerRow('channels'), dangerRow('roles'),
       d.owner ? null : h('p.help.muted', d.canWipe ? 'Eliminar todos los roles: solo el dueño del servidor.' : 'Canales: el dueño, las personas de confianza y los roles que el dueño elija en Seguridad → «Borrar canales». Roles: solo el dueño.'),
@@ -1362,7 +1363,7 @@
     const add = (id, btn) => busy(btn, async () => {
       try {
         const r = await api('POST', `/guilds/${gid}/team`, { userId: id });
-        toast(`✅ ${r.person.name} ya puede entrar al panel`, 'ok');
+        toast(`✅ ${r.person.name || id} ya puede entrar al panel`, 'ok');
         G.config.general.dashboardUsers = [...new Set([...(G.config.general.dashboardUsers || []), id])];
         reload();
       } catch (e) { toast(e.message, 'error'); }
@@ -1383,8 +1384,21 @@
       try { await api('DELETE', `/guilds/${gid}/team-requests/${r.id}`); toast('Solicitud rechazada'); reload(); } catch (e) { toast(e.message, 'error'); }
     });
 
+    // De confianza: además de entrar, cambia la seguridad y puede eliminar los canales
+    const trusted = new Set(d.trustIds);
+    const setTrust = (p, on) => api('POST', `/guilds/${gid}/trust/${p.id}`, { on }).then(() => {
+      const s = G.config.security;
+      s.trustedUsers = [...(s.trustedUsers || []).filter((x) => x !== p.id), ...(on ? [p.id] : [])];
+      toast(on ? 'Ya es persona de confianza' : 'Ya no es persona de confianza', 'ok');
+      reload();
+    }).catch((e) => toast(e.message, 'error'));
+    const trustBtn = (p) => (!d.canTrust ? (trusted.has(p.id) ? h('span.badge.ok', '🤝 De confianza') : null)
+      : trusted.has(p.id) ? h('button.btn.small.tm-on', { title: 'Quitar de las personas de confianza', onclick: (e) => busy(e.currentTarget, () => setTrust(p, false)) }, '🤝 De confianza ✓')
+        : h('button.btn.small', { onclick: () => modal('Persona de confianza', h('p', h('b', { translate: 'no' }, p.name || p.id), ' podrá eliminar todos los canales y cambiar la seguridad, y ASTRIX no le frenará. Hazlo solo si te fías.'), { okText: 'Hacer de confianza', onOk: () => setTrust(p, true) }) }, '🤝 Hacer de confianza'));
+    const denyTrust = (r, btn) => busy(btn, async () => { try { await api('POST', `/guilds/${gid}/trust/${r.id}`, { drop: true }); toast('Solicitud rechazada'); reload(); } catch (e) { toast(e.message, 'error'); } });
+
     // Buscador para añadir gente
-    const q = h('input.input', { type: 'search', placeholder: 'Nombre de alguien del servidor o su ID de Discord…', maxlength: 40 });
+    const q = h('input.input', { type: 'search', placeholder: 'Nombre de alguien del servidor o su ID de Discord…', maxlength: 60 });
     const results = h('div.tm-results');
     let timer = null;
     let seq = 0;
@@ -1398,9 +1412,9 @@
         if (n !== seq) return;
         const have = new Set(d.people.map((p) => p.id));
         results.replaceChildren(...(r.results.length ? r.results.map((p) => h('div.tm-row', who(p,
-          p.id === d.owner.id ? h('span.badge.ok', 'Dueño') : have.has(p.id) ? h('span.badge.ok', 'Ya tiene acceso')
+          p.id === d.owner.id ? h('span.badge.ok', 'Dueño') : have.has(p.id) || trusted.has(p.id) ? h('div.tm-actions', h('span.badge.ok', 'Ya tiene acceso'), trustBtn(p))
             : h('button.btn.small.primary', { onclick: (e) => add(p.id, e.currentTarget) }, '➕ Dar acceso'))))
-          : [h('div.muted.tm-hint', /^\d+$/.test(text) ? 'No hay ninguna cuenta con ese ID.' : 'No sale nadie con ese nombre. Prueba con su ID (clic derecho en la persona → Copiar ID).')]));
+          : [h('div.muted.tm-hint', r.hint || 'No sale nadie con ese nombre. Prueba con su ID (clic derecho en la persona → Copiar ID).')]));
       } catch (e) { if (n === seq) results.replaceChildren(h('div.muted.tm-hint', e.message)); }
     };
     q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 350); });
@@ -1410,6 +1424,11 @@
     main.lastChild.replaceWith(h('div',
       heroBox('team', tile('👥', 'Configuración', 'lg'), h('div.grow', h('h2', 'Equipo del panel'), h('p', 'Elige quién puede entrar a este panel. Cada persona entra con su propia cuenta de Discord, aunque no tenga permisos en el servidor, y ve el servidor directamente: no hace falta volver a meter el bot.'))),
       d.ownerOnly ? h('div.callout.warn', h('div.callout-icon', '🔒'), h('div', h('b', 'Ahora mismo el panel está cerrado: solo entran el dueño y las personas de confianza'), h('p', 'Está activado «Panel web solo para el dueño y las personas de confianza» en Seguridad. Mientras siga así, la gente que añadas aquí no podrá entrar.'))) : null,
+      d.trustReqs.length ? h('div.card.tm-requests',
+        h('div.card-head', tile('🤝', 'Configuración', 'sm'), h('div.grow', h('h3', `Piden ser de confianza · ${d.trustReqs.length}`), h('p', 'Podrán eliminar todos los canales y cambiar la seguridad. Acepta solo si te fías.'))),
+        h('div.tm-list', d.trustReqs.map((r) => h('div.tm-row', who(r, h('div.tm-actions',
+          h('button.btn.small.primary', { onclick: (e) => busy(e.currentTarget, () => setTrust(r, true)) }, '✅ Aceptar'),
+          h('button.btn.small.ghost', { onclick: (e) => denyTrust(r, e.currentTarget) }, 'Rechazar'))))))) : null,
       d.requests.length ? h('div.card.tm-requests',
         h('div.card-head', tile('🔔', 'Configuración', 'sm'), h('div.grow', h('h3', `Solicitudes de acceso · ${d.requests.length}`), h('p', 'Gente del servidor que ha pedido entrar al panel'))),
         h('div.tm-list', d.requests.map((r) => h('div.tm-row', who(r, d.canEdit ? h('div.tm-actions',
@@ -1425,11 +1444,12 @@
             h('div.mw-row', h('code.mw-url', link), h('button.btn.small', { onclick: () => { navigator.clipboard?.writeText(link); toast('Enlace copiado', 'ok'); } }, '📋 Copiar')))),
         h('div',
           h('div.card',
-            h('div.card-head', tile('🔑', 'Configuración', 'sm'), h('div.grow', h('h3', `Personas con acceso · ${d.people.length + 1}`), h('p', 'Además de los administradores del servidor'))),
+            h('div.card-head', tile('🔑', 'Configuración', 'sm'), h('div.grow', h('h3', `Personas con acceso · ${d.people.length + d.trustedPeople.length + 1}`), h('p', 'Además de los administradores del servidor'))),
             h('div.tm-list',
               h('div.tm-row.owner', who(d.owner, h('span.badge.gold', '👑 Dueño'))),
-              d.people.map((p) => h('div.tm-row', who(p, d.canEdit ? h('button.btn.small.ghost', { onclick: (e) => remove(p, e.currentTarget) }, 'Quitar') : null))),
-              d.people.length ? null : h('div.muted.tm-hint', 'Todavía no has añadido a nadie.'))),
+              d.people.map((p) => h('div.tm-row', who(p, h('div.tm-actions', trustBtn(p), d.canEdit ? h('button.btn.small.ghost', { onclick: (e) => remove(p, e.currentTarget) }, 'Quitar') : null)))),
+              d.trustedPeople.map((p) => h('div.tm-row', who(p, h('div.tm-actions', trustBtn(p))))),
+              d.people.length + d.trustedPeople.length ? null : h('div.muted.tm-hint', 'Todavía no has añadido a nadie.'))),
           h('div.card',
             h('div.card-head', tile('🎭', 'Configuración', 'sm'), h('div.grow', h('h3', 'También entran'), h('p', 'Sin tener que añadirlos aquí'))),
             h('ul.tm-also',
@@ -3069,19 +3089,37 @@
         chips.append(h('span.chip', { title: id }, u?.name ? `👤 ${u.name}${u.inGuild ? '' : ' (no está en el servidor)'}` : `👤 ${id}`,
           h('button', { type: 'button', onclick: () => { obj[f.key] = list.filter((x) => x !== id); onChange(); draw(); } }, '✕')));
       });
-      const input = h('input.input', { type: 'text', placeholder: 'ID de Discord (p. ej. 123456789012345678)', maxlength: 30, inputmode: 'numeric' });
+      const input = h('input.input', { type: 'text', placeholder: 'Nombre de la persona o su ID de Discord', maxlength: 60, autocomplete: 'off' });
+      const found = h('div.tm-results');
+      const put = (p) => { userNames.set(p.id, p); if (!list.includes(p.id) && list.length < (f.max || 25)) { obj[f.key] = [...list, p.id]; onChange(); } draw(); };
+      let timer = null;
+      let seq = 0;
+      const search = async () => {
+        const text = input.value.trim();
+        const n = ++seq;
+        if (text.length < 2) { found.replaceChildren(); return; }
+        try {
+          const r = await api('GET', `/guilds/${state.guild.guild.id}/team/search?q=${encodeURIComponent(text)}`);
+          if (n !== seq || !input.isConnected) return;
+          found.replaceChildren(...(r.results.length ? r.results.slice(0, 6).map((p) => h('div.tm-row', h('div.tm-who', p.avatar ? imgOr(p.avatar, (p.name || '?')[0]) : h('div.avatar', (p.name || '?')[0].toUpperCase()),
+            h('div.grow', h('b', { translate: 'no' }, p.name || p.id), h('small', { translate: 'no' }, p.username ? `@${p.username}` : `ID ${p.id}`)),
+            list.includes(p.id) ? h('span.badge.ok', 'Ya está') : h('button.btn.small.primary', { type: 'button', onclick: () => put(p) }, 'Añadir'))))
+            : [h('div.muted.tm-hint', r.hint || 'No sale nadie con ese nombre. Prueba con su ID (clic derecho en la persona → Copiar ID).')]));
+        } catch (e) { if (n === seq) found.replaceChildren(h('div.muted.tm-hint', e.message)); }
+      };
+      const idLike = () => /^\s*(<@!?)?\d{17,20}>?\s*$/.test(input.value);
       const add = () => {
         const v = input.value.trim().replace(/^<@!?(\d+)>$/, '$1');
         if (!v) { input.focus(); return; }
-        if (!/^\d{16,21}$/.test(v)) { toast('Pon el ID de Discord: clic derecho en el usuario → Copiar ID (activa el Modo desarrollador)', 'error'); return; }
+        if (!/^\d{16,21}$/.test(v)) { search(); return; } // un nombre: se busca y se elige
         if (!list.includes(v) && list.length < (f.max || 25)) { obj[f.key] = [...list, v]; onChange(); resolve([v]); }
         input.value = '';
       };
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
       // Pegar el ID o salir de la casilla también lo añade: si no, se quedaba escrito y no se guardaba
-      input.addEventListener('input', (e) => { if (e.inputType === 'insertFromPaste' && /^\s*(<@!?)?\d{17,20}>?\s*$/.test(input.value)) add(); });
-      input.addEventListener('change', () => { if (input.isConnected && input.value.trim()) add(); });
-      box.replaceChildren(chips, h('div.row', h('div.grow', input), h('button.btn', { type: 'button', onclick: add }, 'Añadir')));
+      input.addEventListener('input', (e) => { clearTimeout(timer); if (e.inputType === 'insertFromPaste' && idLike()) add(); else timer = setTimeout(search, 350); });
+      input.addEventListener('change', () => { if (input.isConnected && idLike()) add(); });
+      box.replaceChildren(chips, h('div.row', h('div.grow', input), h('button.btn', { type: 'button', onclick: add }, 'Añadir')), found);
     };
     const resolve = (ids) => {
       const missing = ids.filter((id) => !userNames.has(id));

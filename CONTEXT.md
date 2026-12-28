@@ -4,14 +4,15 @@ Referencia principal del proyecto. Se actualiza al terminar cada trabajo y tras 
 Repo público: aquí no van datos privados.
 
 ## CURRENT_STATE
-**Fecha:** 2026-12-28 · **Último cambio de código publicado:** el panel dice por qué no deja eliminar canales, y las listas de personas ya no pierden un ID escrito (el commit que trae esta línea) · **Sin subir:** nada
+**Fecha:** 2026-12-28 · **Último cambio de código publicado:** pedir permiso al dueño con un botón, y plantilla de rol ampliada (el commit que trae esta línea) · **Sin subir:** nada
 
 **Funciona y está publicado:** todo lo de «Funcionalidades». Las pruebas son contra un Discord simulado; en Discord real lo confirma el usuario.
 
 **Lo último**
 - Seguridad → «Borrar canales»: el dueño elige los roles altos que pueden borrar canales sin que el antinuke los frene (`channelRoles`; tope de 30 seguidos, `channelRolesMax`, por si roban una cuenta). El botón «Dar permiso para borrar canales» les pone «Gestionar canales» en Discord. Lo demás se les sigue vigilando.
 - Botón «Eliminar todos los canales» (Plantillas): además del dueño, las personas de confianza y los roles de `channelRoles` que entren al panel. Si no es el dueño, al dueño le llega un privado (`tellOwner` en `wipe.js`). «Eliminar todos los roles» sigue siendo solo del dueño. El creador del bot no puede cambiar `trustedUsers` ni `channelRoles` en servidores donde no es dueño ni de confianza.
-- Si el botón está apagado, sale un cuadro con el ID de la cuenta con la que se ha entrado y «Comprobar otra vez» (`wipeWhy`). Las listas de personas (`usersEditor`) añaden el ID al pegarlo o al salir de la casilla. Una pestaña abierta con el panel viejo se recarga sola al cambiar de página (cabecera `X-Panel`, una vez por versión, nunca con cambios sin guardar).
+- Personas de confianza sin copiar IDs (`trust.js`): si el botón está apagado, sale un cuadro con «Pedir permiso al dueño» (`wipeWhy`); al dueño le llega un privado con Aceptar/Rechazar (uno cada 12 h por persona) y también lo ve en «Equipo del panel», donde cada persona tiene «Hacer de confianza». Solo deciden el dueño y sus personas de confianza.
+- Buscar por ID: el panel decía «No hay ninguna cuenta con ese ID» también cuando Discord fallaba o tardaba. Ahora lo distingue (`personInfo`, `failed`), deja añadirla igualmente y explica si el ID es del servidor, de un canal o de un rol. Las listas de personas (`usersEditor`) buscan por nombre y añaden el ID al pegarlo o al salir de la casilla. Una pestaña abierta con el panel viejo se recarga sola al cambiar de página (cabecera `X-Panel`, una vez por versión, nunca con cambios sin guardar).
 - Formularios (Premium, `forms.js`): solicitudes con preguntas propias (hasta 15, de 5 en 5 por el tope de Discord), que el equipo acepta o rechaza con botones; al aceptar da un rol y avisa por privado. Las respuestas se ven en el panel, en Registros. Sin Premium no entran nuevas, pero las pendientes se pueden contestar.
 - Avisos de voz: ahora solo en Premium. Los servidores sin Premium conservan los ajustes, pero no se avisa.
 - Seguridad nueva: el antinuke también frena silenciar en masa, renombrar canales y roles (los deja como estaban), borrar emojis y quitar reglas del AutoMod (las repone); raids lentos de cuentas hechas en serie; tokens y webhooks pegados en un chat; enlaces disfrazados; aviso si a ASTRIX le bajan el rol o le quitan permisos.
@@ -26,7 +27,7 @@ Repo público: aquí no van datos privados.
 - Plantilla «Negocio»: 18 categorías, 84 canales y 23 roles, con tipos de ticket propios (comprar, presupuesto, soporte, errores, pagos, alianzas, dirección) y un canal por tipo de registro.
 - Plan gratis hasta 1.000 miembros por servidor (`memberLimit.js`).
 - Plantillas: si Discord llega a su tope de roles (hasta 48 h), se monta el resto y los roles se ponen solos después.
-- Plantilla de rol: 29 categorías, 113 canales y 72 roles, en el orden que eligió el usuario. Las oficinas se llaman todas «Oficina».
+- Plantilla de rol: 36 categorías, 178 canales y 88 roles, en el orden que eligió el usuario. Las oficinas se llaman todas «Oficina». Lo último (versión 7): economía, empresas, gobierno, justicia, canales de voz {IC} (solo staff), negociaciones, diseñadores y más canales de facciones ilegales. Un servidor ya montado lo recibe con «Añadir lo que falta»; si su registro caducó, se reconoce por la mitad de las categorías con las que nació la plantilla (`compare`), no de las de ahora.
 
 **Por confirmar por el usuario**
 - Que ya le deje «Eliminar todos los canales» en el servidor donde es persona de confianza (la causa exacta allí no se ha visto: no hay acceso a sus datos).
