@@ -450,12 +450,15 @@
     up: '<circle cx="12" cy="12" r="9.500"/><path class="cut thin" d="M12 6.800V12l3.300 2"/>',
   };
   const STATS = [['servers', 'Servidores'], ['users', 'Usuarios'], ['channels', 'Canales'], ['blacklist', 'Lista negra'], ['raids', 'Raids detenidos'], ['bots', 'Bots maliciosos'], ['ping', 'Ping'], ['up', 'Tiempo activo']];
+  // Servidor ya confirmado que todavía no tiene el bot: se anuncia aparte, sin sumarlo a las cifras reales, y desaparece solo al llegar el día
+  const SOON = { until: Date.parse('2027-01-01T00:00:00+01:00'), when: 'el 1 de enero', add: { servers: 1, users: 1943 } };
   function liveStats(head) {
     const cells = {};
+    const soon = (k) => (SOON.add[k] && Date.now() < SOON.until ? h('em.ls-soon', h('strong', { translate: 'no' }, `+${fmtNum(SOON.add[k])}`), ' ', h('span', SOON.when)) : null);
     const box = h('section.x-sec.ls#cifras', head,
       h('div.ls-grid', STATS.map(([k, name], i) => {
         cells[k] = h('b', { translate: 'no' }, '···');
-        return h('div.ls-card', { style: `--i:${i}` }, h('i.ls-dot'), h('span.ls-ico', { 'aria-hidden': 'true', html: `<svg viewBox="0 0 24 24">${STAT_ICONS[k]}</svg>` }), cells[k], h('span', name));
+        return h('div.ls-card', { style: `--i:${i}` }, h('i.ls-dot'), h('span.ls-ico', { 'aria-hidden': 'true', html: `<svg viewBox="0 0 24 24">${STAT_ICONS[k]}</svg>` }), soon(k), cells[k], h('span', name));
       })));
     const upText = (since) => {
       const m = Math.max(0, Math.floor((Date.now() - since) / 60_000));

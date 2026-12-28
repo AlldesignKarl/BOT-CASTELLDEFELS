@@ -13,7 +13,7 @@ Repo público: aquí no van datos privados.
 - Memoria del bot 24 h con 2.000 miembros, 60 entradas de golpe: pico de 373 MB a 266–282 MB (medido con el Discord simulado).
 - Con 50.000 miembros (50 servidores de 1.000, 100 de 500 o uno solo; Discord simulado, funciones por defecto): bot 24 h con pico de 191 MB y 5 % de CPU a 200 mensajes/s. Web sola con 1.000 personas a la vez: pico de 265 MB, sin fallos, la más lenta 4,1 s.
 - Web rehecha con la estructura que pasó el usuario en una grabación: barra flotante con menú, logo 3D en plata que gira y se arrastra, cifras reales, protecciones numeradas, tres pasos, antiestafas, planes y pie con el nombre gigante. El panel usa los mismos tonos. Anuncio con las novedades al entrar, una vez por navegador.
-- Portada con 8 cifras reales (`/api/stats`). Fondo de web y panel casi negro (`#050506`).
+- Portada con 8 cifras reales (`/api/stats`). El servidor que entra el 1 de enero se anuncia aparte («+1», «+1943 el 1 de enero», `SOON` en `app.js`), sin sumarlo a las reales; desaparece solo ese día. Fondo de web y panel casi negro (`#050506`).
 - Comprobación de seguridad al entrar en la web, una vez por navegador cada 30 días.
 - Lista negra global: ya no se avisa a los servidores donde el bot nunca estuvo.
 - Lista negra global: quién metió al bot atacante, quién le dio la orden (si Discord lo deja ver) y si sigue baneado donde atacó. Las fichas antiguas se completan solas con el bot 24 h.
