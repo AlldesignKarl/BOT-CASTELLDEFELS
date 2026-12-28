@@ -28,6 +28,9 @@
       else if (k === 'html') el.innerHTML = v;
       else el.setAttribute(k, v === true ? '' : v);
     }
+    // Botones del panel: el emoji del principio se dibuja como icono de línea, igual que en el menú
+    if ((name === 'button' || name === 'a') && el.classList.contains('btn') && state.guild) children = children.map((c) => (typeof c === 'string' ? withIcon(c) : c));
+    if ((el.classList.contains('callout-icon') || el.classList.contains('mw-ico')) && typeof children[0] === 'string') children = [/^[🟢🔴🟡]/u.test(children[0]) ? h('span.ai-dot', { class: { '🟢': 'ok', '🔴': 'bad' }[[...children[0]][0]] || '' }) : glyph(children[0])];
     return append(el, children);
   }
   function append(el, children) {
@@ -58,7 +61,24 @@
     if (!k) return e;
     return h('img.emo', { src: `/icons/${k}.webp?v=2`, alt: '', draggable: 'false', onerror: (ev) => ev.currentTarget.replaceWith(e) });
   };
-  const tile = (icon, group, size = '') => h(`div.tile${size ? `.${size}` : ''}`, { class: slugGroup(group) }, emo(icon));
+  // Emoji de un apartado o un botón → su icono de línea (iconos.js). Los que no están aquí se quedan como emoji.
+  const LINE = {
+    '⚙': 'ajustes', '🪪': 'documents', '🎭': 'impersonation', '💬': 'chat', '📍': 'pin', '🔒': 'security', '🔓': 'unlock', '🔐': 'security', '👋': 'welcome', '✉': 'mail', '🚪': 'antiraid', '🎂': 'birthdays', '🛡': 'verification',
+    '📜': 'rules', '⚖': 'scale', '⛔': 'bans', '🚫': 'bans', '📢': 'announcements', '📣': 'announcements', '🧠': 'brain', '🗑': 'trash', '💣': 'antinuke', '🤖': 'automod', '🌐': 'web', '🌍': 'web', '🎨': 'channelLook', '⌨': 'keyboard',
+    '🚚': 'truck', '👁': 'eye', '🎯': 'target', '⚡': 'zap', '🔥': 'flame', '🧾': 'receipt', '🍯': 'honeypot', '✏': 'pencil', '🔊': 'voice', '📡': 'signal', '📋': 'clipboard', '🗂': 'folder', '🙈': 'eyeOff', '🤬': 'angry', '🔗': 'link',
+    '⭐': 'staffRatings', '🎖': 'staffTeams', '📈': 'promotions', '💤': 'inactivity', '🎫': 'tickets', '👥': 'members', '📱': 'phone', '🔌': 'plug', '📤': 'upload', '🎮': 'erlc', '🔑': 'perms', '📊': 'polls', '🔄': 'reload', '♻': 'reload', '↻': 'reload',
+    '⏱': 'shifts', '🚓': 'car', '💡': 'suggestions', '📝': 'forms', '💰': 'economy', '🎉': 'party', '🖥': 'monitor', '💎': 'donations', '🚨': 'reports', '🕒': 'schedule', '➕': 'plus', '＋': 'plus', '🔎': 'search', '🔍': 'search', '👑': 'premium',
+    '🏆': 'd-giveaways', '🚀': 'rocket', '💳': 'card', '🎟': 'coupon', '🏰': 'castle', '📚': 'library', '🧩': 'puzzle', '✅': 'check', '▶': 'play', '🛒': 'cart', '🚩': 'flag', '⚠': 'warn', '💼': 'briefcase', '⚔': 'swords', '🎬': 'film', '✨': 'ai',
+    '🔔': 'bell', '🤝': 'handshake', '🔨': 'hammer', '🏗': 'build', '🖼': 'image', '🧹': 'eraser', 'ℹ': 'info', '⏳': 'schedule', '⏸': 'pause', '🛠': 'wrench', '🛑': 'stop', '👉': 'info', '❌': 'close', '💾': 'save', '🧪': 'flask', '✕': 'close', '🩺': 'scanHeart', '✋': 'hand', '👢': 'out',
+  };
+  const lineKey = (e) => (typeof e === 'string' ? LINE[e.replace(/\uFE0F/g, '')] : null);
+  const glyph = (e) => (lineKey(e) ? window.AstrixIcon(lineKey(e)) : emo(e));
+  /** «📋 Copiar» → [icono, 'Copiar']. Si no empieza por un emoji conocido, el texto tal cual. */
+  const withIcon = (text) => {
+    const m = /^(?:▶ )?([\p{Extended_Pictographic}↻＋])\uFE0F?\s*(\S.*)?$/su.exec(text);
+    return m && lineKey(m[1]) ? [window.AstrixIcon(lineKey(m[1])), m[2] || ''] : text;
+  };
+  const tile = (icon, group, size = '') => h(`div.tile${size ? `.${size}` : ''}`, { class: slugGroup(group) }, glyph(icon));
 
   function toast(msg, type = 'ok') {
     const t = h(`div.toast${type === 'error' ? '.error' : ''}`, h('span', msg));
@@ -190,13 +210,19 @@
     documents: ['idcard', '56,189,248'], economy: ['coins', '255,176,32'], pda: ['idcard', '56,189,248'], erlc: ['siren', '56,189,248'],
     'd-sanctions': ['scales', '255,176,32'], 'd-blacklist': ['ban', '244,63,94'], 'd-tickets': ['tickets', '56,189,248'], 'd-documents': ['idcard', '56,189,248'], 'd-economy': ['coins', '255,176,32'], 'd-ratings': ['star', '255,176,32'],
     'd-promotions': ['staff', '168,85,247'], 'd-inactivity': ['hourglass', '148,163,184'], 'd-giveaways': ['giveaway', '236,72,153'], 'd-donors': ['donations', '56,189,248'], 'd-requests': ['gear', '148,163,184'], 'd-roleRequests': ['mask', '168,85,247'], 'd-forms': ['rules', '255,176,32'],
-    cmdlist: ['help', '59,130,246'], team: ['staff', '168,85,247'], creator: ['trophy', '255,176,32'],
+    'lista-negra': ['ban', '244,63,94'], cmdlist: ['help', '59,130,246'], team: ['staff', '168,85,247'], creator: ['trophy', '255,176,32'],
   };
   /** Cabecera de una página del panel, con su objeto 3D a la derecha. */
-  const heroBox = (key, ...children) => {
+  const heroBox = (key, title, text, tools = null, pill = null) => {
     const [name, color] = MOD_ART[key] || ['gear', '148,163,184'];
-    return h('div.mod-hero.has-art', { style: `--hc:${color}` }, ...children, h('div.hero-art', { 'aria-hidden': 'true' }, art(name)));
+    const list = [tools].flat().filter(Boolean);
+    document.documentElement.style.setProperty('--page', color); // los iconos de la página van en su color
+    return h('div.mod-hero.has-art', { style: `--hc:${color}` },
+      h('div.hero-ico', window.AstrixIcon(key)),
+      h('div.grow', pill, h('h2', title), text ? h('p', text) : null, list.length ? h('div.hero-tools', list) : null),
+      h('div.hero-art', { 'aria-hidden': 'true' }, h('i.hero-ring'), art(name)));
   };
+
 
   const BRAND = 'ASTRIX';
   /** Emblema de la marca (/brand-logo: el logo de ASTRIX). */
@@ -1166,7 +1192,7 @@
     const close = (list) => { state.dirty = false; done(list); };
     const save = (spec, btn) => busy(btn, async () => { const r = await api('POST', `/guilds/${gid}/templates/custom`, { id: t.id, spec }); toast(spec ? 'Plantilla guardada' : 'Plantilla original recuperada'); close(r.templates); }).catch((e) => toast(e.message, 'error'));
     box.replaceChildren(h('div.tpl-ed', { style: `--dc:${t.color}` },
-      h('div.tpl-ed-head', h('span.tpl-ic', emo(t.icon)), h('div.grow', h('h2', `Personalizar ${t.name}`), h('p.muted', 'Cambia lo que quieras. En tu Discord no se toca nada hasta que pulses «Montar».'))),
+      h('div.tpl-ed-head', h('span.tpl-ic', glyph(t.icon)), h('div.grow', h('h2', `Personalizar ${t.name}`), h('p.muted', 'Cambia lo que quieras. En tu Discord no se toca nada hasta que pulses «Montar».'))),
       body,
       h('div.tpl-ed-bar', nums, h('div.tpl-act',
         t.custom ? h('button.btn.small.ghost', { type: 'button', onclick: (e) => { const b = e.currentTarget; modal('Volver a la original', h('p', 'Se pierden tus cambios en esta plantilla.'), { okText: 'Volver a la original', danger: true }).then((ok) => { if (ok) save(null, b); }); } }, 'Volver a la original') : null,
@@ -1198,7 +1224,7 @@
       const count = h('b', '0 %');
       const what = h('p', undoing ? 'Borrando lo que creó la plantilla…' : 'Creando los roles…');
       box.replaceChildren(h('div.tpl-run', { style: `--dc:${t?.color || '#38bdf8'}`, role: 'status' },
-        h('div.tpl-run-ic', emo(undoing ? '🧹' : t.icon)),
+        h('div.tpl-run-ic', glyph(undoing ? '🧹' : t.icon)),
         h('h2', undoing ? 'Deshaciendo la plantilla' : skip ? `Añadiendo lo que falta de ${t.name}` : `Montando ${t.name}`), what,
         h('div.tpl-bar', fill), count,
         h('p.help.muted', 'No cierres esta página. Si se corta, puedes seguir donde se quedó.')));
@@ -1290,7 +1316,7 @@
       const count = h('b', '0 %');
       const what = h('p', 'Guardando una copia de seguridad…');
       const halt = h('button.btn', { type: 'button', onclick: () => { stopped = true; halt.disabled = true; what.textContent = 'Parando…'; } }, '✋ Parar');
-      box.replaceChildren(h('div.tpl-run', { style: '--dc:#f43f5e', role: 'status' }, h('div.tpl-run-ic', emo(K.emoji)), h('h2', K.now), what, h('div.tpl-bar', fill), count, halt));
+      box.replaceChildren(h('div.tpl-run', { style: '--dc:#f43f5e', role: 'status' }, h('div.tpl-run-ic', glyph(K.emoji)), h('h2', K.now), what, h('div.tpl-bar', fill), count, halt));
       window.addEventListener('beforeunload', leaving);
       try {
         let job;
@@ -1335,7 +1361,7 @@
     const dangerRow = (kind) => {
       const K = WIPE[kind];
       const j = K.job();
-      return h(`div.tpl-danger-top.k-${kind}`, h('span.tpl-ic', { style: '--dc:#f43f5e' }, emo(K.emoji)),
+      return h(`div.tpl-danger-top.k-${kind}`, h('span.tpl-ic', { style: '--dc:#f43f5e' }, glyph(K.emoji)),
         h('div.grow', h('h3', K.title), h('p.muted', K.help)),
         j ? h('div.tpl-act', h('button.btn.small.danger', { onclick: () => wipeAll(kind, null) }, `Seguir (quedan ${j.left})`), h('button.btn.small', { onclick: (e) => busy(e.currentTarget, async () => { await api('DELETE', `/guilds/${gid}/wipe?what=${kind}`); await refresh(); }).catch((x) => toast(x.message, 'error')) }, 'No borrar más'))
           : h('button.btn.danger', { disabled: !(kind === 'roles' ? d.owner : d.canWipe), onclick: () => askWipe(kind) }, 'Eliminar todos'));
@@ -1364,7 +1390,7 @@
       const j = d.job;
       const why = !d.premium ? null : !d.can ? 'Solo el dueño, las personas de confianza y quien tenga Administrador pueden montarla.' : half() ? 'Termina o deshaz antes la que se quedó a medias.' : null;
       box.replaceChildren(
-        heroBox('templates', tile('🧩', 'Comunidad', 'lg'), h('div.grow', h('h2', 'Plantillas de servidor'), h('p', 'Elige una y ASTRIX crea los roles, las categorías y los canales, con sus permisos ya puestos.')), h('span.badge.tpl-prem', '⭐ Premium')),
+        heroBox('templates', 'Plantillas de servidor', 'Elige una y ASTRIX crea los roles, las categorías y los canales, con sus permisos ya puestos.', null, h('span.hero-pill', window.AstrixIcon('premium'), 'Premium')),
         ...(j ? [h(`div.callout${half() ? '.warn' : '.ok'}`, h('div.callout-icon', half() ? '⏸️' : '✅'),
           h('div.grow', h('b', half() ? `${j.name} se quedó a medias` : `${j.name} está montada`),
             h('p', j.status === 'undoing' ? `Quedan ${j.done} cosas por borrar.` : half() && j.long ? `Van ${j.done} de ${j.total}. Discord pide esperar unas horas: ASTRIX sigue solo.` : half() ? `Van ${j.done} de ${j.total}. Se puede seguir donde se quedó.` : 'Da los roles a tu gente: nadie los tiene todavía.'),
@@ -1375,14 +1401,14 @@
             h('button.btn.small', { onclick: undo }, j.status === 'undoing' ? 'Terminar de deshacer' : 'Deshacer')) : null)] : []),
         h('div.tpl-grid', d.templates.map((x) => h(`button.tpl-card${x.id === sel ? '.on' : ''}`, { type: 'button', style: `--dc:${x.color}`, 'aria-pressed': String(x.id === sel), 'data-tpl': x.id,
           onclick: () => { sel = x.id; draw(); if (innerWidth < 900) box.querySelector('.tpl-view').scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
-        h('span.tpl-ic', emo(x.icon)), h('b', x.name), h('small', `${x.channels} canales · ${x.roles} roles`), x.custom ? h('small.tpl-mine', '✏️ Personalizada') : null))),
+        h('span.tpl-ic', glyph(x.icon)), h('b', x.name), h('small', `${x.channels} canales · ${x.roles} roles`), x.custom ? h('small.tpl-mine', '✏️ Personalizada') : null))),
         h('div.tpl-view', { style: `--dc:${t.color}` },
           h('div.tpl-side', { translate: 'no', tabindex: 0, 'aria-label': 'Vista previa de los canales' },
             h('div.tpl-srv', G.guild.name),
             t.tree.map((c) => h('div.tpl-cat', h('div.tpl-cat-n', h('span', c.name), c.private ? h('span', { title: 'Privada' }, '🔒') : null),
               c.ch.map((x) => h('div.tpl-ch', h('span.tpl-hash', x.voice ? '🔊' : '#'), h('span', x.name)))))),
           h('div.tpl-info',
-            h('div.tpl-ic.big', emo(t.icon)), h('h3', t.name), h('p', t.desc),
+            h('div.tpl-ic.big', glyph(t.icon)), h('h3', t.name), h('p', t.desc),
             t.news?.length && d.premium && d.can ? h('div.callout.tpl-news', h('div.callout-icon', '✨'), h('div.grow', h('b', 'La plantilla original trae novedades'), h('p', { translate: 'no' }, t.news.map((x) => `${x.name} (${x.n})`).join(' · ')), h('p', 'La tuya está personalizada, por eso no las tiene todavía.'),
               h('div.tpl-act', h('button.btn.small.primary', { onclick: news(t, true) }, 'Añadirlas a la mía'), h('button.btn.small.ghost', { onclick: news(t, false) }, 'No, gracias')))) : null,
             h('div.tpl-nums', [[t.cats, 'categorías'], [t.channels, 'canales'], [t.roles, 'roles']].map(([n, l]) => h('div', h('b', String(n)), h('small', l)))),
@@ -1469,7 +1495,7 @@
 
     const link = `${location.origin}/#/g/${gid}`;
     main.lastChild.replaceWith(h('div',
-      heroBox('team', tile('👥', 'Configuración', 'lg'), h('div.grow', h('h2', 'Equipo del panel'), h('p', 'Elige quién puede entrar a este panel. Cada persona entra con su propia cuenta de Discord, aunque no tenga permisos en el servidor, y ve el servidor directamente: no hace falta volver a meter el bot.'))),
+      heroBox('team', 'Equipo del panel', 'Elige quién puede entrar a este panel. Cada persona entra con su propia cuenta de Discord, aunque no tenga permisos en el servidor, y ve el servidor directamente: no hace falta volver a meter el bot.'),
       d.ownerOnly ? h('div.callout.warn', h('div.callout-icon', '🔒'), h('div', h('b', 'Ahora mismo el panel está cerrado: solo entran el dueño y las personas de confianza'), h('p', 'Está activado «Panel web solo para el dueño y las personas de confianza» en Seguridad. Mientras siga así, la gente que añadas aquí no podrá entrar.'))) : null,
       d.trustReqs.length ? h('div.card.tm-requests',
         h('div.card-head', tile('🤝', 'Configuración', 'sm'), h('div.grow', h('h3', `Piden ser de confianza · ${d.trustReqs.length}`), h('p', 'Podrán eliminar todos los canales y cambiar la seguridad. Acepta solo si te fías.'))),
@@ -1560,7 +1586,7 @@
         .then((ok) => { if (ok) { toast('Reporte enviado. ¡Gracias!', 'ok'); reload(); } });
     };
     main.lastChild.replaceWith(h('div.bl',
-      heroBox('blacklist', tile('⛔', 'Moderación', 'lg'), h('div.grow', h('h2', 'Lista negra global'), h('p', 'Quien ataca un servidor con ASTRIX no puede entrar en los demás.'))),
+      heroBox('lista-negra', 'Lista negra global', 'Quien ataca un servidor con ASTRIX no puede entrar en los demás.'),
       h('div.stats',
         h('div.stat.g-moderacion', h('div.n', fmtNum(d.total)), h('div.l', 'En la lista')),
         h('div.stat.g-staff', h('div.n', fmtNum(d.bots)), h('div.l', 'Son bots')),
@@ -1770,6 +1796,7 @@
       h('button.btn.small.primary', { onclick: () => go(`#/g/${g}/premium`) }, 'Ver Premium'));
   }
 
+  const PERK_TONES = ['255,190,70', '96,165,250', '56,211,238', '46,229,143', '255,176,32', '232,121,249', '167,139,250', '125,180,255', '255,140,90', '255,214,80', '244,114,182'];
   async function renderPremium(main) {
     const G = state.guild;
     main.append(crumbs('Configuración', 'ASTRIX Premium'), h('div.loader', h('div.spinner'), 'Cargando…'));
@@ -1798,18 +1825,22 @@
     const premiumMods = G.schema.filter((m) => m.premium);
     main.lastChild.replaceWith(h('div.prem',
       h(`div.prem-hero${st.active ? '.on' : ''}`,
-        h('div.prem-glow'),
-        h('div.prem-star', h('img', { src: '/brand-logo-gold', alt: 'ASTRIX', onerror: (e) => { e.currentTarget.replaceWith('⭐'); } })),
         h('div.grow',
           h('div.prem-eyebrow', st.active ? 'TU SERVIDOR ES PREMIUM' : 'MEJORA TU SERVIDOR'),
           h('h2', 'ASTRIX Premium'),
-          h('p', st.active ? `Activo ${untilText(st)}. ¡Gracias por apoyar a ASTRIX! 💛` : 'Desbloquea lo más potente de ASTRIX para tu servidor de rol.')),
-        h(`span.prem-badge${st.active ? '.on' : ''}`, st.active ? '● Activo' : 'Plan gratis')),
+          h('p', st.active ? `Activo ${untilText(st)}. ¡Gracias por apoyar a ASTRIX! 💛` : 'Desbloquea lo más potente de ASTRIX para tu servidor de rol.'),
+          h(`span.prem-badge${st.active ? '.on' : ''}`, st.active ? 'Activo' : 'Plan gratis')),
+        h('div.prem-orbit', { 'aria-hidden': 'true' }, h('i.hero-ring'), h('i.prem-shine'),
+          h('img', { src: '/brand-logo-gold', alt: '', draggable: 'false', onerror: (e) => { e.currentTarget.replaceWith(window.AstrixIcon('premium')); } }))),
       limitCard(d.limit),
-      h('div.perks', d.perks.map((p) => h('div.perk', h('div.perk-icon', p.icon), h('b', p.title), h('span', p.text)))),
+      h('div.perks', d.perks.map((p, i) => h('div.perk', { style: `--pc:${PERK_TONES[i % PERK_TONES.length]}` }, h('div.perk-icon', glyph(p.icon)), h('b', p.title), h('span', p.text)))),
       st.active
         ? h('div.card', h('div.card-head', tile('🚀', 'Configuración', 'sm'), h('div.grow', h('h3', 'Ya puedes usar'), h('p', 'Configúralo en estos apartados'))),
-          h('div.prem-links', premiumMods.map((m) => h('button.btn', { onclick: () => go(`#/g/${G.guild.id}/${m.key}`) }, `${m.icon} `, h('span', m.name), ' →'))))
+          h('div.prem-mods', premiumMods.map((m) => {
+            const on = !!G.config[m.key]?.enabled;
+            return h(`button.hq-cell${on ? '.on' : ''}`, { type: 'button', onclick: () => go(`#/g/${G.guild.id}/${m.key}`) },
+              window.AstrixIcon(m.key), h('span.hq-name', h('b', m.name), h('small', on ? 'Activado' : 'Desactivado')), h(`i.dot${on ? '.on' : ''}`));
+          })))
         : h('div.grid2.prem-buy',
           h('div.card', h('div.card-head', tile('💳', 'Configuración', 'sm'), h('div.grow', h('h3', 'Cómo conseguirlo'), h('p', 'Compra Premium y recibirás un código'))),
             shop.price ? h('div.prem-price', shop.price) : null,
@@ -1896,7 +1927,7 @@
       h('button.btn.small', { onclick: setFree(x.gid, !x.free) }, x.free ? 'Poner máximo' : 'Quitar máximo'))) : [h('p.muted', 'Ningún servidor se pasa del máximo ahora mismo.')]));
     drawLimit(d.limit.list);
     main.lastChild.replaceWith(h('div',
-      heroBox('creator', tile('👑', 'Configuración', 'lg'), h('div.grow', h('h2', 'Creador · ASTRIX Premium'), h('p', 'Solo tú ves esta página. Cobra como quieras (PayPal, Ko-fi, Bizum…) y entrega un código: el servidor lo canjea y Premium se activa solo.'))),
+      heroBox('creator', 'Creador · ASTRIX Premium', 'Solo tú ves esta página. Cobra como quieras (PayPal, Ko-fi, Bizum…) y entrega un código: el servidor lo canjea y Premium se activa solo.'),
       serverCard(),
       cronCard(),
       h('div.grid2',
@@ -2418,7 +2449,7 @@
     draw();
     append(main, [
       crumbs('Comandos'),
-      heroBox('cmdlist', tile('⌨️', 'Configuración', 'lg'), h('div.grow', h('h2', 'Comandos del bot'), h('p', `${list.length} comandos con barra (/) disponibles en Discord.`))),
+      heroBox('cmdlist', 'Comandos del bot', `${list.length} comandos con barra (/) disponibles en Discord.`),
       h('div.toolbar', h('div.search', search)),
       grid,
     ]);
@@ -2426,6 +2457,67 @@
 
   // ───────── Módulo (formulario + vista previa) ─────────
   const MESSAGE_TYPES = new Set(['string', 'text', 'color', 'url', 'emoji']);
+
+  /** Apartados de una página larga en una fila que se queda arriba: se pulsa y va, y se enciende el que se está viendo. */
+  function sectionNav(items) {
+    if (items.length < 3) return null;
+    const top = () => nav.offsetHeight + parseFloat(getComputedStyle(nav).top || 0) + 14;
+    // Al bajar se cargan imágenes que mueven la página: al llegar se recoloca, si nadie ha tocado nada mientras.
+    let trip = 0;
+    const go = (el) => {
+      const mine = ++trip;
+      let tries = 3;
+      const step = (smooth) => {
+        window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - top()), behavior: smooth && !calm ? 'smooth' : 'auto' });
+        let y = -1;
+        let still = 0;
+        const arrive = () => {
+          if (mine !== trip || !nav.isConnected) return;
+          still = Math.abs(window.scrollY - y) < 1 ? still + 1 : 0;
+          y = window.scrollY;
+          if (still < 8) { requestAnimationFrame(arrive); return; }
+          const end = window.innerHeight + y >= document.documentElement.scrollHeight - 4;
+          if (tries-- > 0 && !end && Math.abs(el.getBoundingClientRect().top - top()) > 6) step(false);
+        };
+        requestAnimationFrame(arrive);
+      };
+      step(true);
+    };
+    const pills = items.map(([icon, title, el]) => h('button.sec-pill', {
+      type: 'button',
+      onclick: () => go(el),
+    }, glyph(icon), h('span', title)));
+    const row = h('div.sec-row', pills);
+    const slide = (d) => row.scrollBy({ left: d * row.clientWidth * 0.7, behavior: calm ? 'auto' : 'smooth' });
+    const back = h('button.sec-go.prev', { type: 'button', 'aria-label': 'Anteriores', onclick: () => slide(-1) }, window.AstrixIcon('prev'));
+    const fwd = h('button.sec-go.next', { type: 'button', 'aria-label': 'Siguientes', onclick: () => slide(1) }, window.AstrixIcon('next'));
+    const nav = h('nav.sec-nav', { 'aria-label': 'Apartados' }, row, back, fwd);
+    const edges = () => { nav.classList.toggle('more-l', row.scrollLeft > 4); nav.classList.toggle('more-r', row.scrollLeft + row.clientWidth < row.scrollWidth - 4); };
+    let now = -1;
+    let wait = 0;
+    const look = () => {
+      wait = 0;
+      if (!nav.isConnected) { window.removeEventListener('scroll', later); window.removeEventListener('resize', later); for (const ev of ['wheel', 'touchmove']) window.removeEventListener(ev, stop); return; }
+      const line = top() + 40;
+      const end = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+      let i = items.findLastIndex(([, , el]) => el.getBoundingClientRect().top <= line);
+      if (end && window.scrollY > 0) i = items.length - 1;
+      if (i !== now) {
+        now = i;
+        pills.forEach((b, j) => b.classList.toggle('on', j === i));
+        if (pills[i]) row.scrollTo({ left: pills[i].offsetLeft - (row.clientWidth - pills[i].offsetWidth) / 2, behavior: calm ? 'auto' : 'smooth' });
+      }
+      edges();
+    };
+    const later = () => { wait ||= requestAnimationFrame(look); };
+    const stop = () => { trip += 1; };
+    row.addEventListener('scroll', edges, { passive: true });
+    window.addEventListener('scroll', later, { passive: true });
+    window.addEventListener('resize', later);
+    for (const ev of ['wheel', 'touchmove']) window.addEventListener(ev, stop, { passive: true });
+    requestAnimationFrame(look);
+    return nav;
+  }
 
   function renderModule(main, mod) {
     const G = state.guild;
@@ -2461,7 +2553,7 @@
           } catch (err) { if (err.data?.access) accessDiagnosis(err.data.access, err.message); else toast(err.message, 'error'); }
         });
       },
-    }, `▶ ${a.label}`));
+    }, typeof withIcon(a.label) === 'string' ? `▶ ${a.label}` : a.label));
 
     // Agrupar campos en tarjetas
     const fields = mod.fields.filter((f) => f.key !== 'enabled');
@@ -2471,9 +2563,11 @@
     const card = (icon, title, subtitle, fs, grid = true) => {
       const box = h(grid ? 'div.fields' : 'div');
       for (const f of fs) box.append(renderField(f, state.draft, update, mod));
+      fillRows(box);
       return h('div.card', h('div.card-head', tile(icon, mod.group, 'sm'), h('div.grow', h('h3', title), subtitle ? h('p', subtitle) : null)), box);
     };
     const cards = [];
+    const index = []; // [icono, título, tarjeta] de cada apartado, para la fila de arriba
     if (fields.some((f) => f.section)) {
       // Campos agrupados por apartados (en el orden en que aparecen)
       const sections = new Map();
@@ -2485,6 +2579,7 @@
       for (const [title, fs] of sections) {
         const m = /^(\p{Extended_Pictographic}\uFE0F?)\s*(.*)$/u.exec(title);
         const c = card(m ? m[1] : '⚙️', m ? m[2] : title, null, fs);
+        index.push([m ? m[1] : '⚙️', m ? m[2] : title, c]);
         if (mod.key === 'security' && /Aviso de cierre/.test(title)) {
           const box = h('div.dc');
           let tab = 'locked';
@@ -2514,17 +2609,21 @@
       if (basic.length) cards.push(card('⚙️', 'Ajustes', 'Canales, roles y comportamiento', basic));
       if (message.length) cards.push(card('✏️', 'Mensaje y diseño', mod.variables?.length ? 'Pulsa una variable para insertarla' : 'Textos, colores e imágenes', message));
     }
-    for (const f of lists) cards.push(card('📚', f.label, f.help || null, [f], false));
+    for (const f of lists) {
+      const c = card('📚', f.label, f.help || null, [f], false);
+      cards.push(c);
+      index.push(['📚', f.label, c]);
+    }
 
     append(main, [
       crumbs(mod.group, mod.name),
-      heroBox(mod.key, tile(mod.icon, mod.group, 'lg'), h('div.grow', h('h2', mod.name), h('p', mod.description || '')), enable),
+      heroBox(mod.key, mod.name, mod.description, [enable, ...actions], mod.premium ? h('span.hero-pill', window.AstrixIcon('premium'), 'Premium') : null),
+      fields.some((f) => f.section) ? sectionNav(index) : null,
       mod.premium && !G.premium?.active ? h('div.callout.premium-callout',
         h('div.callout-icon', '⭐'),
         h('div.grow', h('b', 'Función de ASTRIX Premium'), h('p', 'Puedes dejarlo todo configurado, pero solo funciona en Discord cuando el servidor tiene Premium.')),
         h('button.btn.small.primary', { onclick: () => go(`#/g/${G.guild.id}/premium`) }, 'Ver Premium')) : null,
       limitNote(G.limit, mod.key),
-      actions.length ? h('div.actions-bar', actions) : null,
       ['welcome', 'goodbye'].includes(mod.key) ? memberWatchBox(G.guild.id, G.config[mod.key], mod.key) : null,
       ['logs', 'automod', 'security'].includes(mod.key) ? modWatchBox(G.guild.id, mod.key) : null,
       mod.key === 'security' ? securityScanBox(G.guild.id) : null,
@@ -2793,7 +2892,7 @@
         row('🔒', 'Solo el dueño del servidor, las personas de confianza y el creador del bot pueden cambiar esta sección', 'Puedes verla, pero no guardar cambios. Así nadie puede desactivar la seguridad para hacer de las suyas.', false);
       }
       if (!cfg.enabled) {
-        row('ℹ️', key === 'logs' ? 'Los registros están desactivados' : key === 'security' ? 'La seguridad está desactivada' : 'La automoderación está desactivada', 'Actívala arriba a la derecha y pulsa «Guardar cambios».', false);
+        row('ℹ️', key === 'logs' ? 'Los registros están desactivados' : key === 'security' ? 'La seguridad está desactivada' : 'La automoderación está desactivada', 'Actívala arriba y pulsa «Guardar cambios».', false);
       } else if (key === 'security' && st.security) {
         const sec = st.security;
         if (sec.movingUntil) row('🚚', `Modo mudanza activo hasta las ${new Date(sec.movingUntil).toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' })}`, 'Puede entrar mucha gente de golpe. Solo cuentan como raid las cuentas de menos de 7 días.');
@@ -2849,6 +2948,18 @@
   // ───────── Campos ─────────
   const PRESETS = ['#FF7A1A', '#FFB020', '#22C55E', '#38BDF8', '#5865F2', '#A855F7', '#EC4899', '#F43F5E', '#FFFFFF', '#111827'];
 
+  let fieldId = 0;
+  /** Los campos de media fila que se quedan solos ocupan la fila entera: así no quedan huecos. */
+  function fillRows(box) {
+    let open = null;
+    const alone = () => { open?.classList.add('solo'); open = null; };
+    for (const el of box.children) {
+      if (el.classList.contains('wide')) alone();
+      else open = open ? null : el;
+    }
+    alone();
+    return box;
+  }
   function renderField(f, obj, onChange, mod) {
     const set = (v) => { obj[f.key] = v; onChange(); };
     const val = obj[f.key];
@@ -2862,6 +2973,7 @@
       case 'boolean': {
         const input = h('input', { type: 'checkbox', checked: !!val, onchange: (e) => set(e.target.checked) });
         add(h('label.toggle-field', h('div', h('div.lbl', f.label), help), h('span.switch', input, h('span'))));
+        wrap.classList.add('is-tile');
         return wrap;
       }
       case 'text': {
@@ -2887,7 +2999,18 @@
       case 'number': {
         const input = h('input.input', { type: 'number', value: val ?? 0, min: f.min, max: f.max, step: 'any', inputmode: 'decimal' });
         input.addEventListener('input', () => { if (input.value !== '' && !Number.isNaN(Number(input.value))) set(Number(input.value)); });
-        add(label, input, help);
+        const step = (d) => {
+          const lo = f.min ?? -Infinity;
+          const hi = f.max ?? Infinity;
+          input.value = String(Math.min(hi, Math.max(lo, Math.round(((Number(input.value) || 0) + d) * 1000) / 1000)));
+          input.dispatchEvent(new Event('input'));
+        };
+        const more = (d, icon, name) => h('button', { type: 'button', 'aria-label': name, tabindex: '-1', onclick: () => step(d) }, window.AstrixIcon(icon));
+        // Los saltos van con el tamaño del ajuste: 1 en los pequeños, 50 en las cantidades de dinero
+        const jump = Math.max(Math.abs(val || 0), Math.abs(f.default || 0)) >= 500 ? 50 : 1;
+        label.setAttribute('for', input.id = `n-${f.key}-${++fieldId}`);
+        add(h('div.num-field', h('div', label, help), h('div.stepper', more(-jump, 'minus', 'Menos'), input, more(jump, 'plus', 'Más'))));
+        wrap.classList.add('is-tile');
         return wrap;
       }
       case 'color': {
@@ -2899,7 +3022,8 @@
         const apply = (v) => { text.value = v.toUpperCase(); native.value = v; swatch.style.background = v; set(v.toUpperCase()); };
         native.addEventListener('input', () => apply(native.value));
         text.addEventListener('input', () => { if (ok(text.value)) apply(text.value); });
-        add(label, h('div.color-wrap', swatch, text), h('div.presets', PRESETS.map((c) => h('button', { type: 'button', title: c, style: `background:${c}`, onclick: () => apply(c) }))), help);
+        add(label, h('div.color-wrap', swatch, text, h('div.presets', PRESETS.map((c) => h('button', { type: 'button', title: c, style: `background:${c}`, onclick: () => apply(c) })))), help);
+        wrap.classList.add('is-color');
         return wrap;
       }
       case 'secret': {
@@ -3147,8 +3271,8 @@
     const drawBtn = () => {
       const o = options.find((x) => x.value === current);
       btn.replaceChildren(
-        o ? h('span.val', o.icon ? o.icon.cloneNode(true) : null, o.label) : h('span.ph', current ? '⚠️ Eliminado o sin acceso' : placeholder),
-        h('span.caret', '▼'));
+        o ? h('span.val', o.icon ? o.icon.cloneNode(true) : null, o.label) : h('span.ph', withIcon(current ? '⚠️ Eliminado o sin acceso' : placeholder)),
+        h('span.caret', window.AstrixIcon('chevron')));
     };
     drawBtn();
     const open = () => {
@@ -3365,6 +3489,7 @@
         const emojiEl = h('span.emoji-badge', badge());
         const body = h('div.body.fields');
         for (const sf of f.itemFields) if (!sf.hidden) body.append(renderField(sf, item, () => { titleEl.textContent = title(); emojiEl.textContent = badge(); onChange(); }, mod));
+        fillRows(body);
         const move = (d) => {
           const j = i + d;
           if (j < 0 || j >= list.length) return;
@@ -3380,9 +3505,9 @@
               if (el.classList.contains('open')) open.add(item); else open.delete(item);
             },
           },
-          h('span.arrow', '▶'), emojiEl, titleEl,
-          h('button.icon-btn', { type: 'button', title: 'Subir', onclick: () => move(-1) }, '↑'),
-          h('button.icon-btn', { type: 'button', title: 'Bajar', onclick: () => move(1) }, '↓'),
+          h('span.arrow', window.AstrixIcon('next')), emojiEl, titleEl,
+          h('button.icon-btn', { type: 'button', title: 'Subir', onclick: () => move(-1) }, window.AstrixIcon('up')),
+          h('button.icon-btn', { type: 'button', title: 'Bajar', onclick: () => move(1) }, window.AstrixIcon('down')),
           h('button.icon-btn.del', {
             type: 'button',
             title: 'Eliminar',
@@ -3392,7 +3517,7 @@
               onChange();
               draw();
             },
-          }, '✕')),
+          }, window.AstrixIcon('close'))),
           body);
         box.append(el);
       });
@@ -3413,7 +3538,7 @@
             onChange();
             draw();
           },
-        }, `＋ Añadir ${f.itemName || 'elemento'}`));
+        }, window.AstrixIcon('plus'), h('span', `Añadir ${f.itemName || 'elemento'}`)));
       }
     };
     draw();
@@ -4028,7 +4153,7 @@
       count.textContent = `${rows.length} registro${rows.length === 1 ? '' : 's'}`;
       const table = rows.length
         ? h('div.table-wrap', h('table', h('thead', h('tr', def.columns.map(([t]) => h('th', t)))), h('tbody', rows.map((r, i) => h('tr', def.columns.map(([t, fn]) => h('td', { 'data-label': t }, fn(r, data.users, load, i))))))))
-        : h('div.card.empty-state', h('div.big', def.icon), h('p', q ? 'No hay resultados para esa búsqueda.' : 'Todavía no hay registros.'));
+        : h('div.card.empty-state', h('div.empty-ring', h('i.hero-ring'), window.AstrixIcon(`d-${key}`)), h('p', q ? 'No hay resultados para esa búsqueda.' : 'Todavía no hay registros.'));
       body.replaceChildren(def.before ? def.before(data) : '', table);
     };
     const load = async () => {
@@ -4042,7 +4167,7 @@
     search.addEventListener('input', draw);
     append(main, [
       crumbs('Registros', def.title),
-      heroBox(def.key || `d-${key}`, tile(def.icon, 'Datos', 'lg'), h('div.grow', h('h2', def.title), h('p', 'Registros que guarda el bot en este servidor.'))),
+      heroBox(def.key || `d-${key}`, def.title, 'Registros que guarda el bot en este servidor.'),
       h('div.toolbar', h('div.search', search), count, h('div', { style: 'flex:1' }), def.toolbar ? def.toolbar(load) : null, h('button.btn', { onclick: (e) => busy(e.currentTarget, load) }, '↻ Recargar')),
       body,
     ]);
