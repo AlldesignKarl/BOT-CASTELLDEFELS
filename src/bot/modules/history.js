@@ -34,11 +34,13 @@ const channelsOf = (guild) => guild.channels.cache.filter((c) => !c.isThread?.()
 
 async function flush(client, { force = false } = {}) {
   if (!force && Date.now() - flushedAt < FLUSH_MS) return 0;
+  // Hasta que Discord manda el servidor no hay miembros. `available` no sirve: la marca es opcional y puede quedarse en falso
+  const guilds = [...client.guilds.cache.values()].filter((g) => g.memberCount);
+  if (!guilds.length) return 0;
   flushedAt = Date.now();
   const day = dayOf();
   const rows = [];
-  for (const g of client.guilds.cache.values()) {
-    if (g.available === false || !g.memberCount) continue;
+  for (const g of guilds) {
     const m = moves.get(g.id) || { j: 0, l: 0 };
     const mark = `${day}:${g.memberCount}:${channelsOf(g)}`;
     if (!m.j && !m.l && wrote.get(g.id) === mark) continue;
