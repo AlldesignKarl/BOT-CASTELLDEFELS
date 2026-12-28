@@ -119,10 +119,8 @@ async function completeVerification(interaction, cfg) {
   const c = cfg.verification;
   const member = interaction.member;
   const errors = [];
-  if (c.verifiedRole) {
-    if (botCanManageRole(interaction.guild, c.verifiedRole)) await member.roles.add(c.verifiedRole, 'Verificación completada').catch((e) => errors.push(e.message));
-    else errors.push('No puedo dar el rol de verificado (revisa que mi rol esté por encima).');
-  }
+  const err = await giveRoles(interaction.guild, member, c.verifiedRoles, 'Verificación completada');
+  if (err) errors.push(err);
   if (c.unverifiedRole && member.roles.cache.has(c.unverifiedRole)) {
     if (botCanManageRole(interaction.guild, c.unverifiedRole)) await member.roles.remove(c.unverifiedRole, 'Verificación completada').catch((e) => errors.push(e.message));
   }
@@ -131,7 +129,7 @@ async function completeVerification(interaction, cfg) {
   await logVerification(interaction.guild, `✅ <@${member.id}> (\`${member.user.tag}\`) se ha verificado.\nCuenta creada ${ts(member.user.createdAt, 'R')}.`, '#22C55E');
   if (errors.length) {
     console.error('[verificacion]', errors.join(' | '));
-    return reply.warning(interaction, `Has superado el captcha, pero hubo un problema al darte el rol. Avisa al staff.\n\`${errors[0]}\``);
+    return reply.warning(interaction, `Has superado el captcha, pero hubo un problema al darte los roles. Avisa al staff.\n\`${errors[0]}\``);
   }
   const done = await reply.success(interaction, fill(c.successMessage, vars));
   // El privado va después, sin hacer esperar a quien se verifica
@@ -141,7 +139,12 @@ async function completeVerification(interaction, cfg) {
 
 function isVerified(member, cfg) {
   const c = cfg.verification;
-  if (c.verifiedRole) return member.roles.cache.has(c.verifiedRole);
+  // Con varios, hacen falta todos: alguno puede conseguirse por otro lado (avisos, niveles…) y no demuestra nada.
+  // Los que ya no existen no cuentan.
+  if (c.verifiedRoles.length) {
+    const roles = c.verifiedRoles.filter((id) => member.guild.roles.cache.has(id));
+    return roles.length > 0 && roles.every((id) => member.roles.cache.has(id));
+  }
   if (c.unverifiedRole) return !member.roles.cache.has(c.unverifiedRole);
   return false;
 }
@@ -367,6 +370,20 @@ function reviewPayload(cfg, app, extra = {}) {
   return payload;
 }
 
+/** Da los roles de verificado de una vez. Si alguno no se puede, da los demás y devuelve el motivo. */
+async function giveRoles(guild, member, ids, why) {
+  // Los roles del servidor se guardan medio minuto: uno recién creado puede no estar todavía
+  if (ids.some((id) => !guild.roles.cache.has(id))) await guild.roles.fetch(undefined, { force: true }).catch(() => {});
+  const want = ids.filter((id) => guild.roles.cache.has(id) && !member.roles.cache.has(id));
+  const can = want.filter((id) => botCanManageRole(guild, id));
+  const bad = want.filter((id) => !can.includes(id)).map((id) => `«${guild.roles.cache.get(id).name}»`);
+  if (ids.length && !ids.some((id) => guild.roles.cache.has(id))) return 'El rol de verificado ya no existe: hay que elegir otro en el panel.';
+  try {
+    if (can.length) await member.roles.add(can.length > 1 ? can : can[0], why);
+  } catch (e) { return e.message; }
+  return bad.length ? `No puedo dar ${bad.join(', ')}: mi rol debe estar por encima.` : null;
+}
+
 async function setRole(guild, member, roleId, add, why) {
   if (!roleId || !member) return null;
   if (add === member.roles.cache.has(roleId)) return null;
@@ -480,7 +497,7 @@ async function handleQuestions(interaction, action, args, ctx = {}) {
       } else {
         app.status = 'accepted';
         for (const e of [
-          await setRole(guild, member, c.verifiedRole, true, `Solicitud aceptada por ${interaction.user.tag}`),
+          await giveRoles(guild, member, c.verifiedRoles, `Solicitud aceptada por ${interaction.user.tag}`),
           await setRole(guild, member, c.unverifiedRole, false, 'Verificación completada'),
           await setRole(guild, member, c.pendingRole, false, 'Solicitud revisada'),
         ]) if (e) errors.push(e);

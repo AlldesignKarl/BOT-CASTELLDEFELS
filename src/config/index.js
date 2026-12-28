@@ -102,7 +102,7 @@ function sanitizeField(field, value, ctx = {}) {
     case 'channels':
     case 'roles': {
       if (!Array.isArray(value)) return def;
-      return [...new Set(value.filter((v) => typeof v === 'string' && SNOWFLAKE.test(v)))].slice(0, field.type === 'channels' ? 500 : 50);
+      return [...new Set(value.filter((v) => typeof v === 'string' && SNOWFLAKE.test(v)))].slice(0, field.type === 'channels' ? 500 : field.max || 50);
     }
     case 'list': {
       if (!Array.isArray(value)) return def;
@@ -133,6 +133,12 @@ function sanitizeField(field, value, ctx = {}) {
   }
 }
 
+/** Antes la verificación daba un solo rol (`verifiedRole`): lo guardado así pasa a la lista. */
+function upgrade(moduleKey, data) {
+  if (moduleKey === 'verification' && data?.verifiedRole && !Array.isArray(data.verifiedRoles)) return { ...data, verifiedRoles: [data.verifiedRole] };
+  return data;
+}
+
 function moduleDefaults(mod) {
   const out = {};
   for (const f of mod.fields) out[f.key] = clone(f.default);
@@ -143,6 +149,7 @@ function sanitizeModule(moduleKey, data) {
   const mod = moduleMap.get(moduleKey);
   if (!mod) throw new Error(`Módulo desconocido: ${moduleKey}`);
   const out = {};
+  data = upgrade(moduleKey, data);
   for (const f of mod.fields) out[f.key] = sanitizeField(f, data?.[f.key]);
   if (moduleKey === 'general' && !isValidTimezone(out.timezone)) out.timezone = 'Europe/Madrid';
   return out;
@@ -162,7 +169,7 @@ function build(stored) {
   const cfg = {};
   for (const mod of modules) {
     const defaults = moduleDefaults(mod);
-    const saved = stored[mod.key] || {};
+    const saved = upgrade(mod.key, stored[mod.key]) || {};
     cfg[mod.key] = {};
     for (const f of mod.fields) {
       cfg[mod.key][f.key] = Object.prototype.hasOwnProperty.call(saved, f.key) ? saved[f.key] : defaults[f.key];

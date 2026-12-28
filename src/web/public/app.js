@@ -2000,7 +2000,7 @@
     const checks = [
       ['general', 'Roles de Fundación, administración y staff', cfg.general.fundacionRoles.length + cfg.general.staffRoles.length > 0],
       ['general', 'Canal de registros', !!cfg.general.logChannel],
-      ['verification', 'Verificación configurada', !!(cfg.verification.channel && cfg.verification.verifiedRole)],
+      ['verification', 'Verificación configurada', !!(cfg.verification.channel && cfg.verification.verifiedRoles.length)],
       ['rules', 'Canal de normativa', !!cfg.rules.channel],
       ['welcome', 'Canal de bienvenidas', !!cfg.welcome.channel],
       ['tickets', 'Canal del panel de tickets', !!cfg.tickets.panelChannel],

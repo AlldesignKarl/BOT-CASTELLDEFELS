@@ -232,7 +232,7 @@ const modules = [
     fields: [
       { key: 'enabled', type: 'boolean', label: 'Activado', default: true },
       { key: 'channel', type: 'channel', label: 'Canal del panel de verificación', default: null },
-      { key: 'verifiedRole', type: 'role', label: 'Rol que se da al verificarse', default: null },
+      { key: 'verifiedRoles', type: 'roles', label: 'Roles que se dan al verificarse', default: [], max: 15, help: 'Puedes poner varios: se dan todos a la vez. El rol de ASTRIX tiene que estar por encima de ellos.' },
       { key: 'unverifiedRole', type: 'role', label: 'Rol de "No verificado" (se da al entrar y se quita al verificarse)', default: null },
       {
         key: 'captcha', type: 'select', label: 'Tipo de verificación', default: 'image',

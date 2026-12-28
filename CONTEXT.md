@@ -4,11 +4,12 @@ Referencia principal del proyecto. Se actualiza al terminar cada trabajo y tras 
 Repo público: aquí no van datos privados.
 
 ## CURRENT_STATE
-**Fecha:** 2026-12-28 · **Último cambio de código publicado:** pedir permiso al dueño con un botón, y plantilla de rol ampliada (el commit que trae esta línea) · **Sin subir:** nada
+**Fecha:** 2026-12-28 · **Último cambio de código publicado:** la verificación puede dar varios roles (el commit que trae esta línea) · **Sin subir:** nada
 
 **Funciona y está publicado:** todo lo de «Funcionalidades». Las pruebas son contra un Discord simulado; en Discord real lo confirma el usuario.
 
 **Lo último**
+- Verificación: da varios roles a la vez (`verifiedRoles`, hasta 15). El antiguo `verifiedRole` pasa solo a la lista (`upgrade` en `config/index.js`). Para contar como verificado hacen falta todos los que existan; si alguno está por encima de ASTRIX, da los demás y dice cuál falla.
 - Seguridad → «Borrar canales»: el dueño elige los roles altos que pueden borrar canales sin que el antinuke los frene (`channelRoles`; tope de 30 seguidos, `channelRolesMax`, por si roban una cuenta). El botón «Dar permiso para borrar canales» les pone «Gestionar canales» en Discord. Lo demás se les sigue vigilando.
 - Botón «Eliminar todos los canales» (Plantillas): además del dueño, las personas de confianza y los roles de `channelRoles` que entren al panel. Si no es el dueño, al dueño le llega un privado (`tellOwner` en `wipe.js`). «Eliminar todos los roles» sigue siendo solo del dueño. El creador del bot no puede cambiar `trustedUsers` ni `channelRoles` en servidores donde no es dueño ni de confianza.
 - Personas de confianza sin copiar IDs (`trust.js`): si el botón está apagado, sale un cuadro con «Pedir permiso al dueño» (`wipeWhy`); al dueño le llega un privado con Aceptar/Rechazar (uno cada 12 h por persona) y también lo ve en «Equipo del panel», donde cada persona tiene «Hacer de confianza». Solo deciden el dueño y sus personas de confianza.
