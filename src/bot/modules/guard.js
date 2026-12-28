@@ -110,6 +110,41 @@ function trusted(cfg, uid, { ownerId, botId }) {
   return (cfg.security?.trustedUsers || []).includes(uid);
 }
 
+/**
+ * ¿Tiene un rol que puede borrar canales? Solo cambia el límite de canales borrados: el resto del antinuke le vigila igual.
+ * Si Discord no contesta, o es un bot, vale el límite normal.
+ */
+async function canDeleteChannels(client, gid, cfg, uid) {
+  const roles = cfg.security?.channelRoles || [];
+  if (!roles.length) return false;
+  const m = await client.rest.get(Routes.guildMember(gid, uid)).catch(() => null);
+  return !!m && !m.user?.bot && (m.roles || []).some((r) => r !== gid && roles.includes(r));
+}
+
+/** Botón del panel: pone «Gestionar canales» a los roles elegidos que no lo tengan. */
+async function grantChannelRoles(guild) {
+  const cfg = require('../../config').getConfig(guild.id);
+  const ids = (cfg.security?.channelRoles || []).filter((id) => id !== guild.id && guild.roles.cache.has(id));
+  if (!ids.length) throw new Error('Elige antes los roles en «Roles que pueden borrar canales» y guarda.');
+  if (await require('./freeze').lockedAt(guild.id)) throw new Error('El servidor está cerrado por seguridad. Ábrelo antes de cambiar permisos.');
+  const { botCanManageRole } = require('../utils/permissions');
+  const given = [];
+  const had = [];
+  const failed = [];
+  for (const id of ids) {
+    const role = guild.roles.cache.get(id);
+    if (role.permissions.has(PermissionFlagsBits.ManageChannels)) { had.push(role.name); continue; }
+    if (!botCanManageRole(guild, id)) { failed.push(role.name); continue; }
+    try {
+      await role.setPermissions(role.permissions.add(PermissionFlagsBits.ManageChannels), 'ASTRIX · Roles que pueden borrar canales');
+      given.push(role.name);
+    } catch { failed.push(role.name); }
+  }
+  if (failed.length && !given.length && !had.length) throw new Error(`No puedo cambiar ${failed.map((n) => `@${n}`).join(', ')}: en Discord, sube el rol de ASTRIX por encima.`);
+  const list = (a) => a.map((n) => `@${n}`).join(', ');
+  return [given.length ? `Ya pueden borrar canales: ${list(given)}.` : null, had.length ? `Ya tenían el permiso: ${list(had)}.` : null, failed.length ? `No he podido con ${list(failed)}: sube el rol de ASTRIX por encima.` : null].filter(Boolean).join(' ');
+}
+
 /** ¿Hace falta leer el registro de auditoría por la seguridad? */
 function wantsAudit(cfg) {
   const s = cfg?.security;
@@ -487,7 +522,9 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
     await db.kvSet(key, { events: all }, windowMs + 60_000).catch(() => {});
     const counts = {};
     for (const x of all) counts[x.kind] = (counts[x.kind] || 0) + x.n;
-    const over = Object.keys(counts).filter((k) => counts[k] >= (s[THRESHOLD_KEY[k]] || Infinity));
+    let over = Object.keys(counts).filter((k) => counts[k] >= (s[THRESHOLD_KEY[k]] || Infinity));
+    // Los roles que pueden borrar canales tienen su propio límite (por si a alguien le roban la cuenta)
+    if (over.includes('channelDelete') && counts.channelDelete < (s.channelRolesMax || 30) && await canDeleteChannels(client, gid, cfg, uid)) over = over.filter((k) => k !== 'channelDelete');
     if (!over.length) continue;
     // Una sola reacción por persona aunque haya dos instancias o siga haciendo cosas
     if (!(await db.lock(`guard:act:${gid}:${uid}`, 30 * 60_000))) continue;
@@ -1150,7 +1187,7 @@ function panelAllowed(cfg, uid, ownerId) {
 }
 
 module.exports = {
-  neutralize, alert, head, errText, LEVELS, levelOf, on, premiumOk, trusted, wantsAudit, wantsJoins, alertChannel, onAuditEntries, onJoins, lockdownStatus, raidOut, raidPending, movingUntil, setMoving,
+  grantChannelRoles, neutralize, alert, head, errText, LEVELS, levelOf, on, premiumOk, trusted, wantsAudit, wantsJoins, alertChannel, onAuditEntries, onJoins, lockdownStatus, raidOut, raidPending, movingUntil, setMoving,
   staffMembers, checkImpersonation, impersonates, normName, permList, DANGER_EVERYONE, DANGER_ROLE,
   commandAllowed, canEditSecurity, panelAllowed, _cmdHits: cmdHits,
 };

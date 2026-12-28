@@ -464,7 +464,7 @@ const modules = [
     icon: '🔐',
     group: 'Moderación',
     description: 'Protege el servidor de gente que quiera destrozarlo: borrar canales o roles en masa, banear a todos, meter bots, darse administrador, raids de cuentas o abusar de los comandos. Solo el dueño y las personas de confianza pueden cambiar esta sección.',
-    actions: [{ id: 'moving-on', label: '🚚 Modo mudanza (24 h)' }, { id: 'moving-off', label: 'Terminar mudanza' }, { id: 'create-lockdown-channel', label: '📢 Crear el canal de avisos de cierre' }, { id: 'test-lockdown-notice', label: '👁️ Enviar vista previa del aviso' }],
+    actions: [{ id: 'moving-on', label: '🚚 Modo mudanza (24 h)' }, { id: 'moving-off', label: 'Terminar mudanza' }, { id: 'grant-channel-roles', label: '🗑️ Dar permiso para borrar canales' }, { id: 'create-lockdown-channel', label: '📢 Crear el canal de avisos de cierre' }, { id: 'test-lockdown-notice', label: '👁️ Enviar vista previa del aviso' }],
     fields: [
       { key: 'enabled', type: 'boolean', label: 'Activada', default: true },
       { key: 'alertChannel', type: 'channel', label: 'Canal de alertas de seguridad', default: null, section: '⚙️ General', help: 'Si no eliges ninguno, se usa el canal de moderación de Registros o el de la automoderación. Recomendado: un canal privado del staff.' },
@@ -491,6 +491,8 @@ const modules = [
       { key: 'brainWebhooks', type: 'boolean', label: 'Al cerrar: borrar los webhooks que hayan creado los atacantes', default: true, section: '🧠 Cerebro de seguridad' },
       { key: 'brainReopen', type: 'number', label: 'Reabrir solo tras estos minutos sin ataques (0 = lo abre el staff)', default: 0, min: 0, max: 240, section: '🧠 Cerebro de seguridad' },
       { key: 'trustedUsers', type: 'users', label: 'Personas de confianza', default: [], max: 25, section: '⚙️ General', help: 'El dueño del servidor siempre es de confianza. Estas personas entran al panel aunque no sean administradoras, no activan las protecciones y pueden cambiar esta sección. Pon su ID de Discord (clic derecho en el usuario → Copiar ID).' },
+      { key: 'channelRoles', type: 'roles', label: 'Roles que pueden borrar canales', default: [], section: '🗑️ Borrar canales', help: 'Tus roles altos de confianza. El antinuke no los frena por borrar canales, pero sí por lo demás (banear en masa, borrar roles…). Si en Discord no tienen el permiso, guarda y pulsa «Dar permiso para borrar canales», arriba.' },
+      { key: 'channelRolesMax', type: 'number', label: 'Cuántos canales seguidos, como mucho', default: 30, min: 5, max: 500, section: '🗑️ Borrar canales', help: 'Por si a alguien le roban la cuenta: si llega a este número en pocos minutos, el bot lo frena y recupera los canales. El dueño y las personas de confianza no tienen límite.' },
 
       { key: 'antinuke', type: 'boolean', label: 'Antinuke: frenar a quien destroza el servidor', default: true, section: '💣 Antinuke', help: 'Si alguien que no es de confianza hace muchas de estas cosas en poco tiempo, el bot le quita los permisos al momento y avisa.' },
       { key: 'nukeMinutes', type: 'number', label: 'En cuántos minutos se cuentan', default: 5, min: 1, max: 60, section: '💣 Antinuke' },

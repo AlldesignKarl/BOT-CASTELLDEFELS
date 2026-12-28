@@ -1238,7 +1238,7 @@ function createApp() {
 
   api.post('/guilds/:guildId/actions/:action', writeLimit, guildAccess, async (req, res) => {
     // Las acciones de seguridad (modo máximo, canal antirraid y canal trampa) son solo para el dueño y la gente de confianza
-    if (['shield-max', 'create-shield-channel', 'create-honeypot', 'create-lockdown-channel', 'test-lockdown-notice', 'moving-on', 'moving-off'].includes(req.params.action) && !guard.canEditSecurity(getConfig(req.guild.id), req.session.user.id, req.guild.ownerId)
+    if (['shield-max', 'create-shield-channel', 'create-honeypot', 'create-lockdown-channel', 'test-lockdown-notice', 'moving-on', 'moving-off', 'grant-channel-roles'].includes(req.params.action) && !guard.canEditSecurity(getConfig(req.guild.id), req.session.user.id, req.guild.ownerId)
       && !(await premiumMod.isOwner(discord.getRestClient(), req.session.user.id).catch(() => false))) {
       return res.status(403).json({ error: 'Solo el dueño del servidor, las personas de confianza y el creador del bot pueden tocar la seguridad.' });
     }

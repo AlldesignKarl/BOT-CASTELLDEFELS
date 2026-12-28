@@ -91,6 +91,7 @@ const ACTIONS = {
   },
   'publish-verification': async ({ guild }) => ({ message: `Panel publicado en #${(await verification.publishPanel(guild)).name}` }),
   'publish-rules': async ({ guild }) => ({ message: `Normativa publicada en #${(await rules.publishRules(guild)).name}` }),
+  'grant-channel-roles': async ({ guild }) => ({ message: await require('../bot/modules/guard').grantChannelRoles(guild) }),
   'create-honeypot': async ({ guild }) => {
     const { setModule } = require('../config');
     const honeypot = require('../bot/modules/honeypot');
