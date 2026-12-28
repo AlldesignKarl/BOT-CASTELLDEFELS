@@ -939,6 +939,12 @@ function createApp() {
       && !(await premiumMod.isOwner(discord.getRestClient(), req.session.user.id).catch(() => false))) {
       return res.status(403).json({ error: 'Solo el dueño del servidor, las personas de confianza y el creador del bot pueden cambiar la seguridad.' });
     }
+    // El creador del bot no decide quién puede borrar los canales de un servidor que no es suyo
+    if (req.params.module === 'security' && !guard.canEditSecurity(getConfig(req.guild.id), req.session.user.id, req.guild.ownerId)) {
+      const cur = getConfig(req.guild.id).security || {};
+      const list = (a) => JSON.stringify([...(Array.isArray(a) ? a : [])].sort());
+      if (['trustedUsers', 'channelRoles'].some((k) => k in req.body && list(req.body[k]) !== list(cur[k]))) return res.status(403).json({ error: 'Las personas de confianza y los roles que pueden borrar canales solo los eligen el dueño del servidor y sus personas de confianza.' });
+    }
     // Quién entra al panel solo lo cambian el dueño, los administradores y las personas de confianza
     if (req.params.module === 'general') {
       const cur = getConfig(req.guild.id).general || {};
@@ -1017,9 +1023,10 @@ function createApp() {
   api.get('/guilds/:guildId/bot-order', writeLimit, guildAccess, async (req, res) => { res.json({ gate: await botOrder.view(discord.getRestClient(), req.guild.id) }); });
   api.get('/guilds/:guildId/templates', guildAccess, async (req, res) => {
     res.set('Cache-Control', 'no-store');
+    const canWipe = await wipe.canChannels(discord.getRestClient(), req.guild.id, req.session.user.id, req.guild.ownerId).catch(() => false);
     res.json({ templates: await templates.list(req.guild.id), job: templates.publicJob(await templates.getJob(req.guild.id)), premium: await premiumMod.isPremium(req.guild.id).catch(() => false), can: await canBuild(req), gate: await botOrder.view(discord.getRestClient(), req.guild.id),
       gap: await templates.getJob(req.guild.id).then((j) => (j?.status === 'done' ? templates.missing(discord.getRestClient(), req.guild.id, j.tpl) : null)).catch(() => null),
-      owner: req.guild.ownerId === req.session.user.id, wipe: req.guild.ownerId === req.session.user.id ? wipe.publicJob(await wipe.getJob(req.guild.id)) : null,
+      owner: req.guild.ownerId === req.session.user.id, canWipe, wipe: canWipe ? wipe.publicJob(await wipe.getJob(req.guild.id)) : null,
       wipeRoles: req.guild.ownerId === req.session.user.id ? wipe.publicJob(await wipe.getJob(req.guild.id, 'roles')) : null });
   });
   // Si ya está montada, qué le falta
@@ -1043,7 +1050,7 @@ function createApp() {
   api.post('/guilds/:guildId/templates/build', writeLimit, guildAccess, onlyBuilders, buildTry((req) => templates.build(discord.getRestClient(), req.guild.id, { id: req.body?.id ? String(req.body.id) : undefined, by: req.session.user.username, ms: 4500, skip: Array.isArray(req.body?.skip) ? req.body.skip.slice(0, 400).map(String) : [] })));
   api.post('/guilds/:guildId/templates/undo', writeLimit, guildAccess, onlyBuilders, buildTry((req) => templates.undo(discord.getRestClient(), req.guild.id, { by: req.session.user.username, ms: 4500 })));
 
-  // ───── Eliminar todos los canales o todos los roles (solo el dueño; lo comprueba el módulo con Discord) ─────
+  // ───── Eliminar todos los canales o todos los roles (quién puede lo comprueba el módulo con Discord) ─────
   api.post('/guilds/:guildId/wipe', writeLimit, guildAccess, async (req, res) => {
     try {
       const word = typeof req.body?.word === 'string' ? req.body.word.trim().toUpperCase() : null;

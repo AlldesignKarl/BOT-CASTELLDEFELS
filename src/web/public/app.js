@@ -1279,10 +1279,11 @@
       return h(`div.tpl-danger-top.k-${kind}`, h('span.tpl-ic', { style: '--dc:#f43f5e' }, emo(K.emoji)),
         h('div.grow', h('h3', K.title), h('p.muted', K.help)),
         j ? h('div.tpl-act', h('button.btn.small.danger', { onclick: () => wipeAll(kind, null) }, `Seguir (quedan ${j.left})`), h('button.btn.small', { onclick: (e) => busy(e.currentTarget, async () => { await api('DELETE', `/guilds/${gid}/wipe?what=${kind}`); await refresh(); }).catch((x) => toast(x.message, 'error')) }, 'No borrar más'))
-          : h('button.btn.danger', { disabled: !d.owner, onclick: () => askWipe(kind) }, 'Eliminar todos'));
+          : h('button.btn.danger', { disabled: !(kind === 'roles' ? d.owner : d.canWipe), onclick: () => askWipe(kind) }, 'Eliminar todos'));
     };
     const dangerBox = () => h('section.tpl-danger', dangerRow('channels'), dangerRow('roles'),
-      d.owner ? backupBox(gid) : h('p.help.muted', 'Solo lo puede usar el dueño del servidor en Discord.'));
+      d.owner ? null : h('p.help.muted', d.canWipe ? 'Eliminar todos los roles: solo el dueño del servidor.' : 'Canales: el dueño, las personas de confianza y los roles que el dueño elija en Seguridad → «Borrar canales». Roles: solo el dueño.'),
+      d.owner || (d.canWipe && G.viewer?.canEditSecurity) ? backupBox(gid) : d.canWipe ? h('p.help.muted', 'Recuperar una copia: el dueño o una persona de confianza.') : null);
 
     let sel = d.job?.tpl || d.templates[0].id;
     const customize = (t) => templateEditor(box, gid, t, (list) => { if (list) d.templates = list; draw(); box.querySelector('.tpl-view').scrollIntoView({ block: 'start' }); });

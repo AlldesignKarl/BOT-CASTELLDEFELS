@@ -4,12 +4,13 @@ Referencia principal del proyecto. Se actualiza al terminar cada trabajo y tras 
 Repo público: aquí no van datos privados.
 
 ## CURRENT_STATE
-**Fecha:** 2026-12-28 · **Último cambio de código publicado:** Roles que pueden borrar canales (el commit que trae esta línea) · **Sin subir:** nada
+**Fecha:** 2026-12-28 · **Último cambio de código publicado:** «Eliminar todos los canales» también para la gente de confianza (el commit que trae esta línea) · **Sin subir:** nada
 
 **Funciona y está publicado:** todo lo de «Funcionalidades». Las pruebas son contra un Discord simulado; en Discord real lo confirma el usuario.
 
 **Lo último**
 - Seguridad → «Borrar canales»: el dueño elige los roles altos que pueden borrar canales sin que el antinuke los frene (`channelRoles`; tope de 30 seguidos, `channelRolesMax`, por si roban una cuenta). El botón «Dar permiso para borrar canales» les pone «Gestionar canales» en Discord. Lo demás se les sigue vigilando.
+- Botón «Eliminar todos los canales» (Plantillas): además del dueño, las personas de confianza y los roles de `channelRoles` que entren al panel. Si no es el dueño, al dueño le llega un privado (`tellOwner` en `wipe.js`). «Eliminar todos los roles» sigue siendo solo del dueño. El creador del bot no puede cambiar `trustedUsers` ni `channelRoles` en servidores donde no es dueño ni de confianza.
 - Formularios (Premium, `forms.js`): solicitudes con preguntas propias (hasta 15, de 5 en 5 por el tope de Discord), que el equipo acepta o rechaza con botones; al aceptar da un rol y avisa por privado. Las respuestas se ven en el panel, en Registros. Sin Premium no entran nuevas, pero las pendientes se pueden contestar.
 - Avisos de voz: ahora solo en Premium. Los servidores sin Premium conservan los ajustes, pero no se avisa.
 - Seguridad nueva: el antinuke también frena silenciar en masa, renombrar canales y roles (los deja como estaban), borrar emojis y quitar reglas del AutoMod (las repone); raids lentos de cuentas hechas en serie; tokens y webhooks pegados en un chat; enlaces disfrazados; aviso si a ASTRIX le bajan el rol o le quitan permisos.
@@ -55,7 +56,7 @@ Bot de Discord de seguridad y roleplay para muchos servidores, «el mejor bot de
 - **Plantillas:** solo añaden. Ningún rol lleva Administrador y nadie recibe roles. En un servidor ya montado se añade solo lo que falta; lo borrado a propósito no vuelve solo.
 - **Cierre de emergencia:** solo ante algo muy grave, no por un enlace. Mientras dura, nadie edita, crea ni borra canales o categorías.
 - **Canal trampa:** borrar y banear lo primero; no afecta al dueño ni a la administración.
-- **Acceso al panel:** dueño, administradores y personas de confianza. Zona de creador: solo la cuenta creadora. Borrar todos los canales o roles: solo el dueño, escribiendo BORRAR y con copia antes. Borrar canales a mano: también los roles que elija el dueño, con un tope; un bot con ese rol no cuenta.
+- **Acceso al panel:** dueño, administradores y personas de confianza. Zona de creador: solo la cuenta creadora. Borrar todos los canales: el dueño, sus personas de confianza y los roles que elija (pedido por el usuario el 2026-12-28); borrar todos los roles: solo el dueño. Siempre escribiendo BORRAR y con copia antes. Borrar canales a mano: esos roles tienen un tope; un bot con ese rol no cuenta.
 - **Cifras de la portada:** siempre reales; lo que no se sabe sale como «—». La base de datos se lee como mucho cada 30 min.
 - **Comprobación de seguridad:** un pequeño cálculo del navegador (sin servicios externos ni base de datos). Obligatoria en `/login` y `/invite`; frena bots simples, no a un atacante hecho a medida.
 - **Quién está detrás de un bot:** solo hechos. Quién lo metió sale del registro de auditoría (Discord lo guarda 45 días). Un comando escrito justo antes es «Pista», no prueba. Las personas solo las ven el creador y el servidor atacado.

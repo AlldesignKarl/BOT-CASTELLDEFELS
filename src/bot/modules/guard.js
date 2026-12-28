@@ -1187,7 +1187,7 @@ function panelAllowed(cfg, uid, ownerId) {
 }
 
 module.exports = {
-  grantChannelRoles, neutralize, alert, head, errText, LEVELS, levelOf, on, premiumOk, trusted, wantsAudit, wantsJoins, alertChannel, onAuditEntries, onJoins, lockdownStatus, raidOut, raidPending, movingUntil, setMoving,
+  canDeleteChannels, grantChannelRoles, neutralize, alert, head, errText, LEVELS, levelOf, on, premiumOk, trusted, wantsAudit, wantsJoins, alertChannel, onAuditEntries, onJoins, lockdownStatus, raidOut, raidPending, movingUntil, setMoving,
   staffMembers, checkImpersonation, impersonates, normName, permList, DANGER_EVERYONE, DANGER_ROLE,
   commandAllowed, canEditSecurity, panelAllowed, _cmdHits: cmdHits,
 };

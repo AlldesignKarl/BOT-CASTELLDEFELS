@@ -1,7 +1,9 @@
 /**
  * Eliminar todos los canales, o todos los roles (panel → «Plantillas» → abajo del todo). Para empezar el servidor de cero.
  *
- *  - Solo el DUEÑO del servidor en Discord: ni administradores, ni personas de confianza, ni el creador del bot.
+ *  - Roles: solo el DUEÑO del servidor en Discord.
+ *  - Canales: el dueño, sus personas de confianza y los roles que haya elegido en Seguridad → «Borrar canales».
+ *    Un administrador sin eso no puede, ni el creador del bot por serlo. Si no es el dueño, al dueño le llega un privado.
  *  - Antes de borrar nada se guarda una copia, y se comprueba que se puede leer. Sin copia no se borra.
  *  - Solo se borra lo que había al confirmar: lo que se cree después no se toca.
  *  - Roles: no se tocan @everyone, los que lleva ASTRIX, los de otros bots y Boosters (Discord no deja) ni los que están por encima de ASTRIX.
@@ -25,9 +27,28 @@ const kindOf = (what) => (what === 'roles' ? KINDS.roles : KINDS.channels);
 const getJob = (gid, what) => db.kvGet(kindOf(what).key(gid));
 const publicJob = (j) => j && { total: j.total, left: j.ids.length, gone: j.gone || 0, failed: j.failed.slice(0, 10), done: !j.ids.length, wait: j.wait || 0, copy: j.copy };
 
-async function onlyOwner(client, gid, uid, k) {
-  const g = await client.rest.get(Routes.guild(gid)); // siempre recién leído: el dueño puede haber cambiado
-  if (g.owner_id !== uid) throw new Error(`Solo el dueño del servidor en Discord puede eliminar ${k.what}.`);
+/** ¿Puede eliminar todos los canales? El dueño, las personas de confianza y los roles elegidos en Seguridad. */
+async function canChannels(client, gid, uid, ownerId) {
+  if (uid === ownerId) return true;
+  const guard = require('./guard');
+  const cfg = await require('../../config').loadConfig(gid);
+  return guard.canEditSecurity(cfg, uid, ownerId) || guard.canDeleteChannels(client, gid, cfg, uid);
+}
+
+/** Devuelve el servidor recién leído (el dueño puede haber cambiado), o falla si esa persona no puede. */
+async function allowed(client, gid, uid, k) {
+  const g = await client.rest.get(Routes.guild(gid));
+  if (g.owner_id === uid) return g;
+  if (k === KINDS.roles) throw new Error('Solo el dueño del servidor en Discord puede eliminar todos los roles.');
+  if (!(await canChannels(client, gid, uid, g.owner_id))) throw new Error('Solo pueden eliminar todos los canales el dueño, las personas de confianza y los roles elegidos en Seguridad → «Borrar canales».');
+  return g;
+}
+
+/** Que el dueño se entere si lo hace otra persona. */
+async function tellOwner(client, g, uid, by, total) {
+  const ch = await client.rest.post(Routes.userChannels(), { body: { recipient_id: g.owner_id } });
+  await client.rest.post(Routes.channelMessages(ch.id), { body: { allowed_mentions: { parse: [] }, embeds: [{ color: 0xF43F5E, title: '🗑️ Están eliminando todos los canales',
+    description: `<@${uid}>${by ? ` (\`${by}\`)` : ''} ha empezado a eliminar los **${total}** canales de **${g.name}** desde el panel.\n\nAntes se ha guardado una copia: puedes recuperarlos en Panel → Plantillas, abajo del todo.` }] } });
 }
 
 /** Los roles que se pueden borrar, de abajo arriba, y los que quedan por encima de ASTRIX. */
@@ -42,7 +63,7 @@ function rolesOf(gid, roles, bot) {
 async function run(client, gid, { uid, by = null, word = null, what = 'channels', ms = 4500 } = {}) {
   const k = kindOf(what);
   const until = Date.now() + ms;
-  await onlyOwner(client, gid, uid, k);
+  const g = await allowed(client, gid, uid, k);
   if ((await require('./lockdown').status(gid)).guild) throw new Error('El servidor está cerrado por el modo de emergencia. Ábrelo antes.');
   // El mismo cerrojo que las plantillas: no se puede montar y borrar a la vez
   if (!(await db.lock(templates.lockKey(gid), ms + 30_000))) throw new Error('Se está montando o borrando algo ahora mismo. Espera unos segundos.');
@@ -65,6 +86,7 @@ async function run(client, gid, { uid, by = null, word = null, what = 'channels'
       const ids = [...list].filter((c) => inCopy.has(c.id)).sort((a, b) => (a.type === CATEGORY) - (b.type === CATEGORY)).map((c) => [c.id, c.name]);
       job = { at: Date.now(), by, copy: copy.id, total: ids.length, ids, gone: 0, failed: above.map((r) => ({ name: r.name, why: 'Está por encima del rol de ASTRIX' })) };
       await db.kvSet(k.key(gid), job, TTL);
+      if (g.owner_id !== uid) await tellOwner(client, g, uid, by, job.total).catch(() => {}); // con los privados cerrados no llega
     }
     job.wait = 0;
     const rest = templates.restFor(client);
@@ -102,8 +124,8 @@ async function run(client, gid, { uid, by = null, word = null, what = 'channels'
 
 /** Parar: lo que queda no se borra. */
 async function stop(client, gid, { uid, what } = {}) {
-  await onlyOwner(client, gid, uid, kindOf(what));
+  await allowed(client, gid, uid, kindOf(what));
   await db.kvDel(kindOf(what).key(gid));
 }
 
-module.exports = { run, stop, getJob, publicJob, REASON, ROLES_REASON, WORD };
+module.exports = { canChannels, run, stop, getJob, publicJob, REASON, ROLES_REASON, WORD };
