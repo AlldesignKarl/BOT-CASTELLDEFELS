@@ -36,7 +36,9 @@ function startScheduler(client) {
   // Aviso a Vercel cada minuto: mientras llegue, allí no se hacen las revisiones (ver modules/link.js)
   const v = version();
   const info = () => ({ v, ...require('./modules/liveStats').gateway(client), guilds: client.guilds.cache.size, ping: Math.max(0, Math.round(client.ws.ping)), mem: Math.round(process.memoryUsage().rss / 1048576), up: Math.round(process.uptime()), dm: welcome.dmReport([...client.guilds.cache.keys()]) });
+  let beatAt = 0;
   const beat = async () => {
+    beatAt = Date.now();
     require('./utils/bitmaps').tidy();
     await link.beat(info());
     await require('./modules/failover').check(client); // si Vercel ha parado la web, los comandos los atiende este bot
@@ -44,6 +46,10 @@ function startScheduler(client) {
   setInterval(beat, 60_000);
   beat();
   link.onLocal(beat);
+  // Un servidor o un canal de más o de menos: se avisa ya, para que las cifras de la portada cambien al momento (como mucho cada 15 s)
+  let early = null;
+  const soon = () => { early ||= setTimeout(() => { early = null; beat(); }, Math.max(3000, beatAt + 15_000 - Date.now())); };
+  for (const e of [Events.GuildCreate, Events.GuildDelete, Events.ChannelCreate, Events.ChannelDelete]) client.on(e, soon);
   let stopping = false;
   for (const sig of ['SIGTERM', 'SIGINT']) {
     process.once(sig, async () => {

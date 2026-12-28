@@ -450,8 +450,8 @@
     up: '<circle cx="12" cy="12" r="9.500"/><path class="cut thin" d="M12 6.800V12l3.300 2"/>',
   };
   const STATS = [['servers', 'Servidores'], ['users', 'Usuarios'], ['channels', 'Canales'], ['blacklist', 'Lista negra'], ['raids', 'Raids detenidos'], ['bots', 'Bots maliciosos'], ['ping', 'Ping'], ['up', 'Tiempo activo']];
-  // Servidor ya confirmado que todavía no tiene el bot: se anuncia aparte, sin sumarlo a las cifras reales, y desaparece solo al llegar el día
-  const SOON = { until: Date.parse('2027-01-01T00:00:00+01:00'), when: 'el 1 de enero', add: { servers: 1, users: 1943 } };
+  // Servidor ya confirmado que todavía no tiene el bot: se anuncia aparte, sin sumarlo a las cifras reales. Se quita al entrar (las cifras suben solas) o al acabar el día
+  const SOON = { until: Date.parse('2027-01-02T00:00:00+01:00'), when: 'el 1 de enero', add: { servers: 1, users: 1943 } };
   function liveStats(head) {
     const cells = {};
     const soon = (k) => (SOON.add[k] && Date.now() < SOON.until ? h('em.ls-soon', h('strong', { translate: 'no' }, `+${fmtNum(SOON.add[k])}`), ' ', h('span', SOON.when)) : null);
@@ -474,9 +474,12 @@
       put('ping', s.ping ? `${s.ping} ms` : '—');
       put('up', s.since ? upText(s.since) : '—');
       box.classList.toggle('on', !!s.on);
+      if (s.users >= SOON.add.users || Date.now() >= SOON.until) box.querySelectorAll('.ls-soon').forEach((e) => e.remove());
     };
     load();
-    const t = setInterval(() => { if (!box.isConnected) clearInterval(t); else if (!document.hidden) load(); }, 60_000);
+    const t = setInterval(() => { if (!box.isConnected) clearInterval(t); else if (!document.hidden) load(); }, 20_000);
+    const back = () => { if (!box.isConnected) document.removeEventListener('visibilitychange', back); else if (!document.hidden) load(); };
+    document.addEventListener('visibilitychange', back);
     return box;
   }
 

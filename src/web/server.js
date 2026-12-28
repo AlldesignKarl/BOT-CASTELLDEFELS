@@ -535,7 +535,7 @@ function createApp() {
   app.get('/api/stats', rateLimit({ windowMs: 60_000, limit: 60 }), async (req, res) => {
     const s = await require('../bot/modules/liveStats').read().catch((err) => { console.error('[cifras]', err.message); return null; });
     if (!s) return res.status(503).set('Cache-Control', 'no-store').json({ error: 'No disponible' });
-    return res.set('Cache-Control', 'public, max-age=0, s-maxage=30, stale-while-revalidate=300').json(s);
+    return res.set('Cache-Control', 'public, max-age=0, s-maxage=10').json(s);
   });
   const human = require('./check').create({ secret: sessionSecret(), secure });
   human.mount(app);
