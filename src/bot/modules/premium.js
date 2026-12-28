@@ -272,6 +272,7 @@ module.exports = {
   PREMIUM_MODULES, PERKS, LIFETIME,
   panelUrl, ownerIds, isOwner, ownerSummary, status, cached, isPremium, grant, revoke, rememberServer, announce, announceChannel,
   createCodes, listCodes, deleteCode, redeem, listServers, shop, setShop, lockedText, normalize,
+  describe,
   drop: (guildId) => { cache.delete(guildId); require('./memberLimit').drop(); },
   _reset() { cache.clear(); ownerMemo = { at: 0, ids: [] }; },
 };

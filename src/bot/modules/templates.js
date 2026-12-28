@@ -263,7 +263,7 @@ function restFor(client, retries = 0) {
   if (!client.rest?.options) return client.rest;
   // Sin reintentos automáticos: si Discord falla justo al crear, repetir a ciegas haría dos canales iguales
   const rest = new REST({ ...client.rest.options, retries, rejectOnRateLimit: (d) => Math.max(d.timeToReset || 0, d.retryAfter || 0) > 4000 });
-  return rest.setToken(client.token || process.env.DISCORD_TOKEN);
+  return require('./power').guard(client, rest.setToken(client.token || process.env.DISCORD_TOKEN));
 }
 const waitOf = (err) => (err?.name?.startsWith('RateLimitError') || err?.timeToReset ? Math.max(err.timeToReset || 0, err.retryAfter || 0, 1000) : 0);
 

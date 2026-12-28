@@ -16,6 +16,7 @@ const logs = require('./modules/logs');
 const modWatch = require('./modules/modWatch');
 const link = require('./modules/link');
 const selfGuard = require('./modules/selfGuard');
+const power = require('./modules/power');
 const db = require('../database');
 
 /** Versión del código (para verla en el panel). */
@@ -35,7 +36,7 @@ const MEMORY = Object.fromEntries(['MessageManager', 'ReactionManager', 'Reactio
 function startScheduler(client) {
   // Aviso a Vercel cada minuto: mientras llegue, allí no se hacen las revisiones (ver modules/link.js)
   const v = version();
-  const info = () => ({ v, at: require('../where').self(), ...require('./modules/liveStats').gateway(client), guilds: client.guilds.cache.size, ping: Math.max(0, Math.round(client.ws.ping)), mem: Math.round(process.memoryUsage().rss / 1048576), up: Math.round(process.uptime()), dm: welcome.dmReport([...client.guilds.cache.keys()]) });
+  const info = () => ({ v, at: require('../where').self(), ...require('./modules/liveStats').gateway(client), guilds: client.guilds.cache.size, ping: Math.max(0, Math.round(client.ws.ping)), mem: Math.round(process.memoryUsage().rss / 1048576), up: Math.round(process.uptime()), cap: require('../together').memory(), pw: power.version(), off: power.isOff(), dm: welcome.dmReport([...client.guilds.cache.keys()]) });
   let beatAt = 0;
   const beat = async () => {
     beatAt = Date.now();
@@ -73,26 +74,40 @@ function startScheduler(client) {
   setInterval(tick, 30_000);
   setTimeout(tick, 5_000);
   // Registros y automoderación: registro de auditoría y flood cada minuto
-  const modTick = () => modWatch.tickAll(client, {
+  const modTick = async () => !power.isOff() && modWatch.tickAll(client, {
     listBotGuilds: async () => [...client.guilds.cache.values()].map((g) => ({ id: g.id })),
     getGuild: async (id) => client.guilds.cache.get(id) || null,
   }).catch((err) => console.error('[vigía moderación]', err?.message || err));
   setInterval(modTick, 60_000);
   setTimeout(modTick, 10_000);
   // ER:LC en directo (Premium): estado y registros del juego cada minuto
-  const erlcTick = () => require('./modules/erlc').tickAll(client, {
+  const erlcTick = async () => !power.isOff() && require('./modules/erlc').tickAll(client, {
     listBotGuilds: async () => [...client.guilds.cache.values()].map((g) => ({ id: g.id })),
   }).catch((err) => console.error('[erlc]', err?.message || err));
   setInterval(erlcTick, 60_000);
   setTimeout(erlcTick, 15_000);
   // Equipos de staff: refresco de seguridad cada 30 minutos
   setInterval(async () => {
+    if (power.isOff()) return;
     for (const guild of client.guilds.cache.values()) {
       await loadConfig(guild.id).catch(() => {});
       await staff.refreshStaffTeams(guild).catch(() => {});
     }
   }, 30 * 60_000);
+  // Interruptor general: al cambiar, la web se entera ya. Al volver, se mira otra vez cómo está cada servidor
+  power.watch((off) => {
+    presence(client);
+    beat();
+    if (off) return;
+    for (const guild of client.guilds.cache.values()) try { selfGuard.remember(guild); } catch { /* se mirará cuando cambie un rol */ }
+    tick();
+    modTick();
+  });
 }
+
+/** Lo que se ve al lado del nombre del bot. Apagado con el interruptor general: desconectado. */
+const presence = (c) => c.user.setPresence(power.isOff() ? { status: 'invisible', activities: [] }
+  : { activities: [{ name: process.env.BOT_STATUS || `${require('../brand').name} · servidores de rol`, type: ActivityType.Watching }], status: 'online' });
 
 async function startBot() {
   const token = process.env.DISCORD_TOKEN;
@@ -116,9 +131,12 @@ async function startBot() {
       allowedMentions: { parse: ['users', 'roles'], repliedUser: false },
       ...(process.env.DISCORD_API_URL ? { rest: { api: process.env.DISCORD_API_URL } } : {}), // solo para pruebas
     });
+    power.guard(client);
     require('./modules/channelLook').install(client);
     require('./utils/emojis').install(client);
 
+    // Con el interruptor general apagado, lo que pasa en los servidores no se atiende
+    const on = (event, fn) => client.on(event, (...a) => { if (!power.isOff()) fn(...a); });
     const withConfig = (guildId, label, fn) => loadConfig(guildId, link.cfgTtl()).then(fn).catch((e) => console.error(`[${label}]`, e?.message || e));
 
     client.once(Events.ClientReady, async (c) => {
@@ -127,7 +145,7 @@ async function startBot() {
       const invite = `https://discord.com/oauth2/authorize?client_id=${c.application?.id || c.user.id}&scope=bot+applications.commands&permissions=${BOT_PERMISSIONS}`;
       console.log(`🔗 Enlace para meter el bot en vuestro servidor:\n   ${invite}`);
       if (!c.guilds.cache.size) console.log('ℹ️  El bot todavía no está en ningún servidor: abre el enlace de arriba y elige vuestro servidor.');
-      c.user.setPresence({ activities: [{ name: process.env.BOT_STATUS || `${require('../brand').name} · servidores de rol`, type: ActivityType.Watching }], status: 'online' });
+      presence(c);
       for (const guild of c.guilds.cache.values()) {
         await loadConfig(guild.id).catch((e) => console.error('[config]', e?.message));
         await core.registerCommands(c, guild.id).catch((e) => console.error(`[comandos] ${guild.name}:`, e.message));
@@ -151,7 +169,7 @@ async function startBot() {
     // Al entrar alguien se usa la configuración recién guardada: la base de datos se consulta igualmente (lista negra)
     client.on(Events.GuildMemberAdd, (m) => require('./modules/history').joined(m.guild.id));
     client.on(Events.GuildMemberRemove, (m) => require('./modules/history').left(m.guild.id));
-    client.on(Events.GuildMemberAdd, (m) => loadConfig(m.guild.id, 5000).then(async () => {
+    on(Events.GuildMemberAdd, (m) => loadConfig(m.guild.id, 5000).then(async () => {
       // Seguridad (antirraid, edad de la cuenta): si se le expulsa, no hay bienvenida
       const guard = require('./modules/guard');
       const cfg = getConfig(m.guild.id);
@@ -164,29 +182,29 @@ async function startBot() {
       await welcome.onMemberJoin(m);
       await logs.onJoin(client, m.guild.id, { user: m.user.toJSON ? { ...m.user.toJSON(), global_name: m.user.globalName } : m.user, joined_at: m.joinedAt?.toISOString() });
     }).catch((e) => console.error('[entrada]', e?.message || e)));
-    client.on(Events.GuildMemberRemove, (m) => withConfig(m.guild.id, 'salida', async () => {
+    on(Events.GuildMemberRemove, (m) => withConfig(m.guild.id, 'salida', async () => {
       await welcome.onMemberLeave(m);
       await logs.onLeave(client, m.guild.id, { id: m.user.id, username: m.user.username, global_name: m.user.globalName, avatar: m.user.avatar }, m.joinedAt?.toISOString() || null);
     }));
-    client.on(Events.GuildMemberUpdate, (o, n) => {
+    on(Events.GuildMemberUpdate, (o, n) => {
       withConfig(n.guild.id, 'roles', () => staff.onMemberRolesChanged(o, n));
       if (n.id === client.user?.id) selfGuard.check(client, n.guild);
     });
     // ¿Sigue ASTRIX pudiendo proteger el servidor? (su rol y sus permisos)
-    client.on(Events.GuildRoleUpdate, (_o, r) => selfGuard.check(client, r.guild));
-    client.on(Events.GuildRoleCreate, (r) => selfGuard.check(client, r.guild));
-    client.on(Events.VoiceStateUpdate, (o, n) => require('./modules/voiceWatch').onVoiceState(client, o, n).catch((e) => console.error('[voz]', e?.message || e)));
-    client.on(Events.ChannelDelete, (ch) => {
+    on(Events.GuildRoleUpdate, (_o, r) => selfGuard.check(client, r.guild));
+    on(Events.GuildRoleCreate, (r) => selfGuard.check(client, r.guild));
+    on(Events.VoiceStateUpdate, (o, n) => require('./modules/voiceWatch').onVoiceState(client, o, n).catch((e) => console.error('[voz]', e?.message || e)));
+    on(Events.ChannelDelete, (ch) => {
       if (ch.guild) withConfig(ch.guild.id, 'canales', () => tickets.onChannelDelete(ch));
     });
     // Al instante: canal trampa, escudo antirraid y moderación con IA (en Vercel esto va cada minuto)
-    client.on(Events.MessageCreate, (m) => {
+    on(Events.MessageCreate, (m) => {
       if (!m.guildId || m.author?.id === client.user?.id) return;
       loadConfig(m.guildId, link.cfgTtl()).then((cfg) => require('./modules/instant').onMessage(client, m, cfg))
         .catch((e) => console.error('[al instante]', e?.message || e));
     });
     // Antinuke, bots y permisos al instante (Discord avisa de cada cambio que hace alguien en el servidor)
-    client.on(Events.GuildAuditLogEntryCreate, (entry, guild) => {
+    on(Events.GuildAuditLogEntryCreate, (entry, guild) => {
       loadConfig(guild.id, link.cfgTtl())
         .then((cfg) => modWatch.onAuditEvent(client, guild, entry, cfg, { getGuild: async (id) => client.guilds.cache.get(id) || null }))
         .catch((e) => console.error('[auditoría]', e?.message || e));
@@ -195,6 +213,7 @@ async function startBot() {
     client.on(Events.Warn, (w) => console.warn('[discord]', w));
     return client;
   };
+  await power.load().catch((e) => console.error('[interruptor]', e?.message || e)); // ¿se quedó apagado?
   let client = build(true);
 
   try {

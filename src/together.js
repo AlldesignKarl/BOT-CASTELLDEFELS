@@ -47,6 +47,7 @@ function start() {
     c.on('message', (m) => {
       if (m?.port) link.local(`http://127.0.0.1:${m.port}`);
       if (m?.changed) link.apply(m.changed); // lo que se cambia en el panel, al momento
+      if (m?.power) require('./bot/modules/power').load().catch(() => {}); // interruptor general
     });
     c.on('error', (err) => console.error('[web]', err.message));
     c.on('close', (code, sig) => {
@@ -60,4 +61,4 @@ function start() {
   run();
 }
 
-module.exports = { start, readExtra };
+module.exports = { start, readExtra, memory };

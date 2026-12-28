@@ -78,7 +78,7 @@ async function read() {
   const live = on && Number.isFinite(i.users);
   const l = live ? null : await fromDiscord();
   return {
-    on,
+    on: on && !i.off,
     servers: live ? i.guilds : l?.servers ?? null,
     users: live ? i.users : l?.users ?? null,
     channels: Number.isFinite(i.chans) ? i.chans : null,

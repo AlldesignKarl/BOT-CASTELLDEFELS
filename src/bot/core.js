@@ -268,6 +268,7 @@ async function handleInteraction(interaction) {
 /** Ejecuta la interacción y, si algo falla, avisa al usuario sin mostrar detalles internos. */
 async function dispatch(interaction) {
   try {
+    if (await require('./modules/power').answer(interaction)) return;
     await handleInteraction(interaction);
   } catch (err) {
     const ref = crypto.randomBytes(3).toString('hex');
@@ -285,6 +286,7 @@ async function dispatch(interaction) {
  * (la pieza 24/7, el cron de Vercel y las visitas al panel pueden lanzarla).
  */
 async function runScheduledTasks(client, { lockMs = 50_000 } = {}) {
+  if (await require('./modules/power').check()) return false;
   if (!(await db.lock('scheduler', lockMs))) return false;
   try {
     await require('./utils/emojis').ready(client);
@@ -307,6 +309,7 @@ async function runScheduledTasks(client, { lockMs = 50_000 } = {}) {
 
 /** Igual que runScheduledTasks pero como mucho una vez cada `everyMs` (para lanzarla "de paso" en visitas). */
 async function maybeRunScheduledTasks(client, everyMs = 60_000) {
+  if (await require('./modules/power').check()) return false;
   if (!(await db.lock('scheduler:recent', everyMs))) return false;
   // De paso, que la tarea de cada minuto siga viva (cron-job.org la apaga si falla muchas veces)
   const base = require('../host').remote && require('./utils/storedImages').publicBase();

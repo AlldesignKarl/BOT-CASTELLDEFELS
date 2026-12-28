@@ -206,6 +206,7 @@ function createApp() {
   const cronJob = require('../bot/modules/cronJob');
   const modWatch = require('../bot/modules/modWatch');
   const trapWatch = require('../bot/modules/trapWatch');
+  const power = require('../bot/modules/power');
   const link = require('../bot/modules/link');
   const pairing = require('../bot/modules/pairing');
   const automod = require('../bot/modules/automod');
@@ -395,6 +396,7 @@ function createApp() {
       modWatch.forget();
       return res.json({ ok: true, companion: true });
     }
+    if (await power.check()) return res.json({ ok: true, off: true }); // interruptor general
     try {
       const client = discord.getRestClient();
       // La lista de servidores se pide una sola vez por revisión y la comparten todas las partes
@@ -707,6 +709,11 @@ function createApp() {
     return next();
   });
   api.use((req, res, next) => (req.session.user ? next() : res.status(401).json({ error: 'No has iniciado sesión' })));
+  // Con el interruptor general apagado se puede mirar, pero no cambiar nada: ASTRIX no podría cumplirlo
+  api.use('/guilds', async (req, res, next) => {
+    if (req.method !== 'GET' && await power.check()) return res.status(503).json({ error: 'ASTRIX está apagado en este momento. Podrás cambiar cosas cuando vuelva.' });
+    return next();
+  });
   const writeLimit = rateLimit({ windowMs: 60_000, limit: 60, keyGenerator: (req) => req.session.user?.id || ipKeyGenerator(req.ip) });
 
   /** Comprueba en vivo que el usuario puede gestionar el servidor. */
@@ -835,7 +842,7 @@ function createApp() {
       const supporters = await require('../bot/modules/donate').badges().catch(() => new Map());
       for (const g of list) if (supporters.has(g.id)) g.supporter = supporters.get(g.id);
       const relogin = !(req.session.discord?.until > Date.now());
-      res.json({ user: req.session.user, relogin, guilds: list, botGuildCount: inBot.size, bot: {
+      res.json({ user: req.session.user, relogin, power: await power.banner(), guilds: list, botGuildCount: inBot.size, bot: {
         id: botUser.id,
         name: botUser.globalName || botUser.username,
         avatar: botUser.displayAvatarURL({ size: 128 }),
@@ -1155,6 +1162,24 @@ function createApp() {
     }
     return res.json({ ok: true, status: st, announced });
   });
+  // ───── Centro de mando: cifras de todos los servidores e interruptor general ─────
+  const tryPower = (fn) => async (req, res) => {
+    try { res.json(await fn(discord.getRestClient(), req.session.user, req.body || {}) || await power.view()); } catch (err) { res.status(400).json({ error: err.message }); }
+  };
+  api.get('/creator/insights', creatorOnly, async (req, res) => {
+    try { res.json(await require('../bot/modules/fleet').view({ fresh: req.query.fresh === '1' })); } catch (err) {
+      console.error('[centro de mando]', err?.message || err);
+      res.status(502).json({ error: 'No se han podido leer los datos. Prueba otra vez en un momento.' });
+    }
+  });
+  api.get('/creator/power', creatorOnly, tryPower(() => null));
+  api.post('/creator/power/code', writeLimit, creatorOnly, tryPower((c, u, b) => power.sendCode(c, u, String(b.purpose || ''))));
+  api.post('/creator/power/pin', writeLimit, creatorOnly, tryPower((c, u, b) => power.setPin(c, u, b)));
+  api.post('/creator/power/forgot', writeLimit, creatorOnly, tryPower((c, u, b) => power.forgetPin(c, u, b)));
+  api.post('/creator/power/keep', writeLimit, creatorOnly, tryPower(async () => { await power.keepPin(); }));
+  api.post('/creator/power/off', writeLimit, creatorOnly, tryPower((c, u, b) => power.shutdown(c, u, b)));
+  api.post('/creator/power/on', writeLimit, creatorOnly, tryPower((c, u, b) => power.powerOn(c, u, b)));
+
   // ───── Donaciones a ASTRIX (al creador del bot) ─────
   const donate = require('../bot/modules/donate');
   const donId = (v) => (/^[a-f0-9]{12}$/.test(String(v)) ? String(v) : 'x');
@@ -2068,13 +2093,14 @@ function createApp() {
   });
   // Versión del diseño: cambia con cada cambio de styles.css / app.js, así el navegador nunca usa uno viejo
   const assetVersion = crypto.createHash('sha256')
-    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js'))).update(fs.readFileSync(path.join(pub, 'graficas.js'))).update(fs.readFileSync(path.join(pub, 'iconos.js')))
+    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js'))).update(fs.readFileSync(path.join(pub, 'graficas.js'))).update(fs.readFileSync(path.join(pub, 'mando.js'))).update(fs.readFileSync(path.join(pub, 'iconos.js')))
     .update(fs.readFileSync(path.join(pub, 'comprobar.js'))).update(fs.readFileSync(path.join(pub, 'i18n.js'))).update(fs.readFileSync(path.join(pub, 'i18n', 'en.json')))
     .digest('hex').slice(0, 10);
   const indexHtml = fs.readFileSync(path.join(pub, 'index.html'), 'utf8')
     .replace('href="/styles.css"', `href="/styles.css?v=${assetVersion}"`)
     .replace('src="/logo3d.js"', `src="/logo3d.js?v=${assetVersion}"`)
     .replace('src="/graficas.js"', `src="/graficas.js?v=${assetVersion}"`)
+    .replace('src="/mando.js"', `src="/mando.js?v=${assetVersion}"`)
     .replace('src="/iconos.js"', `src="/iconos.js?v=${assetVersion}"`)
     .replace('src="/app.js"', `src="/app.js?v=${assetVersion}"`)
     .replace('src="/i18n.js"', `src="/i18n.js?v=${assetVersion}"`);

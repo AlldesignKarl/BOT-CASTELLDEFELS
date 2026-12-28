@@ -51,9 +51,11 @@ async function receive(text, signature, place = null) {
   await cache().set(STATE, state, { ttl: 7 * 86_400 }).catch(() => {});
   lastSeen = now;
   heard = b.stop ? 0 : now;
+  const power = require('./power');
+  await power.newer(b.info?.pw);
   const [back, changes] = await Promise.all([cache().get(STATE).catch(() => null), cache().get(CHANGES).catch(() => null)]);
   const since = Number(b.since) || 0;
-  return { ok: true, now, shared: back?.at === now, ...(host.web ? { boot: BOOT, commands: true } : {}), changes: Object.entries(changes || {}).filter(([, t]) => t > since - 5000).map(([gid]) => gid) };
+  return { ok: true, now, shared: back?.at === now, power: await power.get(), ...(host.web ? { boot: BOOT, commands: true } : {}), changes: Object.entries(changes || {}).filter(([, t]) => t > since - 5000).map(([gid]) => gid) };
 }
 
 /** ¿Está encendido el bot 24 h? Una lectura de la caché; la base de datos, solo si la caché no sabe nada y como mucho cada 10 min. */
@@ -121,6 +123,7 @@ async function beat(info = {}, { stop = false } = {}) {
       // La web se ha reiniciado: puede haberse perdido algún cambio, así que se vuelve a leer todo
       const lost = (d.boot || null) !== out.boot;
       Object.assign(out, { okAt: now, since: d.now, shared: !!d.shared, error: null, boot: d.boot || null, commands: !!d.commands });
+      require('./power').absorb(d.power);
       for (const gid of lost ? require('../../config').cached() : d.changes || []) apply(gid);
     } catch (err) {
       if (out.error !== err.message) console.error('[enlace con el panel]', err.message);

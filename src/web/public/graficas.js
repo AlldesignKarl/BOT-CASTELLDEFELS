@@ -50,7 +50,7 @@
     };
     const paint = () => {
       const w = Math.round(holder.clientWidth);
-      if (!w || w === width) return;
+      if (w < 80 || w === width) return; // aún sin sitio: se dibuja cuando lo tenga
       width = w;
       svg?.remove();
       svg = s('svg', { width: w, height, viewBox: `0 0 ${w} ${height}`, 'aria-hidden': 'true' });

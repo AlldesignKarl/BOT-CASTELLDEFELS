@@ -112,7 +112,7 @@ function tally(names, max = 5) {
 async function node() {
   const link = await require('./link').state().catch(() => null);
   const where = require('../../where');
-  const on = !!link && !link.stop && Date.now() - link.at < 150_000;
+  const on = !!link && !link.stop && !link.info?.off && Date.now() - link.at < 150_000;
   return {
     on,
     place: where.best(link?.place, link?.info?.at),

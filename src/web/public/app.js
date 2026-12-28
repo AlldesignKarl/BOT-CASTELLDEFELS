@@ -210,7 +210,7 @@
     documents: ['idcard', '56,189,248'], economy: ['coins', '255,176,32'], pda: ['idcard', '56,189,248'], erlc: ['siren', '56,189,248'],
     'd-sanctions': ['scales', '255,176,32'], 'd-blacklist': ['ban', '244,63,94'], 'd-tickets': ['tickets', '56,189,248'], 'd-documents': ['idcard', '56,189,248'], 'd-economy': ['coins', '255,176,32'], 'd-ratings': ['star', '255,176,32'],
     'd-promotions': ['staff', '168,85,247'], 'd-inactivity': ['hourglass', '148,163,184'], 'd-giveaways': ['giveaway', '236,72,153'], 'd-donors': ['donations', '56,189,248'], 'd-requests': ['gear', '148,163,184'], 'd-roleRequests': ['mask', '168,85,247'], 'd-forms': ['rules', '255,176,32'],
-    'lista-negra': ['ban', '244,63,94'], cmdlist: ['help', '59,130,246'], team: ['staff', '168,85,247'], creator: ['trophy', '255,176,32'],
+    'lista-negra': ['ban', '244,63,94'], cmdlist: ['help', '59,130,246'], team: ['staff', '168,85,247'], creator: ['trophy', '255,176,32'], mando: ['rocket', '168,127,255'],
   };
   /** Cabecera de una página del panel, con su objeto 3D a la derecha. */
   const heroBox = (key, title, text, tools = null, pill = null) => {
@@ -731,6 +731,14 @@
       h('div.alert', '⚠️ ', msg), h('a.btn', { href: '/' }, 'Reintentar'))));
   }
 
+  /** Aviso para todo el mundo cuando el creador ha apagado ASTRIX en todos los servidores. */
+  const powerText = (p) => h('div', h('b', 'ASTRIX está apagado ahora mismo'), h('p', p.until ? `Lo ha apagado su creador. Vuelve solo el ${fmtDate(p.until)}. Hasta entonces no protege, no modera y no se pueden guardar cambios.` : 'Lo ha apagado su creador. Hasta que vuelva no protege, no modera y no se pueden guardar cambios.'));
+  const powerBar = () => h('div.power-bar', { role: 'status', hidden: state.me?.power ? null : 'hidden' }, window.AstrixIcon('power'), state.me?.power ? powerText(state.me.power) : null);
+  function showPower(p) {
+    if (state.me) state.me.power = p;
+    const old = document.querySelector('.power-bar');
+    if (old) old.replaceWith(powerBar());
+  }
   function topbar(extra) {
     const u = state.me?.user;
     return h('div.topbar',
@@ -825,7 +833,7 @@
     state.botGone = null;
     const goneName = gone ? (guilds.find((g) => g.id === gone)?.name || 'ese servidor') : null;
     const section = (title, list) => (list.length ? [h('div.section-label', title, h('span', String(list.length))), h('div.guilds', list.map(guildCard))] : null);
-    $app.replaceChildren(topbar(), h('div.container.servers-page',
+    $app.replaceChildren(topbar(), h('div.container.servers-page', powerBar(),
       h('div.page-head',
         h('div', h('h1.page-title', 'Tus servidores'), h('p.page-sub', 'Elige un servidor para configurar el bot. Solo salen los servidores que puedes administrar.')),
         h('div.page-actions',
@@ -995,6 +1003,7 @@
       link('lista-negra', 'Lista negra global', 'Moderación'),
       link('templates', 'Plantillas', 'Comunidad', undefined, true),
       row('premium', 'ASTRIX Premium', 'premium astrix', h(`span.side-pill${G.premium?.active ? '.on' : '.gold'}`, G.premium?.active ? 'Activo' : 'Mejorar')),
+      G.viewer?.creator ? link('mando', 'Centro de mando', 'Configuración') : null,
       G.viewer?.creator ? link('creator', 'Creador · Premium', 'Configuración') : null,
       groups.map((grp) => [h('div.side-group', h('span', grp.name)), grp.items.map((m) => link(m.key, m.name, m.group, 'enabled' in G.config[m.key] ? G.config[m.key].enabled : undefined, m.premium))]),
       h('div.side-group', h('span', 'Registros')),
@@ -1012,7 +1021,7 @@
 
     const main = h('main.main');
     const openSide = () => { sidebar.classList.add('open'); overlay.classList.add('show'); };
-    const isMod = !['overview', 'cmdlist', 'premium', 'creator', 'team', 'donate', 'templates', 'lista-negra'].includes(state.page) && !state.page.startsWith('d-');
+    const isMod = !['overview', 'cmdlist', 'premium', 'creator', 'mando', 'team', 'donate', 'templates', 'lista-negra'].includes(state.page) && !state.page.startsWith('d-');
     const tab = (icon, label, active, onclick) => h(`button.tab${active ? '.active' : ''}`, { onclick, 'aria-label': label }, h('span.ti', ico(icon)), h('span.tl', label));
     const tabbar = h('nav.tabbar',
       tab('overview', 'Inicio', state.page === 'overview', () => go(`#/g/${G.guild.id}`)),
@@ -1022,6 +1031,7 @@
       tab('servers', 'Servidores', false, () => go('#/')));
     $app.replaceChildren(
       topbar(h('button.btn.icon.menu-toggle', { onclick: () => { sidebar.classList.toggle('open'); overlay.classList.toggle('show'); }, 'aria-label': 'Menú' }, '☰')),
+      powerBar(),
       append(layout, [sidebar, overlay, main]),
       tabbar);
     // El menú se queda por donde iba; si la página abierta no se ve, se baja hasta ella
@@ -1038,6 +1048,7 @@
     if (state.page === 'templates') return renderTemplates(main);
     if (state.page === 'lista-negra') return renderBlacklist(main);
     if (state.page === 'creator') return renderCreator(main);
+    if (state.page === 'mando' && G.viewer?.creator) return window.AstrixMando(main, { h, api, toast, modal, busy, tile, heroBox, crumbs, guildIcon, fmtNum, fmtWait, fmtDate, sectionNav, calm, state, showPower });
     if (state.page.startsWith('d-')) return renderData(main, state.page.slice(2));
     const mod = G.schema.find((m) => m.key === state.page);
     if (!mod) return renderOverview(main);

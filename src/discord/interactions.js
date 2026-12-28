@@ -13,6 +13,7 @@ const {
   Events, Routes, InteractionType, InteractionResponseType, MessageFlags,
 } = require('discord.js');
 const { getRestClient, ensureUser, hydrateGuild } = require('./client');
+const power = require('../bot/modules/power');
 
 const MAX_SKEW_S = 5 * 60; // firmas con más de 5 minutos se rechazan (evita reenvíos)
 const BUDGET_MS = 2400; // margen antes del límite de 3 s de Discord (ida y vuelta por la red)
@@ -316,6 +317,9 @@ async function handleRequest({ rawBody, headers, respond, keepAlive, run, onGuil
   const work = (async () => {
     try {
       await ensureUser();
+      // Interruptor general: sus botones por privado, y «está apagado» para todo lo demás
+      const off = await power.answerRaw(client, raw);
+      if (off) { await ctl.callback({ body: off }); return; }
       // Botón «Abrir formulario»: se repite la interacción original con el id/token del botón
       const re = await resolveReopen(raw);
       if (re.expired) {
