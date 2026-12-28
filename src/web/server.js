@@ -219,7 +219,8 @@ function createApp() {
   app.disable('x-powered-by');
   // Render y DigitalOcean pasan por varios intermediarios y mandan la IP de la visita en su propia cabecera (para los
   // límites por IP). En los demás no se mira: la podría inventar quien visita y saltarse los límites.
-  if (host.web) {
+  // Junto al bot (ASTRIX_FRONT) ya la deja puesta front.js
+  if (host.web && !process.env.ASTRIX_FRONT) {
     app.use((req, _res, next) => {
       const header = process.env.RENDER ? 'cf-connecting-ip' : /\.ondigitalocean\.app$/i.test(req.hostname) ? 'do-connecting-ip' : '';
       const ip = header && req.get(header);
@@ -1217,7 +1218,7 @@ function createApp() {
   api.get('/creator/server', creatorOnly, async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const [on, state, pair] = await Promise.all([link.alive().catch(() => false), link.state(), pairing.status()]);
-    res.json({ on, state: state ? { at: state.at, since: state.since, stop: state.stop, info: state.info } : null, ...pair, version: String(process.env.VERCEL_GIT_COMMIT_SHA || process.env.RENDER_GIT_COMMIT || process.env.COMMIT_HASH || '').slice(0, 7) || null });
+    res.json({ on, state: state ? { at: state.at, since: state.since, stop: state.stop, info: state.info } : null, ...pair, version: String(process.env.VERCEL_GIT_COMMIT_SHA || process.env.RENDER_GIT_COMMIT || process.env.COMMIT_HASH || process.env.ASTRIX_VERSION || '').slice(0, 7) || null });
   });
   api.post('/creator/server/code', writeLimit, creatorOnly, async (req, res) => {
     res.set('Cache-Control', 'no-store');
@@ -2034,9 +2035,13 @@ function createApp() {
 /** Arranca la web fuera de Vercel (en Vercel se usa api/index.js). */
 function startWeb() {
   const app = createApp();
-  const port = Number(process.env.PORT) || 3000;
-  const server = app.listen(port, () => {
-    console.log(`🌐 Panel web en ${publicBaseUrl()} (puerto ${port})`);
+  // Junto al bot 24 h: las visitas entran por front.js y este puerto es solo para él y para la propia web
+  const front = Number(process.env.ASTRIX_FRONT) || 0;
+  let port = front ? 0 : Number(process.env.PORT) || 3000;
+  const server = app.listen(port, front ? '127.0.0.1' : undefined, () => {
+    port = server.address().port;
+    if (front) process.send?.({ port });
+    console.log(`🌐 Panel web en ${publicBaseUrl()} (puerto ${front || port})`);
     if (!process.env.CLIENT_SECRET) console.warn('⚠️  Falta CLIENT_SECRET: no se podrá iniciar sesión en el panel. Mira el README.');
     if (host.web && !process.env.DATABASE_URL && !process.env.POSTGRES_URL) console.warn('⚠️  Falta DATABASE_URL: los datos NO se guardarán.');
   });
@@ -2052,7 +2057,10 @@ function startWeb() {
     const cronUrl = () => mainOrigin() && `${mainOrigin()}/api/cron`;
     setTimeout(() => cronUrl() && cron.moveTo(cronUrl()).catch((err) => console.error('[cron]', err.message)), 60_000);
     // Al actualizarse, se terminan las visitas que haya a medias
-    for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { server.close(() => process.exit(0)); server.closeIdleConnections(); setTimeout(() => process.exit(0), 8000); });
+    const door = front ? require('./front').open({ port: front, app, onError: () => process.exit(1) }) : null;
+    const end = () => { Promise.all([new Promise((ok) => { server.close(ok); }), door?.finish()]).then(() => process.exit(0)); server.closeIdleConnections(); setTimeout(() => process.exit(0), front ? 3000 : 8000); };
+    for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, end);
+    if (front) process.once('disconnect', end); // el bot se ha apagado o se actualiza: la web nueva necesita el puerto
   }
   return app;
 }

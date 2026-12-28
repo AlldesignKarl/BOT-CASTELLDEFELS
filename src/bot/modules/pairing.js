@@ -61,7 +61,8 @@ const code = '${code}';
 const fs = require('fs');
 (async () => {
   try {
-    const r = await fetch(url + '/arranque.js');
+    let r = await fetch(url + '/arranque.js').catch(() => null);
+    if (!r || !r.ok) r = await fetch('https://raw.githubusercontent.com/alldesignkarl/bot-castelldefels/HEAD/src/web/public/arranque.js');
     if (!r.ok) throw new Error('Respuesta ' + r.status);
     fs.writeFileSync('./arranque.js', await r.text());
   } catch (e) {

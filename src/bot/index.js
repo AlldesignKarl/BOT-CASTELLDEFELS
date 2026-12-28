@@ -43,6 +43,7 @@ function startScheduler(client) {
   };
   setInterval(beat, 60_000);
   beat();
+  link.onLocal(beat);
   let stopping = false;
   for (const sig of ['SIGTERM', 'SIGINT']) {
     process.once(sig, async () => {

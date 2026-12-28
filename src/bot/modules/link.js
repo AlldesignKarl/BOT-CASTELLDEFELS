@@ -78,6 +78,7 @@ async function state() {
 /** Un servidor ha cambiado algo en el panel: el bot 24 h lo sabrá en su próximo aviso. */
 async function changed(guildId) {
   if (!host.remote) return;
+  if (process.env.ASTRIX_FRONT && process.send) process.send({ changed: guildId }); // en el mismo servidor: al momento
   const now = Date.now();
   const all = (await cache().get(CHANGES).catch(() => null)) || {};
   const keep = Object.fromEntries(Object.entries(all).filter(([, t]) => now - t < HOUR));
@@ -92,7 +93,16 @@ async function cacheOk() {
 }
 
 // ───────────────────────── En el bot 24 h ─────────────────────────
-const panel = () => { const u = String(process.env.DASHBOARD_URL || '').replace(/\/+$/, ''); return /^https:\/\//.test(u) || process.env.ASTRIX_TEST_PANEL ? u : null; };
+let near = null; // la web, si está en este mismo servidor (together.js)
+let wake = null;
+const local = (url) => { near = url; if (url) wake?.(); }; // al encenderse, se la avisa sin esperar al minuto
+const onLocal = (fn) => { wake = fn; };
+/** El panel ha cambiado algo de un servidor: se olvida lo que había en memoria. */
+function apply(gid) {
+  require('../../config').invalidate(gid);
+  require('./premium').drop(gid);
+}
+const panel = () => { if (near) return near; const u = String(process.env.DASHBOARD_URL || '').replace(/\/+$/, ''); return /^https:\/\//.test(u) || process.env.ASTRIX_TEST_PANEL ? u : null; };
 
 /** Avisa a Vercel. Nunca lanza errores. */
 async function beat(info = {}, { stop = false } = {}) {
@@ -111,10 +121,7 @@ async function beat(info = {}, { stop = false } = {}) {
       // La web se ha reiniciado: puede haberse perdido algún cambio, así que se vuelve a leer todo
       const lost = (d.boot || null) !== out.boot;
       Object.assign(out, { okAt: now, since: d.now, shared: !!d.shared, error: null, boot: d.boot || null, commands: !!d.commands });
-      for (const gid of lost ? require('../../config').cached() : d.changes || []) {
-        require('../../config').invalidate(gid);
-        require('./premium').drop(gid);
-      }
+      for (const gid of lost ? require('../../config').cached() : d.changes || []) apply(gid);
     } catch (err) {
       if (out.error !== err.message) console.error('[enlace con el panel]', err.message);
       out.error = err.message;
@@ -142,10 +149,10 @@ const cfgTtl = () => (quiet() ? HOUR : 5000);
 const ownsCommands = () => self && out.commands;
 
 module.exports = {
-  HEARTBEAT_KEY, ownsCommands, receive, alive, state, changed, cacheOk, beat, linked, quiet, paused, isStopped, cfgTtl, sign,
+  HEARTBEAT_KEY, local, onLocal, apply, ownsCommands, receive, alive, state, changed, cacheOk, beat, linked, quiet, paused, isStopped, cfgTtl, sign,
   isSelf: () => self,
   seenAt: () => lastSeen,
   okAt: () => out.okAt,
   lastOk: () => !!out.okAt && !out.error,
-  _reset() { self = false; lastSeen = 0; heard = 0; dbSeen = { at: 0, beat: 0 }; Object.assign(out, { okAt: 0, since: 0, shared: null, dbAt: 0, error: null, stops: 0, boot: null, commands: false }); },
+  _reset() { self = false; near = null; lastSeen = 0; heard = 0; dbSeen = { at: 0, beat: 0 }; Object.assign(out, { okAt: 0, since: 0, shared: null, dbAt: 0, error: null, stops: 0, boot: null, commands: false }); },
 };
