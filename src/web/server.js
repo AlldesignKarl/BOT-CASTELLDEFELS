@@ -537,6 +537,10 @@ function createApp() {
     if (!s) return res.status(503).set('Cache-Control', 'no-store').json({ error: 'No disponible' });
     return res.set('Cache-Control', 'public, max-age=0, s-maxage=10').json(s);
   });
+  // Dónde está encendido el bot y si responde (bola del mundo del panel). Vercel lo guarda 20 s para todos
+  app.get('/api/node', rateLimit({ windowMs: 60_000, limit: 60 }), async (req, res) => {
+    res.set('Cache-Control', 'public, max-age=0, s-maxage=20').json(await require('../bot/modules/history').node());
+  });
   const human = require('./check').create({ secret: sessionSecret(), secure });
   human.mount(app);
 

@@ -2011,8 +2011,6 @@
     const modsAll = G.schema.filter((m) => 'enabled' in cfg[m.key]).length;
     const modsOn = G.schema.filter((m) => cfg[m.key]?.enabled).length;
     const pct = Math.round((done / checks.length) * 100);
-    const quick = [];
-    for (const m of G.schema) for (const a of m.actions || []) quick.push({ m, a });
 
     append(main, [
       h('div.welcome-banner',
@@ -2044,36 +2042,10 @@
           h('button.btn.small.ghost', { onclick: (e) => recheckAccess(e.currentTarget) }, '🔄 Comprobar'))),
       insights(G),
       statsBox,
-      h('div.two',
-        h('div.card',
-          h('div.card-head', tile('🚀', 'Configuración'), h('div.grow', h('h3', 'Puesta en marcha'), h('p', `${done} de ${checks.length} pasos completados`)), h('b.pct', `${pct}%`)),
-          h('div.progress', h('i', { style: `width:${pct}%` })),
-          h('ul.checklist', checks.map(([k, label, ok]) => h(`li${ok ? '.done' : ''}`, { onclick: () => goMod(k) }, h('span.ck', ok ? '✓' : ''), h('span', label))))),
-        h('div.card',
-          h('div.card-head', tile('⚡', 'Eventos'), h('div.grow', h('h3', 'Acciones rápidas'), h('p', 'Publica paneles y anuncios al momento'))),
-          h('div.quick', quick.map(({ m, a }) => h('button.btn', {
-            onclick: (e) => busy(e.currentTarget, async () => {
-              try {
-                const r = await api('POST', `/guilds/${G.guild.id}/actions/${a.id}`, {});
-                toast(r.message || 'Hecho');
-              } catch (err) { if (err.data?.access) accessDiagnosis(err.data.access, err.message); else toast(err.message, 'error'); }
-            }),
-          }, h('span', m.icon), h('span.qa', h('small', m.name), a.label)))))),
-      h('div.card', { style: 'margin-top:16px' },
-        h('div.card-head', tile('🧩', 'Configuración'), h('div.grow', h('h3', 'Módulos'), h('p', 'Activa o desactiva cada sistema con un toque'))),
-        h('div.mods', G.schema.filter((m) => 'enabled' in cfg[m.key]).map((m) => {
-          const sw = h('input', { type: 'checkbox', checked: cfg[m.key].enabled });
-          sw.addEventListener('change', async () => {
-            try {
-              const r = await api('PUT', `/guilds/${G.guild.id}/config/${m.key}`, { ...cfg[m.key], enabled: sw.checked });
-              cfg[m.key] = r.config;
-              toast(`${m.name}: ${sw.checked ? 'activado' : 'desactivado'}`);
-              if (r.notice?.type === 'warn') toast(r.notice.text, 'error');
-              document.querySelectorAll('.side-link').forEach((el) => { if (el.dataset.search?.startsWith(m.name.toLowerCase())) el.querySelector('.dot')?.classList.toggle('on', sw.checked); });
-            } catch (err) { sw.checked = !sw.checked; toast(err.message, 'error'); }
-          });
-          return h('div.mod-card', { onclick: (e) => { if (!e.target.closest('.switch')) goMod(m.key); } }, tile(m.icon, m.group), h('div.grow', h('b', m.name), h('small', m.group)), h('label.switch', sw, h('span')));
-        }))),
+      h('div.card.start-card',
+        h('div.card-head', tile('🚀', 'Configuración'), h('div.grow', h('h3', 'Puesta en marcha'), h('p', `${done} de ${checks.length} pasos completados`)), h('b.pct', `${pct}%`)),
+        h('div.progress', h('i', { style: `width:${pct}%` })),
+        h('ul.checklist', checks.map(([k, label, ok]) => h(`li${ok ? '.done' : ''}`, { onclick: () => goMod(k) }, h('span.ck', ok ? '✓' : ''), h('span', label))))),
     ]);
     try {
       const s = await api('GET', `/guilds/${G.guild.id}/data/stats`);
@@ -2094,7 +2066,7 @@
   }
 
   // ───────── Gráficas del resumen ─────────
-  const HUE = { a: '#3987e5', b: '#16a394', c: '#a66bff', d: '#c98500' };
+  const HUE = { a: '#a87fff', b: '#c0307f', c: '#4a5fe0', d: '#8d8d99' }; // comprobados entre sí para daltonismo
   function insights(G) {
     const C = window.AstrixCharts;
     if (!C) return null;
@@ -2114,23 +2086,38 @@
     const n = (v) => (v === null || v === undefined ? '—' : fmtNum(v));
     const plot = (el, fn) => requestAnimationFrame(() => { if (el.isConnected) fn(el); });
 
-    function globeCard(d) {
-      const p = d.node.place;
-      const stage = h('div.gx-stage');
-      const tag = p ? h('div.gx-tag', h('div', h('b', { translate: 'no' }, p.city || country(p.country)), h('small', 'Tu servidor, conectado aquí'))) : null;
-      const webTag = d.node.web ? h('div.gx-tag.web', h('div', h('small', 'Web del panel'))) : null;
-      plot(stage, () => C.globe(stage, { still: calm, points: [p ? { ...p, main: true, tag } : null, d.node.web ? { ...d.node.web, tag: webTag } : null].filter(Boolean) }));
-      const fact = (label, value, cls = '') => h('div.gx-fact', { class: cls }, h('span', label), h('b', value));
-      return h('div.card.gx-globe',
-        h('div.gx-title', h('small.eyebrow', 'Conexión en directo'), h('h3', d.node.on ? 'Tu servidor está conectado a ASTRIX' : 'Esperando la señal de ASTRIX'),
-          h('p', p ? [p.near ? 'El bot que lo protege está encendido cerca de ' : 'El bot que lo protege está encendido en ', where(p), '.'] : 'La ubicación sale en cuanto el bot mande su próximo aviso, en un minuto más o menos.')),
-        stage,
-        h('div.gx-facts',
-          fact('Estado', d.node.on ? 'En línea' : 'Sin señal', d.node.on ? 'ok' : 'off'),
-          fact('Ubicación', p ? where(p) : '—'),
-          fact('Respuesta de Discord', d.node.ping ? `${fmtNum(d.node.ping)} ms` : '—'),
-          fact('Encendido desde hace', d.node.since ? fmtWait(Math.max(0, Math.round((Date.now() - d.node.since) / 1000))) : '—')));
-    }
+    const upFor = (since) => (since ? fmtWait(Math.max(0, Math.round((Date.now() - since) / 1000))) : '—');
+    /** La bola y los datos de debajo. `set` los pone al día sin volver a dibujarla, salvo que el bot cambie de sitio. */
+    const globe = { el: h('div.card.gx-globe'), key: null, facts: null };
+    globe.set = (node) => {
+      const p = node.place;
+      const key = JSON.stringify([p, node.web, LOC()]);
+      if (key !== globe.key) {
+        globe.key = key;
+        const stage = h('div.gx-stage');
+        const tag = p ? h('div.gx-tag', h('div', h('b', { translate: 'no' }, p.city || country(p.country)), h('small', 'Tu servidor, conectado aquí'))) : null;
+        const webTag = node.web ? h('div.gx-tag.web', h('div', h('small', 'Web del panel'))) : null;
+        plot(stage, () => C.globe(stage, { still: calm, points: [p ? { ...p, main: true, tag } : null, node.web ? { ...node.web, tag: webTag } : null].filter(Boolean) }));
+        const f = globe.facts = { on: h('b'), ping: h('b'), up: h('b'), title: h('h3') };
+        globe.el.replaceChildren(
+          h('div.gx-title', h('small.eyebrow', 'Conexión en directo'), f.title,
+            h('p', p ? [p.near ? 'El bot que lo protege está encendido cerca de ' : 'El bot que lo protege está encendido en ', where(p), '.'] : 'La ubicación sale en cuanto el bot mande su próximo aviso, en un minuto más o menos.')),
+          stage,
+          h('div.gx-facts',
+            f.box = h('div.gx-fact', h('span', 'Estado'), f.on),
+            h('div.gx-fact', h('span', 'Ubicación'), h('b', p ? where(p) : '—')),
+            h('div.gx-fact', h('span', 'Respuesta de Discord'), f.ping),
+            h('div.gx-fact', h('span', 'Encendido desde hace'), f.up)));
+      }
+      const f = globe.facts;
+      const put = (el, text) => { if (el.dataset.t !== text) { el.dataset.t = text; el.textContent = text; } };
+      f.box.classList.toggle('ok', node.on); f.box.classList.toggle('off', !node.on);
+      put(f.on, node.on ? 'En línea' : 'Sin señal');
+      put(f.title, node.on ? 'Tu servidor está conectado a ASTRIX' : 'Esperando la señal de ASTRIX');
+      put(f.ping, node.ping ? `${fmtNum(node.ping)} ms` : '—');
+      put(f.up, upFor(node.since));
+      return globe.el;
+    };
     function channelCard(d) {
       const c = d.channels;
       const parts = [{ name: 'Texto', color: HUE.a, n: c.text }, { name: 'Voz', color: HUE.b, n: c.voice }, { name: 'Foros', color: HUE.c, n: c.forum }];
@@ -2177,10 +2164,41 @@
       const total = (x) => x.values.reduce((p, q) => p + q, 0);
       const any = series.some(total);
       if (any) plot(el, () => C.columns(el, { days: d.days, series, label: 'Actividad de los últimos 30 días', tip: (i) => series.map((x) => [x.color, x.name.toLowerCase(), n(x.values[i])]) }));
-      return h('div.card.gx-wide', head('📈', 'Eventos', 'Actividad', 'Últimos 30 días'),
+      return h('div.card.gx-half', head('📈', 'Eventos', 'Actividad', 'Últimos 30 días'),
         h('ul.gx-keys', series.map((x) => h('li', h('i', { style: `background:${x.color}` }), h('span', x.name), h('b', n(total(x)))))),
         any ? el : h('p.gx-empty', 'Todo tranquilo: ni tickets, ni sanciones, ni avisos en estos 30 días.'),
         any ? table(['Día', ...series.map((x) => x.name)], () => d.days.map((day, i) => [C.date(day), ...series.map((x) => n(x.values[i]))]).reverse()) : null);
+    }
+    function movesCard(d) {
+      const list = d.members.list;
+      const up = list.map((x) => x.j); const down = list.map((x) => x.l);
+      const sum = (a) => (a.some((v) => v !== null) ? a.reduce((p, q) => p + (q || 0), 0) : null);
+      const any = sum(up) || sum(down);
+      const el = h('div');
+      if (any) plot(el, () => C.moves(el, { days: d.days, up, down, colors: [HUE.a, HUE.b], label: 'Entradas y salidas de los últimos 30 días', tip: (i) => [[HUE.a, 'entraron', n(up[i])], [HUE.b, 'salieron', n(down[i])]] }));
+      return h('div.card.gx-half', head('🚪', 'Comunidad', 'Entradas y salidas', 'Últimos 30 días'),
+        h('ul.gx-keys', h('li', h('i', { style: `background:${HUE.a}` }), h('span', 'Entraron'), h('b', n(sum(up)))), h('li', h('i', { style: `background:${HUE.b}` }), h('span', 'Salieron'), h('b', n(sum(down))))),
+        any ? el : h('p.gx-empty', 'Todavía no ha entrado ni salido nadie en estos 30 días.'),
+        any && down.some((v) => v === null) ? h('p.gx-note', 'Las salidas solo se saben de los días que ASTRIX ya tiene apuntados.') : null,
+        any ? table(['Día', 'Entraron', 'Salieron'], () => [...list].reverse().map((x) => [C.date(x.d), n(x.j), n(x.l)])) : null);
+    }
+    function whenCard(d) {
+      const flat = d.when.flat();
+      const top = Math.max(...flat);
+      const el = h('div');
+      let names = null;
+      if (top) ({ names } = C.heat(el, { grid: d.when, label: 'Movimiento por día de la semana y hora', tip: (v) => (v === 1 ? 'movimiento' : 'movimientos') }));
+      const k = flat.indexOf(top);
+      return h('div.card.gx-wide', head('🕒', 'Eventos', 'Cuándo hay más movimiento', 'Entradas, tickets, sanciones y avisos de los últimos 30 días, en hora de España',
+        top ? h('div.gx-big', h('b', `${k % 24}:00`), h('small', names[Math.floor(k / 24)])) : null),
+      top ? el : h('p.gx-empty', 'Aún no hay movimiento que enseñar. Se irá llenando solo.'));
+    }
+    /** Tarjeta con barras: rows null = no se ha podido leer; vacío = no hay nada. */
+    function barsCard(icon, group, title, sub, rows, empty) {
+      const el = h('div');
+      const some = rows?.some((x) => x.n);
+      if (some) C.bars(el, rows);
+      return h('div.card.gx-side', head(icon, group, title, sub), some ? el : h('p.gx-empty', rows ? empty : 'No se ha podido leer ahora mismo.'));
     }
     function botsCard(d) {
       const b = d.botsOut;
@@ -2189,21 +2207,46 @@
         b?.list.length ? h('ul.gx-bots', b.list.map((x) => h('li', h('i', { 'aria-hidden': 'true' }, emo('🤖')), h('div', h('b', { translate: 'no' }, x.name || x.id), h('small', x.why || 'Echado por ASTRIX')), x.t ? h('time', new Date(x.t).toLocaleDateString(LOC(), { day: 'numeric', month: 'short' })) : null)))
           : h('p.gx-empty', b ? 'Ninguno por ahora. Si un bot ataca o entra sin permiso, saldrá aquí.' : 'No se ha podido leer ahora mismo.'));
     }
+    const AGES = ['Menos de 1 mes', 'De 1 a 6 meses', 'De 6 meses a 1 año', 'De 1 a 3 años', 'Más de 3 años'];
     let last = null;
-    const paint = () => box.replaceChildren(...[globeCard, channelCard, memberCard, blackCard, activityCard, botsCard].map((card) => card(last)));
-    // Fechas, números y países van en el idioma elegido: al cambiarlo se vuelven a pintar
-    const onLang = () => { if (!box.isConnected) window.removeEventListener('astrix:lang', onLang); else if (last) paint(); };
-    window.addEventListener('astrix:lang', onLang);
-    const load = async () => {
+    const paint = () => box.replaceChildren(
+      globe.set(last.node), channelCard(last), memberCard(last), blackCard(last), movesCard(last), activityCard(last), whenCard(last), botsCard(last),
+      barsCard('🎭', 'Roles', 'Roles con más gente', 'Cuántas personas tiene cada uno', last.topRoles?.map((x) => ({ ...x, own: true })), 'Nadie tiene roles todavía.'),
+      barsCard('🪪', 'Comunidad', 'Antigüedad de las cuentas', 'Las muy nuevas son típicas de un raid', last.ages?.map((v, i) => ({ name: AGES[i], n: v })), 'No hay cuentas que contar.'),
+      barsCard('⚖️', 'Moderación', 'Sanciones por tipo', 'Últimos 30 días', last.kinds?.map((x) => ({ ...x, own: true })), 'Ninguna sanción en estos 30 días.'));
+
+    // Barra de arriba: cuándo se leyeron los datos y botón para leerlos otra vez
+    const ago = h('span');
+    const age = () => { const m = last ? Math.floor((Date.now() - last.at) / 60_000) : 0; ago.textContent = !last ? '' : m < 1 ? 'Actualizado ahora mismo' : `Actualizado hace ${fmtNum(m)} min`; };
+    const load = async (fresh) => {
       try {
-        last = await api('GET', `/guilds/${gid}/insights`);
+        last = await api('GET', `/guilds/${gid}/insights${fresh ? '?fresh=1' : ''}`);
         paint();
+        age();
       } catch (err) {
-        box.replaceChildren(h('div.alert.gx-fail', h('span', err.message), ' ', h('button.btn.small', { onclick: (e) => busy(e.currentTarget, load) }, 'Reintentar')));
+        if (last) toast(err.message, 'error');
+        else box.replaceChildren(h('div.alert.gx-fail', h('span', err.message), ' ', h('button.btn.small', { onclick: (e) => busy(e.currentTarget, () => load(true)) }, 'Reintentar')));
       }
     };
+    const top = h('div.gx-top', h('div', h('h2', 'Tu servidor en gráficas'), ago), h('button.btn.small', { onclick: (e) => busy(e.currentTarget, () => load(true)) }, 'Actualizar'));
+
+    // La conexión se mira cada 30 s con la página a la vista; las gráficas, al volver después de un rato
+    const live = async () => {
+      if (!box.isConnected) { clearInterval(timer); document.removeEventListener('visibilitychange', back); window.removeEventListener('astrix:lang', onLang); return; }
+      if (document.hidden || !last) return;
+      age();
+      try {
+        const r = await fetch('/api/node');
+        if (r.ok && last) { last.node = await r.json(); globe.set(last.node); }
+      } catch { /* sin conexión: se vuelve a mirar en la siguiente vuelta */ }
+    };
+    const back = () => { if (document.hidden || !last || !box.isConnected) return; if (Date.now() - last.at > 10 * 60_000) load(); else live(); };
+    const onLang = () => { if (box.isConnected && last) { paint(); age(); } }; // fechas, números y países van en el idioma elegido
+    const timer = setInterval(live, 30_000);
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('astrix:lang', onLang);
     load();
-    return box;
+    return [top, box];
   }
 
   // ───────── Centro de seguridad (portada) ─────────

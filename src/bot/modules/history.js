@@ -78,6 +78,50 @@ async function botOut(client, gid, id, why) {
 const views = new Map(); // servidor -> { at, promise }
 const perDay = (days, times) => { const n = Object.fromEntries(days.map((d) => [d, 0])); for (const t of times) { const d = dayOf(Number(t)); if (d in n) n[d] += 1; } return days.map((d) => n[d]); };
 
+// Movimiento por día de la semana (0 = lunes) y hora, en la hora de España
+const slot = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Madrid', weekday: 'short', hour: '2-digit', hourCycle: 'h23' });
+const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+function perHour(times) {
+  const grid = Array.from({ length: 7 }, () => Array(24).fill(0));
+  for (const t of times) {
+    const p = Object.fromEntries(slot.formatToParts(Number(t)).map((x) => [x.type, x.value]));
+    grid[WEEK.indexOf(p.weekday)][Number(p.hour)] += 1;
+  }
+  return grid;
+}
+/** Cuentas de personas según cuándo se crearon: menos de 1 mes, 6 meses, 1 año, 3 años y más. */
+function accountAges(people, now = Date.now()) {
+  const top = [30, 182, 365, 1095, Infinity];
+  const n = top.map(() => 0);
+  for (const m of people) n[top.findIndex((d) => now - m.user.createdTimestamp < d * DAY)] += 1;
+  return n;
+}
+/** Los roles con más gente. Los que ponen los propios bots no cuentan. */
+function topRoles(guild, people) {
+  const n = new Map();
+  for (const m of people) for (const id of m._roles || []) n.set(id, (n.get(id) || 0) + 1);
+  return [...n].map(([id, count]) => ({ role: guild.roles.cache.get(id), count })).filter((x) => x.role && !x.role.managed && x.role.id !== guild.id)
+    .sort((a, b) => b.count - a.count || b.role.position - a.role.position).slice(0, 6).map((x) => ({ name: x.role.name, n: x.count }));
+}
+function tally(names, max = 5) {
+  const n = new Map();
+  for (const x of names) n.set(x, (n.get(x) || 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1]).slice(0, max).map(([name, count]) => ({ name, n: count }));
+}
+/** Dónde y cómo está el bot ahora mismo. No toca la base de datos. */
+async function node() {
+  const link = await require('./link').state().catch(() => null);
+  const where = require('../../where');
+  const on = !!link && !link.stop && Date.now() - link.at < 150_000;
+  return {
+    on,
+    place: where.best(link?.place, link?.info?.at),
+    ping: on && link.info?.ping > 0 ? link.info.ping : null,
+    since: on && Number.isFinite(link.info?.up) ? link.at - link.info.up * 1000 : null,
+    web: where.web(),
+  };
+}
+
 function channelMix(guild) {
   const n = { text: 0, voice: 0, forum: 0, other: 0, categories: 0 };
   for (const c of guild.channels.cache.values()) {
@@ -97,16 +141,16 @@ async function build(guild) {
   const from = Date.now() - (DAYS + 1) * DAY;
   const total = guild.memberCount || 0;
   const quiet = (what, p) => p.catch((err) => { console.error(`[resumen] ${what}`, err?.message || err); return null; });
-  const [rows, list, tickets, sanctions, events, local, black, outs, link] = await Promise.all([
+  const [rows, list, tickets, sanctions, events, local, black, outs, now] = await Promise.all([
     quiet('días', db.all('SELECT day, members, joins, leaves FROM guild_days WHERE guild_id = ? AND day >= ? ORDER BY day', gid, days[0])),
     total && total <= MAX_MEMBERS && guild.client.fetchAllMembers ? guild.client.fetchAllMembers(guild).catch(() => null) : null,
     quiet('tickets', db.all('SELECT created_at FROM tickets WHERE guild_id = ? AND created_at > ? LIMIT 5000', gid, from)),
-    quiet('sanciones', db.all('SELECT created_at FROM sanctions WHERE guild_id = ? AND created_at > ? LIMIT 5000', gid, from)),
+    quiet('sanciones', db.all('SELECT created_at, type_name FROM sanctions WHERE guild_id = ? AND created_at > ? LIMIT 5000', gid, from)),
     quiet('avisos', require('./secEvents').list(gid)),
     quiet('lista del servidor', db.get('SELECT COUNT(*) AS n FROM blacklist WHERE guild_id = ?', gid)),
     quiet('lista negra', require('./blacklist').all()),
     quiet('bots echados', db.kvGet(outKey(gid))),
-    require('./link').state().catch(() => null),
+    node(),
   ]);
 
   // Miembros: lo apuntado manda; lo demás se estima con la fecha de entrada de quien sigue dentro
@@ -139,16 +183,22 @@ async function build(guild) {
   }
   const on = black ? [...black.values()].filter((e) => e.status === 'on') : null;
   const alerts = (events || []).filter((e) => e.level !== 'info' && e.level !== 'ok');
-  const alive = !!link && !link.stop && Date.now() - link.at < 150_000;
+  const lately = [...(came || []).filter((t) => t > from), ...(tickets || []).map((r) => r.created_at), ...(sanctions || []).map((r) => r.created_at), ...alerts.map((e) => e.t).filter((t) => t > from)];
+  const humans = people?.filter((m) => !m.user.bot);
   return {
+    at: Date.now(),
     days,
     members: { total, bots: people ? people.filter((m) => m.user.bot).length : null, list: members },
     channels: channelMix(guild),
+    when: perHour(lately),
+    topRoles: people && topRoles(guild, people),
+    ages: humans && accountAges(humans),
+    kinds: sanctions && tally(sanctions.map((r) => r.type_name)),
     roles: Math.max(0, guild.roles.cache.size - 1),
     activity: { tickets: tickets && perDay(days, tickets.map((r) => r.created_at)), sanctions: sanctions && perDay(days, sanctions.map((r) => r.created_at)), alerts: events && perDay(days, alerts.map((e) => e.t)) },
     botsOut: outs === null && black === null ? null : { n: (outs?.n || 0) + older, list: [...seen.values()].sort((a, b) => (b.t || 0) - (a.t || 0)).slice(0, 5) },
     blacklist: { here: local ? Number(local.n) : null, global: on ? on.length : null, bots: on ? on.filter((e) => e.bot).length : null },
-    node: { on: alive, place: require('../../where').best(link?.place, link?.info?.at), ping: alive && link.info?.ping > 0 ? link.info.ping : null, since: alive && Number.isFinite(link.info?.up) ? link.at - link.info.up * 1000 : null, web: require('../../where').web() },
+    node: now,
   };
 }
 
@@ -163,4 +213,4 @@ async function view(guild, { fresh = false } = {}) {
   return promise;
 }
 
-module.exports = { joined, left, flush, botOut, view, lastDays, dayOf, _reset() { moves.clear(); wrote.clear(); views.clear(); flushedAt = 0; } };
+module.exports = { node, perHour, accountAges, joined, left, flush, botOut, view, lastDays, dayOf, _reset() { moves.clear(); wrote.clear(); views.clear(); flushedAt = 0; } };

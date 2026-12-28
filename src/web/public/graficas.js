@@ -71,9 +71,9 @@
     paint();
     return holder;
   }
-  function axes(svg, w, h, days, list, y, pad) {
+  function axes(svg, w, h, days, list, y, pad, as = (v) => v) {
     for (const v of list) {
-      svg.append(s('line', { x1: pad.l, x2: w - pad.r, y1: y(v), y2: y(v), class: 'gx-grid' }), s('text', { x: pad.l - 9, y: y(v) + 4, class: 'gx-ax', 'text-anchor': 'end' }, num(v)));
+      svg.append(s('line', { x1: pad.l, x2: w - pad.r, y1: y(v), y2: y(v), class: 'gx-grid' }), s('text', { x: pad.l - 9, y: y(v) + 4, class: 'gx-ax', 'text-anchor': 'end' }, num(as(v))));
     }
     return (x) => {
       const every = Math.ceil(days.length / Math.max(2, Math.floor((w - pad.l) / 78)));
@@ -86,7 +86,7 @@
   }
 
   /** Línea con relleno. `est[i]`: ese día es una estimación (a trazos). */
-  function area(box, { days, values, est = [], color = '#3987e5', label, tip }) {
+  function area(box, { days, values, est = [], color = '#a87fff', label, tip }) {
     const has = values.map((v) => v !== null && v !== undefined);
     const real = values.filter((v, i) => has[i]);
     const id = `gx${++uid}`;
@@ -148,6 +148,96 @@
         mark(i) { hover.setAttribute('visibility', i < 0 ? 'hidden' : 'visible'); if (i >= 0) hover.setAttribute('x', pad.l + band * i); },
       };
     } });
+  }
+
+  /** Entradas hacia arriba y salidas hacia abajo, con la misma escala. */
+  function moves(box, { days, up, down, colors, label, tip }) {
+    return frame(box, { days, label, tip, draw(svg, w, h) {
+      const hi = Math.max(0, ...up.map((v) => v || 0)); const lo = Math.max(0, ...down.map((v) => v || 0));
+      const step = ticks(0, Math.max(hi, lo))[1];
+      const top = Math.max(step, Math.ceil(hi / step) * step); const bottom = Math.ceil(lo / step) * step;
+      const list = []; for (let v = -bottom; v <= top; v += step) list.push(v);
+      const pad = { l: 18 + num(Math.max(top, bottom)).length * 7, r: 4, t: 14, b: 28 };
+      const y = (v) => pad.t + (h - pad.t - pad.b) * ((top - v) / (top + bottom));
+      const band = (w - pad.l - pad.r) / days.length;
+      const x = (i) => pad.l + band * (i + 0.5);
+      axes(svg, w, h, days, list, y, pad, Math.abs)(x);
+      const bw = Math.max(3, Math.min(20, band - 3));
+      const hover = s('rect', { y: pad.t, height: h - pad.t - pad.b, width: band, rx: 5, class: 'gx-band', visibility: 'hidden' });
+      svg.append(hover, s('line', { x1: pad.l, x2: w - pad.r, y1: y(0), y2: y(0), class: 'gx-zero' }));
+      days.forEach((_, i) => {
+        const l = x(i) - bw / 2; const r = l + bw;
+        for (const [v, dir, color] of [[up[i], -1, colors[0]], [down[i], 1, colors[1]]]) {
+          if (!v) continue;
+          const a = y(0) + dir; const b = y(-dir * v); const k = Math.min(4, bw / 2, Math.abs(a - b)) * dir;
+          svg.append(s('path', { d: `M${l} ${a}V${b - k}Q${l} ${b} ${l + Math.abs(k)} ${b}H${r - Math.abs(k)}Q${r} ${b} ${r} ${b - k}V${a}Z`, fill: color, class: `gx-col${dir > 0 ? ' down' : ''}`, style: `--i:${i}` }));
+        }
+      });
+      return {
+        x, at: (px) => Math.max(0, Math.min(days.length - 1, Math.floor((px - pad.l) / band))),
+        mark(i) { hover.setAttribute('visibility', i < 0 ? 'hidden' : 'visible'); if (i >= 0) hover.setAttribute('x', pad.l + band * i); },
+      };
+    } });
+  }
+
+  /** Barras con nombre y número. rows: [{ name, n, own }] (`own`: nombre puesto por la gente, no se traduce) */
+  function bars(box, rows) {
+    const max = Math.max(1, ...rows.map((r) => r.n));
+    const ul = document.createElement('ul'); ul.className = 'gx-bars';
+    rows.forEach((r, i) => {
+      const li = document.createElement('li'); const name = document.createElement('span'); const n = document.createElement('b'); const track = document.createElement('i'); const fill = document.createElement('u');
+      name.textContent = r.name; if (r.own) name.setAttribute('translate', 'no');
+      n.textContent = num(r.n); fill.style.width = `${(r.n / max) * 100}%`; fill.style.setProperty('--i', i); if (!r.n) fill.hidden = true;
+      track.append(fill); li.append(name, n, track); ul.append(li);
+    });
+    box.append(ul);
+  }
+
+  /** Cuadrícula de 7 días × 24 horas: cuanto más claro, más movimiento. */
+  const HEAT = ['#2b2050', '#4a3391', '#7048d0', '#a27bff', '#dccdff'];
+  function heat(box, { grid, label, tip }) {
+    const max = Math.max(1, ...grid.flat());
+    const names = Array.from({ length: 7 }, (_, i) => new Date(Date.UTC(2024, 0, 1 + i)).toLocaleDateString(LOC(), { weekday: 'long', timeZone: 'UTC' }));
+    const table = d('gx-heat'); table.tabIndex = 0; table.setAttribute('role', 'img'); table.setAttribute('aria-label', label);
+    const card = d('gx-tip'); card.hidden = true;
+    const cells = [];
+    names.forEach((name, r) => {
+      const tag = document.createElement('span'); tag.className = 'gx-heat-d'; tag.textContent = name.slice(0, 3); table.append(tag);
+      for (let hour = 0; hour < 24; hour++) {
+        const v = grid[r][hour]; const c = document.createElement('i');
+        if (v) c.style.background = HEAT[Math.min(4, Math.ceil((v / max) * 5) - 1)];
+        c.dataset.k = cells.length; cells.push(c); table.append(c);
+      }
+    });
+    table.append(document.createElement('span'));
+    for (let hour = 0; hour < 24; hour += 3) { const x = document.createElement('span'); x.className = 'gx-heat-h'; x.textContent = `${hour} h`; table.append(x); }
+    let at = -1;
+    const show = (k) => {
+      cells[at]?.classList.remove('on'); at = k;
+      const c = cells[k]; if (!c) { card.hidden = true; return; }
+      c.classList.add('on');
+      const r = Math.floor(k / 24); const hour = k % 24;
+      const b = document.createElement('b'); b.textContent = num(grid[r][hour]); const t = document.createElement('span'); t.textContent = tip(grid[r][hour]);
+      card.replaceChildren(d('gx-tip-d', `${names[r]}, ${hour}:00–${hour + 1}:00`), d('gx-tip-r', b, t));
+      card.hidden = false;
+      const w = card.offsetWidth; const full = table.clientWidth;
+      card.style.left = `${Math.max(0, Math.min(full - w, c.offsetLeft + c.offsetWidth / 2 - w / 2))}px`;
+      card.style.top = `${r < 3 ? c.offsetTop + c.offsetHeight + 8 : c.offsetTop - card.offsetHeight - 8}px`;
+    };
+    const over = (e) => { const el = document.elementFromPoint(e.clientX, e.clientY); if (el?.dataset?.k && table.contains(el)) show(Number(el.dataset.k)); };
+    table.addEventListener('pointermove', over); table.addEventListener('pointerdown', over);
+    table.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') show(-1); });
+    table.addEventListener('blur', () => show(-1));
+    table.addEventListener('keydown', (e) => {
+      const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -24, ArrowDown: 24 }[e.key];
+      if (step) { e.preventDefault(); show(Math.max(0, Math.min(167, at < 0 ? 0 : at + step))); } else if (e.key === 'Escape') show(-1);
+    });
+    table.append(card);
+    const key = d('gx-heat-k', ...HEAT.map((c) => { const i = document.createElement('i'); i.style.background = c; return i; }));
+    const less = document.createElement('span'); less.textContent = 'Menos'; const more = document.createElement('span'); more.textContent = 'Más';
+    key.prepend(less); key.append(more);
+    box.append(table, key);
+    return { names };
   }
 
   /** Rosco con su leyenda. parts: [{ name, color, n }] */
@@ -236,13 +326,13 @@
       const turn = ([x, y, z]) => { const X = x * ca - z * sa; const Z = x * sa + z * ca; return [X, y * cb - Z * sb, y * sb + Z * cb]; };
       const put = (v) => { const q = turn(v); return [cx + q[0] * R, cy - q[1] * R, q[2], Math.hypot(q[0], q[1])]; };
       ctx.clearRect(0, 0, W, H);
-      for (const [x, y, o] of stars) { ctx.fillStyle = `rgba(200, 220, 255, ${o * 0.5})`; ctx.fillRect(x * W, y * H, 1.3, 1.3); }
+      for (const [x, y, o] of stars) { ctx.fillStyle = `rgba(220, 208, 255, ${o * 0.5})`; ctx.fillRect(x * W, y * H, 1.3, 1.3); }
       // Atmósfera y cuerpo de la bola
       let g = ctx.createRadialGradient(cx, cy, R * 0.92, cx, cy, R * 1.32);
-      g.addColorStop(0, 'rgba(64, 150, 255, .5)'); g.addColorStop(0.22, 'rgba(64, 140, 255, .17)'); g.addColorStop(1, 'rgba(64, 120, 255, 0)');
+      g.addColorStop(0, 'rgba(140, 100, 255, .55)'); g.addColorStop(0.22, 'rgba(130, 90, 255, .2)'); g.addColorStop(1, 'rgba(110, 80, 255, 0)');
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R * 1.32, 0, 7); ctx.fill();
       g = ctx.createRadialGradient(cx - R * 0.42, cy - R * 0.5, R * 0.1, cx, cy, R);
-      g.addColorStop(0, '#0e2747'); g.addColorStop(0.55, '#061326'); g.addColorStop(1, '#02060e');
+      g.addColorStop(0, '#2a1a55'); g.addColorStop(0.55, '#120a2a'); g.addColorStop(1, '#06030f');
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
       // Tierra: tres grupos según la luz, para no cambiar de color en cada punto
       const groups = [[], [], [], []];
@@ -253,36 +343,36 @@
         groups[lit > 0.62 ? 3 : lit > 0.34 ? 2 : lit > 0.08 ? 1 : 0].push(X, y, z);
       }
       const dot = Math.max(1.1, R / 128);
-      ['rgba(74, 132, 215, .62)', 'rgba(92, 164, 248, .85)', 'rgba(128, 198, 255, .97)', '#d4ecff'].forEach((color, k) => {
+      ['rgba(122, 96, 220, .62)', 'rgba(150, 118, 250, .88)', 'rgba(186, 160, 255, .97)', '#efe6ff'].forEach((color, k) => {
         ctx.fillStyle = color;
         const q = groups[k];
         for (let i = 0; i < q.length; i += 3) { const r = dot * (0.45 + 0.55 * q[i + 2]); ctx.fillRect(cx + q[i] * R - r / 2, cy - q[i + 1] * R - r / 2, r, r); }
       });
       // Borde con luz
       g = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
-      g.addColorStop(0, 'rgba(170, 220, 255, .95)'); g.addColorStop(0.45, 'rgba(80, 150, 255, .4)'); g.addColorStop(1, 'rgba(60, 110, 255, .12)');
+      g.addColorStop(0, 'rgba(214, 196, 255, .95)'); g.addColorStop(0.45, 'rgba(150, 110, 255, .45)'); g.addColorStop(1, 'rgba(110, 80, 255, .14)');
       ctx.strokeStyle = g; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.stroke();
       // Órbitas
       for (const [k, tip, sp] of [[1.17, 0.42, 0.5], [1.24, -0.6, -0.36]]) {
-        ctx.save(); ctx.translate(cx, cy); ctx.rotate(tip); ctx.strokeStyle = 'rgba(130, 185, 255, .17)'; ctx.lineWidth = 1;
+        ctx.save(); ctx.translate(cx, cy); ctx.rotate(tip); ctx.strokeStyle = 'rgba(180, 155, 255, .2)'; ctx.lineWidth = 1;
         ctx.beginPath(); ctx.ellipse(0, 0, R * k, R * k * 0.3, 0, 0.12, Math.PI - 0.12); ctx.stroke();
         const w = ((still ? 1 : t * sp) % Math.PI + Math.PI) % Math.PI;
-        ctx.fillStyle = '#cfe8ff'; ctx.shadowColor = '#5fb0ff'; ctx.shadowBlur = 10; ctx.beginPath(); ctx.arc(Math.cos(w) * R * k, Math.sin(w) * R * k * 0.3, 2.2, 0, 7); ctx.fill(); ctx.restore();
+        ctx.fillStyle = '#eadfff'; ctx.shadowColor = '#a27bff'; ctx.shadowBlur = 10; ctx.beginPath(); ctx.arc(Math.cos(w) * R * k, Math.sin(w) * R * k * 0.3, 2.2, 0, 7); ctx.fill(); ctx.restore();
       }
       const visible = (q) => q[2] > 0 || q[3] > 1;
       if (arc) {
         const line = arc.map(put);
-        ctx.lineWidth = 1.6; ctx.strokeStyle = 'rgba(160, 215, 255, .75)'; ctx.beginPath();
+        ctx.lineWidth = 1.6; ctx.strokeStyle = 'rgba(205, 185, 255, .8)'; ctx.beginPath();
         let pen = false;
         for (const q of line) { if (!visible(q)) { pen = false; continue; } if (pen) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); pen = true; }
         ctx.stroke();
         const q = line[Math.floor((still ? 0.5 : (t * 0.45) % 1) * 40)];
-        if (visible(q)) { ctx.save(); ctx.fillStyle = '#fff'; ctx.shadowColor = '#7cc4ff'; ctx.shadowBlur = 12; ctx.beginPath(); ctx.arc(q[0], q[1], 2.6, 0, 7); ctx.fill(); ctx.restore(); }
+        if (visible(q)) { ctx.save(); ctx.fillStyle = '#fff'; ctx.shadowColor = '#b79bff'; ctx.shadowBlur = 12; ctx.beginPath(); ctx.arc(q[0], q[1], 2.6, 0, 7); ctx.fill(); ctx.restore(); }
       }
       for (const p of spots) {
         const q = put(p.v); const on = q[2] > 0.06;
         if (on) {
-          const c = p.main ? '52, 226, 140' : '150, 205, 255';
+          const c = p.main ? '52, 226, 140' : '196, 172, 255';
           if (p.main) for (const k of still ? [0.4] : [0, 0.5]) { const w = (t * 0.55 + k) % 1; ctx.strokeStyle = `rgba(${c}, ${(1 - w) * 0.8})`; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(q[0], q[1], 5 + w * 24, 0, 7); ctx.stroke(); }
           ctx.save(); ctx.fillStyle = `rgb(${c})`; ctx.shadowColor = `rgb(${c})`; ctx.shadowBlur = p.main ? 22 : 10; ctx.beginPath(); ctx.arc(q[0], q[1], p.main ? 5.5 : 3.4, 0, 7); ctx.fill(); ctx.restore();
           if (p.main) { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(q[0], q[1], 2, 0, 7); ctx.fill(); }
@@ -316,5 +406,5 @@
     size();
   }
 
-  window.AstrixCharts = { area, columns, donut, globe, num, date };
+  window.AstrixCharts = { area, columns, moves, bars, heat, donut, globe, num, date };
 })();
