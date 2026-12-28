@@ -1975,7 +1975,7 @@ function createApp() {
   const pub = path.join(__dirname, 'public');
   // Lo que es igual para todos se queda guardado en la red de Vercel hasta la próxima publicación: así cada visita no
   // vuelve a encender la función (el plan gratis tiene un límite al mes). Sin Set-Cookie y solo si ha salido bien.
-  const SHARED = /^\/(?:(?:fonts|art|img|sec-banner|banner|icons|i18n)\/|(?:app|logo3d|graficas|i18n|comprobar)\.js$|styles\.css$|logo\.png$|lockdown-cierre\.jpg$|brand-logo(?:-gold)?$)/;
+  const SHARED = /^\/(?:(?:fonts|art|img|sec-banner|banner|icons|i18n)\/|(?:app|logo3d|graficas|iconos|i18n|comprobar)\.js$|styles\.css$|logo\.png$|lockdown-cierre\.jpg$|brand-logo(?:-gold)?$)/;
   app.use((req, res, next) => {
     if (!['GET', 'HEAD'].includes(req.method) || !SHARED.test(req.path)) return next();
     const { writeHead } = res;
@@ -2068,13 +2068,14 @@ function createApp() {
   });
   // Versión del diseño: cambia con cada cambio de styles.css / app.js, así el navegador nunca usa uno viejo
   const assetVersion = crypto.createHash('sha256')
-    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js'))).update(fs.readFileSync(path.join(pub, 'graficas.js')))
+    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js'))).update(fs.readFileSync(path.join(pub, 'graficas.js'))).update(fs.readFileSync(path.join(pub, 'iconos.js')))
     .update(fs.readFileSync(path.join(pub, 'comprobar.js'))).update(fs.readFileSync(path.join(pub, 'i18n.js'))).update(fs.readFileSync(path.join(pub, 'i18n', 'en.json')))
     .digest('hex').slice(0, 10);
   const indexHtml = fs.readFileSync(path.join(pub, 'index.html'), 'utf8')
     .replace('href="/styles.css"', `href="/styles.css?v=${assetVersion}"`)
     .replace('src="/logo3d.js"', `src="/logo3d.js?v=${assetVersion}"`)
     .replace('src="/graficas.js"', `src="/graficas.js?v=${assetVersion}"`)
+    .replace('src="/iconos.js"', `src="/iconos.js?v=${assetVersion}"`)
     .replace('src="/app.js"', `src="/app.js?v=${assetVersion}"`)
     .replace('src="/i18n.js"', `src="/i18n.js?v=${assetVersion}"`);
   const sendIndex = (req, res) => {

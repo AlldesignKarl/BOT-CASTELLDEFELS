@@ -290,7 +290,7 @@
       const mine = state.me.guilds.filter((g) => g.botIn && !g.noAccess);
       const g = mine.find((x) => x.id === localStorage.getItem('castell:lastGuild')) || mine[0];
       if (!g && parts[0] === 'donaciones') toast('Añade ASTRIX a tu servidor para poder donar desde el panel.', 'error');
-      location.replace(g ? `#/g/${g.id}/${parts[0] === 'donaciones' ? 'donate' : 'blacklist'}` : '#/');
+      location.replace(g ? `#/g/${g.id}/${parts[0] === 'donaciones' ? 'donate' : 'lista-negra'}` : '#/');
       return null;
     }
     if (parts[0] === 'g' && parts[1]) {
@@ -899,16 +899,25 @@
       if (!grp) groups.push(grp = { name: m.group, items: [] });
       grp.items.push(m);
     }
+    const ico = window.AstrixIcon;
     const overlay = h('div.overlay');
     const sidebar = h('aside.sidebar');
     const closeSide = () => { sidebar.classList.remove('open'); overlay.classList.remove('show'); };
     overlay.addEventListener('click', closeSide);
-    const link = (key, icon, name, group, enabled, star) => h(`a.side-link${state.page === key ? '.active' : ''}`, {
-      'data-search': `${name} ${group}`.toLowerCase(),
-      onclick: () => { closeSide(); go(`#/g/${G.guild.id}/${key}`); },
-    }, tile(icon, group, 'sm'), h('span', name), star ? h('span.star', { title: 'ASTRIX Premium' }, emo('⭐')) : null, enabled === undefined ? null : h(`span.dot${enabled ? '.on' : ''}`, { title: enabled ? 'Activado' : 'Desactivado' }));
+    /** Una línea del menú: icono, nombre y lo que lleve a la derecha. */
+    const row = (key, name, find, ...right) => {
+      const on = state.page === key;
+      const href = `#/g/${G.guild.id}/${key}`;
+      return h(`a.side-link${on ? '.active' : ''}`, {
+        href, 'data-search': find.toLowerCase(), 'aria-current': on ? 'page' : null,
+        onclick: (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); closeSide(); go(href); },
+      }, ico(key), h('span.side-name', name), right);
+    };
+    const link = (key, name, group, enabled, star) => row(key, name, `${name} ${group}`,
+      star ? h('span.side-prem', { title: 'ASTRIX Premium' }, ico('premium')) : null,
+      enabled === undefined ? null : h(`span.dot${enabled ? '.on' : ''}`, { title: enabled ? 'Activado' : 'Desactivado' }));
 
-    const search = h('input', { type: 'search', placeholder: 'Buscar módulo…' });
+    const search = h('input', { type: 'search', placeholder: 'Buscar módulo…', 'aria-label': 'Buscar módulo…' });
     search.addEventListener('input', () => {
       const q = search.value.trim().toLowerCase();
       for (const el of sidebar.querySelectorAll('.side-link[data-search]')) el.classList.toggle('hidden', !!q && !el.dataset.search.includes(q));
@@ -919,42 +928,80 @@
         el.classList.toggle('hidden', !any);
       }
     });
-    append(sidebar, [
-      h(`div.side-guild${frameCls(G.supporter)}`, { onclick: () => go('#/'), title: 'Cambiar de servidor' }, guildIcon({ id: G.guild.id, name: G.guild.name, icon: G.guild.icon }), h('div', h('b', G.guild.name), h('small', `${fmtNum(G.guild.members)} miembros`)), h('span.chev', '⇅')),
-      h('div.side-search', search),
-      h(`a.side-link.don-link${state.page === 'donate' ? '.active' : ''}`, { 'data-search': 'donaciones donar apoyar astrix', onclick: () => { closeSide(); go(`#/g/${G.guild.id}/donate`); } },
-        h('div.tile.sm.g-donate', h('span.don-heart', '💙')), h('span', 'Donaciones'), G.supporter ? h('span.don-badge.mini', { style: `--dc:${G.supporter.color}` }, G.supporter.name) : h('span.don-pill', 'Apoyar')),
+
+    // Menú plegado: solo los iconos (se recuerda en este navegador). En el móvil siempre va entero
+    const layout = h('div.layout');
+    const foldBtn = h('button.side-fold', { type: 'button', onclick: () => fold(!layout.classList.contains('mini')) });
+    const fold = (mini) => {
+      layout.classList.toggle('mini', mini);
+      localStorage.setItem('astrix:menu', mini ? 'mini' : '');
+      const text = mini ? 'Abrir el menú' : 'Plegar el menú';
+      foldBtn.replaceChildren(ico(mini ? 'unfold' : 'fold'));
+      foldBtn.setAttribute('aria-label', text);
+      foldBtn.setAttribute('aria-expanded', String(!mini));
+      if (mini && search.value) { search.value = ''; search.dispatchEvent(new Event('input')); }
+      hint(null);
+    };
+    // Plegado, el nombre sale al lado al pasar por encima
+    const tip = h('div.side-tip', { role: 'presentation' });
+    const hint = (el) => {
+      const text = el && layout.classList.contains('mini') ? el.querySelector('.side-name')?.textContent || el.getAttribute('aria-label') : '';
+      tip.classList.toggle('show', !!text);
+      if (!text) return;
+      const r = el.getBoundingClientRect();
+      tip.textContent = text;
+      tip.style.top = `${r.top + r.height / 2}px`;
+      tip.style.left = `${r.right + 16}px`;
+    };
+    const over = (e) => hint(e.target.closest('.side-link, .side-fold, .side-find, .side-guild'));
+    for (const ev of ['pointerover', 'focusin']) sidebar.addEventListener(ev, over);
+    for (const ev of ['pointerleave', 'focusout']) sidebar.addEventListener(ev, () => hint(null));
+
+    const list = h('nav.side-scroll', { 'aria-label': 'Menú' },
+      row('donate', 'Donaciones', 'donaciones donar apoyar astrix', G.supporter ? h('span.don-badge.mini', { style: `--dc:${G.supporter.color}` }, G.supporter.name) : h('span.side-pill', 'Apoyar')),
       // En otra pestaña: así no se pierde lo que se esté cambiando en el panel
-      h('a.side-link.web-link', { href: '/inicio', target: '_blank', rel: 'noopener', 'data-search': 'web de astrix pagina inicio presentacion', onclick: closeSide },
-        h('div.tile.sm', emblem()), h('span', 'Web de ASTRIX'), h('span.web-go', { 'aria-hidden': 'true' }, '↗')),
-      h('div.side-group', 'Panel'),
-      link('overview', '🏠', 'Resumen', 'Configuración'),
-      link('cmdlist', '⌨️', 'Lista de comandos', 'Configuración'),
-      link('team', '👥', 'Equipo del panel', 'Configuración'),
-      link('blacklist', '⛔', 'Lista negra global', 'Moderación'),
-      link('templates', '🧩', 'Plantillas', 'Comunidad', undefined, true),
-      h(`a.side-link.premium-link${state.page === 'premium' ? '.active' : ''}`, { 'data-search': 'premium astrix', onclick: () => { closeSide(); go(`#/g/${G.guild.id}/premium`); } },
-        h('div.tile.sm.g-premium', emo('⭐')), h('span', 'ASTRIX Premium'), h(`span.prem-state${G.premium?.active ? '.on' : ''}`, G.premium?.active ? 'Activo' : 'Mejorar')),
-      G.viewer?.creator ? link('creator', '👑', 'Creador · Premium', 'Configuración') : null,
-      groups.map((grp) => [h('div.side-group', grp.name), grp.items.map((m) => link(m.key, m.icon, m.name, m.group, 'enabled' in G.config[m.key] ? G.config[m.key].enabled : undefined, m.premium))]),
-      h('div.side-group', 'Registros'),
-      DATA_PAGES.map((p) => link(p.key, p.icon, p.name, 'Datos')),
+      h('a.side-link', { href: '/inicio', target: '_blank', rel: 'noopener', 'data-search': 'web de astrix pagina inicio presentacion', onclick: closeSide },
+        ico('web'), h('span.side-name', 'Web de ASTRIX'), h('span.side-out', ico('out'))),
+      h('div.side-group', h('span', 'Panel')),
+      link('overview', 'Resumen', 'Configuración'),
+      link('cmdlist', 'Lista de comandos', 'Configuración'),
+      link('team', 'Equipo del panel', 'Configuración'),
+      link('lista-negra', 'Lista negra global', 'Moderación'),
+      link('templates', 'Plantillas', 'Comunidad', undefined, true),
+      row('premium', 'ASTRIX Premium', 'premium astrix', h(`span.side-pill${G.premium?.active ? '.on' : '.gold'}`, G.premium?.active ? 'Activo' : 'Mejorar')),
+      G.viewer?.creator ? link('creator', 'Creador · Premium', 'Configuración') : null,
+      groups.map((grp) => [h('div.side-group', h('span', grp.name)), grp.items.map((m) => link(m.key, m.name, m.group, 'enabled' in G.config[m.key] ? G.config[m.key].enabled : undefined, m.premium))]),
+      h('div.side-group', h('span', 'Registros')),
+      DATA_PAGES.map((p) => link(p.key, p.name, 'Datos')));
+    list.addEventListener('scroll', () => { state.sideTop = list.scrollTop; hint(null); }, { passive: true });
+    append(sidebar, [
+      h(`div.side-guild${frameCls(G.supporter)}`, { onclick: () => go('#/'), title: 'Cambiar de servidor' }, guildIcon({ id: G.guild.id, name: G.guild.name, icon: G.guild.icon }), h('div.side-who', h('b.side-name', { translate: 'no' }, G.guild.name), h('small', `${fmtNum(G.guild.members)} miembros`)), h('span.side-out', ico('swap'))),
+      h('div.side-tools',
+        h('label.side-search', ico('search'), search),
+        h('button.side-find', { type: 'button', 'aria-label': 'Buscar', onclick: () => { fold(false); search.focus(); } }, ico('search')),
+        foldBtn),
+      list, tip,
     ]);
+    fold(localStorage.getItem('astrix:menu') === 'mini');
 
     const main = h('main.main');
     const openSide = () => { sidebar.classList.add('open'); overlay.classList.add('show'); };
-    const isMod = !['overview', 'cmdlist', 'premium', 'creator', 'team', 'donate', 'templates', 'blacklist'].includes(state.page) && !state.page.startsWith('d-');
-    const tab = (icon, label, active, onclick) => h(`button.tab${active ? '.active' : ''}`, { onclick, 'aria-label': label }, h('span.ti', emo(icon)), h('span.tl', label));
+    const isMod = !['overview', 'cmdlist', 'premium', 'creator', 'team', 'donate', 'templates', 'lista-negra'].includes(state.page) && !state.page.startsWith('d-');
+    const tab = (icon, label, active, onclick) => h(`button.tab${active ? '.active' : ''}`, { onclick, 'aria-label': label }, h('span.ti', ico(icon)), h('span.tl', label));
     const tabbar = h('nav.tabbar',
-      tab('🏠', 'Inicio', state.page === 'overview', () => go(`#/g/${G.guild.id}`)),
-      tab('🧩', 'Módulos', isMod, openSide),
-      tab('📋', 'Registros', state.page.startsWith('d-'), () => go(`#/g/${G.guild.id}/d-sanctions`)),
-      tab('⌨️', 'Comandos', state.page === 'cmdlist', () => go(`#/g/${G.guild.id}/cmdlist`)),
-      tab('🏰', 'Servidores', false, () => go('#/')));
+      tab('overview', 'Inicio', state.page === 'overview', () => go(`#/g/${G.guild.id}`)),
+      tab('modules', 'Módulos', isMod, openSide),
+      tab('logs', 'Registros', state.page.startsWith('d-'), () => go(`#/g/${G.guild.id}/d-sanctions`)),
+      tab('cmdlist', 'Comandos', state.page === 'cmdlist', () => go(`#/g/${G.guild.id}/cmdlist`)),
+      tab('servers', 'Servidores', false, () => go('#/')));
     $app.replaceChildren(
       topbar(h('button.btn.icon.menu-toggle', { onclick: () => { sidebar.classList.toggle('open'); overlay.classList.toggle('show'); }, 'aria-label': 'Menú' }, '☰')),
-      h('div.layout', sidebar, overlay, main),
+      append(layout, [sidebar, overlay, main]),
       tabbar);
+    // El menú se queda por donde iba; si la página abierta no se ve, se baja hasta ella
+    list.scrollTop = state.sideTop || 0;
+    const now = list.querySelector('.active');
+    if (now && (now.offsetTop < list.scrollTop || now.offsetTop + now.offsetHeight > list.scrollTop + list.clientHeight)) list.scrollTop = now.offsetTop - list.clientHeight / 2;
 
     removeSavebar();
     if (state.page === 'overview') return renderOverview(main);
@@ -963,7 +1010,7 @@
     if (state.page === 'donate') return renderDonate(main);
     if (state.page === 'team') return renderTeam(main);
     if (state.page === 'templates') return renderTemplates(main);
-    if (state.page === 'blacklist') return renderBlacklist(main);
+    if (state.page === 'lista-negra') return renderBlacklist(main);
     if (state.page === 'creator') return renderCreator(main);
     if (state.page.startsWith('d-')) return renderData(main, state.page.slice(2));
     const mod = G.schema.find((m) => m.key === state.page);
@@ -2155,7 +2202,7 @@
           h('li', h('span', 'Bots maliciosos'), h('b', n(b.bots))),
           h('li', h('span', 'Cuentas de personas'), h('b', b.global === null || b.bots === null ? '—' : n(b.global - b.bots))),
           h('li', h('span', 'En la blacklist de tu servidor'), h('b', n(b.here)))),
-        h('button.btn.small', { onclick: () => go(`#/g/${gid}/blacklist`) }, 'Ver la lista negra'));
+        h('button.btn.small', { onclick: () => go(`#/g/${gid}/lista-negra`) }, 'Ver la lista negra'));
     }
     function activityCard(d) {
       const a = d.activity;

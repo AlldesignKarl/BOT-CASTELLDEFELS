@@ -4,11 +4,13 @@ Referencia principal del proyecto. Se actualiza al terminar cada trabajo y tras 
 Repo público: aquí no van datos privados.
 
 ## CURRENT_STATE
-**Fecha:** 2026-12-28 · **Último cambio de código publicado:** resumen del panel en morado, con más gráficas y conexión en directo (el commit que trae esta línea) · **Sin subir:** nada
+**Fecha:** 2026-12-28 · **Último cambio de código publicado:** menú del panel nuevo, de cristal, con iconos de línea y luz blanca al pasar el cursor (el commit que trae esta línea) · **Sin subir:** nada
 
 **Funciona y está publicado:** todo lo de «Funcionalidades». Las pruebas son contra un Discord simulado; en Discord real lo confirma el usuario.
 
 **Lo último**
+- Menú del panel según la referencia del usuario: cápsula de cristal, un icono de línea distinto por página, la abierta en violeta con su barrita, y todo lo que se toca se enciende como un LED blanco (menú y botones). Se pliega a solo iconos (`astrix:menu` en el navegador) y no pierde la altura al cambiar de página. En el móvil, los mismos iconos en la barra de abajo.
+- Arreglado: «Blacklist» (ajustes del servidor) y «Lista negra global» compartían dirección y los ajustes no se podían abrir. La global es ahora `#/g/<id>/lista-negra`; el módulo sigue en `/blacklist`.
 - Resumen del panel, en tonos morados: bola del mundo con el punto donde está encendido el bot (se pone al día sola cada 30 s con `/api/node`, sin base de datos) y gráficas de miembros, entradas y salidas, canales, actividad, movimiento por día y hora, roles, antigüedad de las cuentas, sanciones por tipo, bots expulsados y lista negra. Botón «Actualizar». Todo con datos reales. Las salidas de miembros y los bots expulsados se cuentan desde el 2026-12-28; los miembros de días anteriores son una estimación (a trazos) con la fecha de entrada de quienes siguen. El usuario no quiere «Acciones rápidas» ni «Módulos» en el resumen: están en cada módulo y en el menú.
 - Verificación: da varios roles a la vez (`verifiedRoles`, hasta 15). El antiguo `verifiedRole` pasa solo a la lista (`upgrade` en `config/index.js`). Para contar como verificado hacen falta todos los que existan; si alguno está por encima de ASTRIX, da los demás y dice cuál falla.
 - Seguridad → «Borrar canales»: el dueño elige los roles altos que pueden borrar canales sin que el antinuke los frene (`channelRoles`; tope de 30 seguidos, `channelRolesMax`, por si roban una cuenta). El botón «Dar permiso para borrar canales» les pone «Gestionar canales» en Discord. Lo demás se les sigue vigilando.
@@ -89,6 +91,7 @@ Node 22, CommonJS, discord.js 14, express 5, Postgres (Neon; PGlite en local y p
 - **Staff y rol:** `moderation`, `staff`, `shifts`, `documents`, `economy`, `erlc`, `pda`.
 - **IA:** `ai` (proveedor), `aiMod`, `aiStaff`. **Marca:** `botProfile`, `channelLook`. **Negocio:** `premium`, `memberLimit`, `donate`. **Web:** `liveStats` (cifras), `src/web/check.js` + `public/comprobar.js` (comprobación de seguridad).
 - **Gráficas del resumen:** `insights` en `app.js`, dibujos en `public/graficas.js` (`AstrixCharts`: bola en canvas, resto en SVG, sin librerías; paleta morada `HUE`, comprobada para daltonismo: violeta, magenta e índigo). Datos: `GET /api/guilds/:id/insights` → `history.js` (tabla `guild_days`, la escribe el bot 24 h como mucho cada 30 min y solo si la base de datos ya está despierta; bots expulsados en kv `out:bots:<gid>`). Ubicación: `src/where.js`, de las cabeceras de Vercel del aviso del bot (nunca se enseña la IP). Ese registro puede fallar: si el centro de datos de Discord al que llega el bot (`pop` en `/api/health`) está a más de 1.200 km, vale el centro («cerca de…»); también si el bot y la web van juntos.
+- **Menú del panel:** `renderGuild` en `app.js`; iconos en `public/iconos.js` (`AstrixIcon(clave)`, dibujos de Lucide, licencia ISC: conservar el aviso). Una página o módulo nuevo necesita su icono ahí con su misma clave (si falta, sale un círculo). Estilos al final de `styles.css`.
 - **Portada:** `renderLanding` en `app.js`, `public/logo3d.js` (WebGL sin librerías; si el navegador no puede, sale la imagen). Anuncio: `NEWS` en `app.js`; para uno nuevo, cambiar `id`, `until` y la lista.
 - **Imágenes:** `src/bot/utils` (`bitmaps`: fondos que se sueltan solos y cola para dibujar de una en una; `scene`, `premium`, tarjetas `*Card`), escenas y fuentes en `assets`.
 
