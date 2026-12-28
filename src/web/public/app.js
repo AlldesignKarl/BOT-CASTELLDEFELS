@@ -2060,21 +2060,8 @@
     const pct = Math.round((done / checks.length) * 100);
 
     append(main, [
-      h('div.welcome-banner',
-        guildIcon({ id: G.guild.id, name: G.guild.name, icon: G.guild.icon }),
-        h('div.grow',
-          h('small.eyebrow', 'Panel de control'),
-          h('h2', `Hola, ${state.me.user.globalName || state.me.user.username} 👋`),
-          h('p', `Estás gestionando ${G.guild.name}.`),
-          h('div.hchips',
-            h('span.hchip', h('i.live-dot'), 'Bot en línea'),
-            h('span.hchip', `👥 ${fmtNum(G.guild.members)} miembros`),
-            h('span.hchip', `🧩 ${modsOn}/${modsAll} módulos activos`),
-            h('span.hchip', `🤖 Rol: ${G.bot.highestRole}`))),
-        h('div.wb-art', { 'aria-hidden': 'true' }, art('rocket')),
-        h('a.btn.small', { href: `/invite?guild=${G.guild.id}` }, '🔄 Reautorizar bot')),
+      securityCenter(G, `${modsOn}/${modsAll} módulos activos`),
       limitNote(G.limit),
-      securityCenter(G),
       warnings.map((w) => h('div.alert.warn', '⚠️ ', w)),
       !G.bot.permissions.limited ? null : h('div.callout.warn',
         h('div.callout-icon', '🔒'),
@@ -2296,21 +2283,41 @@
     return [top, box];
   }
 
-  // ───────── Centro de seguridad (portada) ─────────
-  function securityCenter(G) {
+  // ───────── Portada: saludo y centro de seguridad ─────────
+  function securityCenter(G, mods) {
     const gid = G.guild.id;
     const goMod = (k) => go(`#/g/${gid}/${k}`);
-    const box = h('section.sc.loading',
-      h('div.sc-top',
-        radar(null),
-        h('div.sc-main', h('div.sc-kicker', 'ASTRIX SECURITY · CENTRO DE CONTROL'), h('h2.sc-state', h('i.sc-led'), 'Conectando…'), h('p.sc-sub', 'Leyendo el estado de las protecciones…'))));
-    function radar(score) {
-      const blips = Array.from({ length: 5 }, (_, i) => h('i.sc-blip', { style: `--k:${[0.09, 0.27, 0.46, 0.63, 0.86][i]};--r:${[0.4, 0.31, 0.43, 0.35, 0.41][i]}` }));
-      const el = h('div.sc-radar', h('div.sc-rings'), h('div.sc-sweep'), blips, h('div.sc-core', emblem()), score ? h('button.sc-radar-tag', { onclick: () => goMod('security') }, score) : null);
-      // Mismo reloj siempre: al refrescarse los datos, el haz sigue por donde iba en vez de saltar al principio
-      requestAnimationFrame(() => el.getAnimations?.({ subtree: true }).forEach((a) => { if (/^sc/.test(a.animationName || '')) a.startTime = 0; }));
-      return el;
-    }
+    const ico = window.AstrixIcon;
+    const TICKS = 80;
+    const ring = h('div.hq-ring', { 'aria-hidden': 'true', html: `<svg viewBox="-100 -100 200 200">${Array.from({ length: TICKS }, (_, i) => `<line y1="-97" y2="-90" transform="rotate(${(i * 360) / TICKS})" style="--i:${i}"/>`).join('')}</svg>` });
+    const blips = Array.from({ length: 5 }, (_, i) => h('i.sc-blip', { style: `--k:${[0.09, 0.27, 0.46, 0.63, 0.86][i]};--r:${[0.44, 0.36, 0.45, 0.39, 0.46][i]}` }));
+    const score = h('button.hq-score', { type: 'button', onclick: () => goMod('security'), title: 'Ver el escáner completo' });
+    // El radar y el logo no se vuelven a crear al refrescar los datos: siguen girando por donde iban
+    const orbit = h('div.hq-orbit', ring, h('div.hq-radar', h('div.hq-rings'), h('div.sc-sweep'), blips), logoStage(h('div.stage3d.hq-logo', { 'aria-hidden': 'true' })), score);
+    const title = h('h2.hq-state', 'Conectando…');
+    const sub = h('p.hq-sub', 'Leyendo el estado de las protecciones…');
+    const actions = h('div.hq-actions');
+    const defs = h('div.hq-def', Array.from({ length: 10 }, () => h('div.hq-cell.skeleton')));
+    const log = h('div.hq-log.skeleton');
+    const box = h('section.hq.loading',
+      h('div.hq-card',
+        h('div.hq-bar',
+          guildIcon({ id: gid, name: G.guild.name, icon: G.guild.icon }),
+          h('div.hq-who', h('b', { translate: 'no' }, G.guild.name),
+            h('div.hq-facts',
+              h('span', h('i.live-dot'), h('em', 'Bot en línea')),
+              h('span', ico('members'), h('em', `${fmtNum(G.guild.members)} miembros`)),
+              h('span', ico('modules'), h('em', mods)),
+              h('span', ico('role'), h('em', `Rol: ${G.bot.highestRole}`)))),
+          h('a.btn.hq-btn', { href: `/invite?guild=${gid}` }, ico('plug'), h('span', 'Reautorizar bot'))),
+        h('div.hq-stage',
+          h('div.hq-copy', h('p.hq-hi', `Hola, ${state.me.user.globalName || state.me.user.username} 👋`), title, sub, actions),
+          orbit),
+        defs),
+      log);
+    // Todas las animaciones del radar con el mismo reloj: los puntos se encienden justo al pasar el haz
+    const sync = () => requestAnimationFrame(() => orbit.getAnimations?.({ subtree: true }).forEach((a) => { if (/^sc/.test(a.animationName || '')) a.startTime = 0; }));
+    sync();
     const ago = (t) => {
       const sec = Math.max(0, Math.round((Date.now() - t) / 1000));
       if (sec < 60) return 'ahora';
@@ -2338,17 +2345,14 @@
     const draw = (d) => {
       const off = d.protections.filter((p) => !p.on).length;
       const recentHigh = d.events.filter((e) => e.level === 'high' && Date.now() - e.t < 86_400_000).length;
-      let state = ['ok', 'PROTEGIDO', 'Todas las defensas están activas y vigilando el servidor 24/7.'];
-      if (d.lockdown.guild) state = ['bad', 'CIERRE ACTIVO', `Servidor cerrado ${ago(d.lockdown.guild.at)}${d.lockdown.guild.reason ? ` · ${d.lockdown.guild.reason}` : ''}. ${G.config.security?.lockdownStaff === false ? 'Solo el staff puede escribir.' : 'No escribe nadie, tampoco el staff.'} Tú sí puedes (eres dueño o administrador): para verlo como los demás, en Discord ve a Ajustes del servidor → Roles → @everyone → «Ver el servidor como este rol».`];
-      else if (d.lockdown.raidUntil) state = ['bad', 'RAID EN CURSO', `El antirraid está echando a quien entra hasta las ${new Date(d.lockdown.raidUntil).toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' })}.`];
-      else if (recentHigh) state = ['warn', 'EN ALERTA', `${recentHigh === 1 ? '1 amenaza grave' : `${recentHigh} amenazas graves`} en las últimas 24 h. Todas se han neutralizado: revisa los avisos o vacíalos cuando quieras.`];
-      else if (d.score && d.score.score < 55) state = ['warn', 'HAY RIESGOS', `Las defensas vigilan, pero el escáner le da un ${d.score.score}/100 a los ajustes del servidor. Abre «Escáner completo» y arréglalo.`];
-      else if (off > 3) state = ['warn', 'PROTECCIÓN PARCIAL', `Hay ${off} defensas apagadas. Actívalas para blindar el servidor.`];
-      const leds = h('div.sc-leds', d.protections.map((p) => h('button.sc-chip', { class: p.on ? 'on' : 'off', onclick: () => goMod(p.module), title: p.on ? 'Activado' : 'Apagado' }, h('i.sc-dot'), h('span', p.icon), h('b', p.label))));
+      let state = ['ok', 'Protegido', off ? `${d.protections.length - off} de ${d.protections.length} defensas activas, vigilando el servidor 24/7.` : 'Todas las defensas están activas y vigilando el servidor 24/7.'];
+      if (d.lockdown.guild) state = ['bad', 'Cierre activo', `Servidor cerrado ${ago(d.lockdown.guild.at)}${d.lockdown.guild.reason ? ` · ${d.lockdown.guild.reason}` : ''}. ${G.config.security?.lockdownStaff === false ? 'Solo el staff puede escribir.' : 'No escribe nadie, tampoco el staff.'} Tú sí puedes (eres dueño o administrador): para verlo como los demás, en Discord ve a Ajustes del servidor → Roles → @everyone → «Ver el servidor como este rol».`];
+      else if (d.lockdown.raidUntil) state = ['bad', 'Raid en curso', `El antirraid está echando a quien entra hasta las ${new Date(d.lockdown.raidUntil).toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' })}.`];
+      else if (recentHigh) state = ['warn', 'En alerta', `${recentHigh === 1 ? '1 amenaza grave' : `${recentHigh} amenazas graves`} en las últimas 24 h. Todas se han neutralizado: revisa los avisos o vacíalos cuando quieras.`];
+      else if (d.score && d.score.score < 55) state = ['warn', 'Hay riesgos', `Las defensas vigilan, pero el escáner le da un ${d.score.score}/100 a los ajustes del servidor. Abre «Escáner completo» y arréglalo.`];
+      else if (off > 3) state = ['warn', 'Protección parcial', `Hay ${off} defensas apagadas. Actívalas para blindar el servidor.`];
       const sc = d.score;
-      const color = !sc ? 'var(--muted)' : sc.score >= 75 ? 'var(--ok)' : sc.score >= 55 ? '#eab308' : sc.score >= 35 ? 'var(--warn)' : 'var(--bad)';
-      const gauge = h('button.sc-gauge', { onclick: () => goMod('security'), style: `--p:${sc?.score || 0};--c:${color}`, title: 'Ver el escáner completo' },
-        h('span', sc ? String(sc.score) : '—'), h('small', sc ? `NOTA ${sc.grade}` : 'SIN NOTA'));
+      const color = !sc ? '#8b8b95' : sc.score >= 75 ? '#2ee58f' : sc.score >= 55 ? '#facc15' : sc.score >= 35 ? '#ffa726' : '#ff4d6d';
       const delOne = (e) => async (ev) => {
         const li = ev.currentTarget.closest('li');
         li.classList.add('gone');
@@ -2362,28 +2366,39 @@
       const feed = d.events.length
         ? h('ul.sc-feed', d.events.slice(0, 7).map((e) => h('li', { class: e.level, title: e.level === 'info' ? 'Aviso informativo: no cuenta como amenaza' : '' }, h('i.sc-dot'), h('span.sc-ev', e.title), h('time', ago(e.t)),
           d.canEdit ? h('button.sc-del', { title: 'Borrar este aviso', 'aria-label': 'Borrar este aviso', onclick: delOne(e) }, '✕') : null)))
-        : h('div.sc-empty', h('b', '🟢 Sin amenazas'), h('span', 'Cuando el bot frene algo, aparecerá aquí al momento.'));
-      const actions = h('div.sc-actions',
+        : h('div.hq-calm', h('span.hq-ok', ico('check')), h('div', h('b', 'Sin amenazas'), h('span', 'Cuando el bot frene algo, aparecerá aquí al momento.')));
+      box.className = `hq st-${state[0]}`;
+      title.textContent = state[1];
+      sub.textContent = state[2];
+      actions.replaceChildren(...[
+        h('button.btn.hq-btn.hq-main', { type: 'button', onclick: () => goMod('security') }, ico('scan'), h('span', 'Escáner completo')),
         d.canEdit ? (d.lockdown.guild
-          ? h('button.btn.sc-open', { onclick: () => lockdown(false) }, '🔓 Abrir el servidor')
-          : h('button.btn.sc-panic', { onclick: () => lockdown(true) }, '🚨 Cierre de emergencia')) : null,
-        h('button.btn', { onclick: () => goMod('security') }, '🔍 Escáner completo'),
-        h('button.btn.ghost', { onclick: () => load(true) }, '🔄'));
-      box.className = `sc st-${state[0]}`;
-      box.replaceChildren(
-        h('div.sc-top',
-          radar(sc ? `NOTA ${sc.score} · ${sc.grade}` : null),
-          h('div.sc-main',
-            h('div.sc-kicker', 'ASTRIX SECURITY · CENTRO DE CONTROL'),
-            h('h2.sc-state', h('i.sc-led'), state[1]),
-            h('p.sc-sub', state[2]),
-            leds),
-          gauge),
-        h('div.sc-bottom',
-          h('div.sc-log', h('div.sc-log-head', h('b', '📡 Últimos avisos'), h('span.live-pill', h('i'), 'En directo'), d.canEdit && d.events.length ? h('button.sc-clear', { onclick: clearAll, title: 'Borrar todos los avisos' }, '🗑️ Vaciar') : null), feed),
-          actions));
+          ? h('button.btn.hq-btn.hq-open', { type: 'button', onclick: () => lockdown(false) }, ico('unlock'), h('span', 'Abrir el servidor'))
+          : h('button.btn.hq-btn.hq-panic', { type: 'button', onclick: () => lockdown(true) }, ico('alarm'), h('span', 'Cierre de emergencia'))) : null,
+        h('button.btn.hq-btn.hq-round', { type: 'button', title: 'Actualizar', 'aria-label': 'Actualizar', onclick: (e) => { e.currentTarget.classList.add('spin'); load(true); } }, ico('reload')),
+      ].filter(Boolean));
+      orbit.style.setProperty('--c', color);
+      const lit = Math.round(((sc?.score || 0) / 100) * TICKS);
+      ring.querySelectorAll('line').forEach((l, n) => l.classList.toggle('on', n < lit));
+      score.replaceChildren(h('b', sc ? String(sc.score) : '—'), h('span', sc ? `Nota ${sc.grade}` : 'Sin nota'));
+      defs.replaceChildren(...d.protections.map((p) => h(`button.hq-cell${p.on ? '.on' : ''}`, { type: 'button', onclick: () => goMod(p.module) },
+        ico(p.key === 'server' ? 'ajustes' : p.key), h('span.hq-name', h('b', p.label), h('small', p.on ? 'Activado' : 'Apagado')), h(`i.dot${p.on ? '.on' : ''}`))));
+      log.className = 'hq-log';
+      log.replaceChildren(
+        h('div.hq-log-head', ico('alerts'), h('b', 'Últimos avisos'), h('span.live-pill', h('i'), 'En directo'),
+          d.canEdit && d.events.length ? h('button.sc-clear', { type: 'button', onclick: clearAll, title: 'Borrar todos los avisos' }, ico('trash'), h('span', 'Vaciar')) : null),
+        feed);
+      sync();
     };
-    const load = (rescan) => api('GET', `/guilds/${gid}/security-center${rescan ? '?rescan=1' : ''}`).then(draw).catch(() => box.remove());
+    const load = (rescan) => api('GET', `/guilds/${gid}/security-center${rescan ? '?rescan=1' : ''}`).then(draw).catch(() => {
+      if (!box.classList.contains('loading')) return actions.querySelector('.spin')?.classList.remove('spin'); // se queda lo último que se vio
+      // Sin acceso a la seguridad: se queda el saludo
+      box.className = 'hq st-none';
+      title.textContent = G.guild.name;
+      title.setAttribute('translate', 'no');
+      sub.textContent = `Estás gestionando ${G.guild.name}.`;
+      for (const el of [defs, log, score]) el.remove();
+    });
     load();
     return box;
   }
@@ -4037,7 +4052,7 @@
 
   // ───────── Efectos: cascada, luz que sigue al ratón, onda al pulsar, cifras que cuentan y aparición al hacer scroll ─────────
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const STAGGER = '.mods, .stats, .guilds, .sc-leds, .tm-list, .sc-log ul, .sc-log';
+  const STAGGER = '.mods, .stats, .guilds, .hq-def, .tm-list, .hq-log ul';
   const SPOT = '.mod-card, .guild-card, .x-card, .ls-card, .stat';
   const reveal = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => {
     for (const e of entries) if (e.isIntersecting) { e.target.classList.add('in'); reveal.unobserve(e.target); }

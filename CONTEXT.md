@@ -4,11 +4,12 @@ Referencia principal del proyecto. Se actualiza al terminar cada trabajo y tras 
 Repo público: aquí no van datos privados.
 
 ## CURRENT_STATE
-**Fecha:** 2026-12-28 · **Último cambio de código publicado:** menú del panel nuevo, de cristal, con iconos de línea y luz blanca al pasar el cursor (el commit que trae esta línea) · **Sin subir:** nada
+**Fecha:** 2026-12-28 · **Último cambio de código publicado:** parte de arriba del Resumen rehecha (el commit que trae esta línea) · **Sin subir:** nada
 
 **Funciona y está publicado:** todo lo de «Funcionalidades». Las pruebas son contra un Discord simulado; en Discord real lo confirma el usuario.
 
 **Lo último**
+- Parte de arriba del Resumen en una sola pieza (`securityCenter` en `app.js`, clases `.hq*`): saludo y estado en grande, radar que gira con el logo 3D dentro y la nota en un anillo de rayas, y las 10 defensas como cápsulas que llevan a su página. Todo toma el color del estado. «Últimos avisos» va en su tarjeta, debajo. Ya no está el cartel del cohete.
 - Menú del panel según la referencia del usuario: cápsula de cristal, un icono de línea distinto por página, la abierta en violeta con su barrita, y todo lo que se toca se enciende como un LED blanco (menú y botones). Se pliega a solo iconos (`astrix:menu` en el navegador) y no pierde la altura al cambiar de página. En el móvil, los mismos iconos en la barra de abajo.
 - Arreglado: «Blacklist» (ajustes del servidor) y «Lista negra global» compartían dirección y los ajustes no se podían abrir. La global es ahora `#/g/<id>/lista-negra`; el módulo sigue en `/blacklist`.
 - Resumen del panel, en tonos morados: bola del mundo con el punto donde está encendido el bot (se pone al día sola cada 30 s con `/api/node`, sin base de datos) y gráficas de miembros, entradas y salidas, canales, actividad, movimiento por día y hora, roles, antigüedad de las cuentas, sanciones por tipo, bots expulsados y lista negra. Botón «Actualizar». Todo con datos reales. Las salidas de miembros y los bots expulsados se cuentan desde el 2026-12-28; los miembros de días anteriores son una estimación (a trazos) con la fecha de entrada de quienes siguen. El usuario no quiere «Acciones rápidas» ni «Módulos» en el resumen: están en cada módulo y en el menú.
