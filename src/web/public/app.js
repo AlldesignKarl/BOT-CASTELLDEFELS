@@ -349,6 +349,16 @@
     ['mask', '168,85,247', 'Bot con tu marca', 'Nombre, foto y banner propios en tu servidor. ⭐ Premium'],
   ];
 
+  // Lo que trae cada plan. Lo de Premium es lo que piden `PREMIUM_MODULES`, las plantillas, el escudo y la IA (ver modules/premium.js)
+  const FREE = [
+    ['Seguridad', ['Antinuke y antirraid', 'Canal trampa', 'Cierre de emergencia', 'Copia y recuperación de canales y roles', 'Lista negra global', 'Bots sin permiso, fuera', 'Permisos y ajustes protegidos', 'Antisuplantación del staff', 'Claves pegadas en el chat, borradas', 'Avisos con botones para responder']],
+    ['Moderación', ['Automoderación', 'Sanciones, baneos y blacklist', 'Verificación con captcha o preguntas', 'Registro de todo lo que pasa', 'Reportes de jugadores']],
+    ['Comunidad', ['Tickets con transcripción', 'Bienvenida, despedida y privado', 'Cumpleaños', 'Sorteos y encuestas', 'Anuncios y eventos', 'Sugerencias con votos', 'Avisos de voz', 'Normativa y donaciones']],
+    ['Rol y staff', ['DNI, carnet y licencia de armas', 'Turnos de servicio', 'Apertura y horarios del servidor', 'Equipos, ascensos y ausencias', 'Valoraciones del staff', 'Solicitud de roles', 'Accesorios y texturas']],
+    ['Panel', ['Panel web en español y en inglés', 'Permisos por comando', 'Otro nombre y logo en cada canal', 'Borrar todos los canales o roles']],
+  ];
+  const PRO = ['Sin máximo de miembros', 'Escudo contra estafas y phishing', 'Freno a archivos peligrosos y cuentas hackeadas', 'IA que modera el chat', 'IA que ayuda al staff y resuelve dudas', 'IA para informes, noticias y eventos de rol', 'Servidor montado con plantillas', 'Plantillas editables antes de montarlas', 'ER:LC en directo', 'Registros y comandos del juego', 'Economía: banco, trabajos y sueldos', 'Tienda, inventario y transferencias', 'Conexión con tu PDA', 'Bot con tu nombre, foto y banner', 'Lo nuevo, antes', 'Ayuda prioritaria', 'Todo lo del plan gratis'];
+
   // ───────────────────────── Comprobación de seguridad (una vez cada 30 días por navegador; ver src/web/check.js) ─────────────────────────
   let checking = false;
   function humanCheck() {
@@ -560,8 +570,9 @@
     const CHIPS = [['bolt', 'Antinuke'], ['door', 'Antirraid'], ['shield', 'Escudo antiestafas'], ['trap', 'Canal trampa'], ['mask', 'Antisuplantación'], ['crown', 'Permisos peligrosos'], ['gear', 'Ajustes protegidos'], ['robot', 'Bots no autorizados'], ['lock', 'Cierre de emergencia'], ['baby', 'Cuentas nuevas'], ['search', 'Escáner con nota'], ['link', 'Enlaces maliciosos'], ['ban', 'Lista negra global'], ['folder', 'Copia de seguridad']];
     const card = (cls, i, icon, t, d) => h(`div.x-card.${cls}`, h('span.x-num', { translate: 'no' }, String(i + 1).padStart(2, '0')), h('span.x-tile', xi(icon)), h('b', t), h('p', d));
     const mini = (icon, t, d) => h('div.x-card.mini', h('span.x-tile', xi(icon)), h('div', h('b', t), h('p', d)));
-    const plan = (cls, name, price, note, items, btn) => h(`div.x-card.plan${cls}`, cls ? h('span.x-ribbon', 'Sin límites') : null,
-      h('small', name), h('b', price), h('p', note), h('ul', items.map((t) => h('li', xi('check'), h('span', t)))), btn);
+    const plan = (cls, name, price, note, items, btn) => h(`div.x-card.plan${cls}`, cls === '.top' ? h('span.x-ribbon', 'Sin límites') : null,
+      h('small', name), h('b', price), h('p', note), items, btn);
+    const ticks = (list) => h('ul', list.map((t) => h('li', xi('check'), h('span', t))));
 
     const LINKS = [['cifras', 'Cifras', 'chart'], ['seguridad', 'Seguridad', 'shield'], ['funciones', 'Funciones', 'grid'], ['planes', 'Planes', 'gem'], ['empezar', 'Cómo empezar', 'flag']];
     const jump = (id, t, icon) => h('a', { href: `#${id}`, onclick: (e) => { e.preventDefault(); menu(false); document.getElementById(id)?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); } }, icon ? xi(icon) : null, t);
@@ -620,8 +631,8 @@
       h('section.x-sec#planes',
         xHead('gem', 'Planes', 'Empieza gratis', 'Antinuke, antirraid y canal trampa son gratis para todos. Premium suma el resto.'),
         h('div.x-plans',
-          plan('', 'Plan gratis', 'Gratis', 'Hasta 1.000 miembros por servidor.', ['Antinuke, antirraid y canal trampa', 'Lista negra global', 'Tickets, sanciones y bienvenidas', 'Verificación con captcha', 'Panel web en español y en inglés'], h('a.btn.big.dark', { href: '/invite' }, 'Añadir a Discord')),
-          plan('.top', 'Premium', 'Premium', 'Se activa con un código desde el panel de tu servidor.', ['Sin máximo de miembros', 'Escudo antiestafas e IA', 'Servidor montado con plantillas', 'Economía completa', 'ER:LC en directo', 'Bot con tu marca'], h('a.btn.big.white', { href: '/login' }, 'Verlo en el panel')))),
+          plan('.free', 'Plan gratis', 'Gratis', 'Hasta 1.000 miembros por servidor.', h('div.plan-cols', FREE.map(([g, list]) => h('div.plan-group', h('h4', g), ticks(list)))), h('a.btn.big.dark', { href: '/invite' }, 'Añadir a Discord')),
+          plan('.top', 'Premium', 'Premium', 'Se activa con un código desde el panel de tu servidor.', ticks(PRO), h('a.btn.big.white', { href: '/login' }, 'Verlo en el panel')))),
       h('section.x-sec#empezar',
         xHead('flag', 'Tres pasos', 'Cómo empezar', 'Tres pasos y el bot queda funcionando en vuestro servidor.'),
         h('div.x-grid3',
