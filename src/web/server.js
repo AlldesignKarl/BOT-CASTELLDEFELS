@@ -217,10 +217,12 @@ function createApp() {
 
   if (process.env.TRUST_PROXY !== 'false') app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  // Estos hostings pasan por varios intermediarios y mandan la IP de la visita en su propia cabecera (para los límites por IP)
+  // Render y DigitalOcean pasan por varios intermediarios y mandan la IP de la visita en su propia cabecera (para los
+  // límites por IP). En los demás no se mira: la podría inventar quien visita y saltarse los límites.
   if (host.web) {
     app.use((req, _res, next) => {
-      const ip = req.get(process.env.RENDER ? 'cf-connecting-ip' : 'do-connecting-ip');
+      const header = process.env.RENDER ? 'cf-connecting-ip' : /\.ondigitalocean\.app$/i.test(req.hostname) ? 'do-connecting-ip' : '';
+      const ip = header && req.get(header);
       if (ip && net.isIP(ip)) req.headers['x-forwarded-for'] = ip;
       next();
     });
