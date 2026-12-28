@@ -148,7 +148,7 @@ async function build(guild) {
     activity: { tickets: tickets && perDay(days, tickets.map((r) => r.created_at)), sanctions: sanctions && perDay(days, sanctions.map((r) => r.created_at)), alerts: events && perDay(days, alerts.map((e) => e.t)) },
     botsOut: outs === null && black === null ? null : { n: (outs?.n || 0) + older, list: [...seen.values()].sort((a, b) => (b.t || 0) - (a.t || 0)).slice(0, 5) },
     blacklist: { here: local ? Number(local.n) : null, global: on ? on.length : null, bots: on ? on.filter((e) => e.bot).length : null },
-    node: { on: alive, place: link?.place || link?.info?.at || null, ping: alive && link.info?.ping > 0 ? link.info.ping : null, since: alive && Number.isFinite(link.info?.up) ? link.at - link.info.up * 1000 : null, web: require('../../where').web() },
+    node: { on: alive, place: require('../../where').best(link?.place, link?.info?.at), ping: alive && link.info?.ping > 0 ? link.info.ping : null, since: alive && Number.isFinite(link.info?.up) ? link.at - link.info.up * 1000 : null, web: require('../../where').web() },
   };
 }
 

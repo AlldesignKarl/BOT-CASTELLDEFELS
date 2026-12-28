@@ -22,11 +22,18 @@ const COLO = {
   CDG: ['París', 48.86, 2.35], MRS: ['Marsella', 43.3, 5.37], LHR: ['Londres', 51.51, -0.13], AMS: ['Ámsterdam', 52.37, 4.9], FRA: ['Fráncfort', 50.11, 8.68],
   DUS: ['Düsseldorf', 51.23, 6.77], MUC: ['Múnich', 48.14, 11.58], HEL: ['Helsinki', 60.17, 24.94], WAW: ['Varsovia', 52.23, 21.01], ARN: ['Estocolmo', 59.33, 18.07],
   MXP: ['Milán', 45.46, 9.19], SIN: ['Singapur', 1.35, 103.82], NRT: ['Tokio', 35.68, 139.69], SYD: ['Sídney', -33.87, 151.21], BOM: ['Bombay', 19.08, 72.88],
+  OTP: ['Bucarest', 44.43, 26.1], SOF: ['Sofía', 42.7, 23.32], BUD: ['Budapest', 47.5, 19.04], VIE: ['Viena', 48.21, 16.37], PRG: ['Praga', 50.08, 14.44], ZRH: ['Zúrich', 47.38, 8.54],
+};
+// El país es el del centro, no el del registro de la IP (`loc`), que es justo lo que puede estar mal
+const LAND_OF = {
+  YUL: 'CA', YYZ: 'CA', YVR: 'CA', IAD: 'US', EWR: 'US', ORD: 'US', DFW: 'US', ATL: 'US', MIA: 'US', LAX: 'US', SJC: 'US', SEA: 'US', GRU: 'BR', MAD: 'ES', BCN: 'ES', CDG: 'FR', MRS: 'FR', LHR: 'GB',
+  AMS: 'NL', FRA: 'DE', DUS: 'DE', MUC: 'DE', HEL: 'FI', WAW: 'PL', ARN: 'SE', MXP: 'IT', SIN: 'SG', NRT: 'JP', SYD: 'AU', BOM: 'IN', OTP: 'RO', SOF: 'BG', BUD: 'HU', VIE: 'AT', PRG: 'CZ', ZRH: 'CH',
 };
 const colo = (raw) => {
   const v = Object.fromEntries(String(raw || '').split('\n').map((l) => l.split('=')).filter((x) => x.length === 2));
+  if (!/^[A-Z]{3}$/.test(v.colo || '')) return null;
   const c = COLO[v.colo];
-  return c && /^[A-Z]{2}$/.test(v.loc || '') ? { city: c[0], country: v.loc, lat: c[1], lon: c[2], near: true } : null;
+  return c ? { pop: v.colo, city: c[0], country: LAND_OF[v.colo], lat: c[1], lon: c[2], near: true } : { pop: v.colo };
 };
 
 let mine = null;
@@ -40,6 +47,21 @@ function self() {
   return mine;
 }
 
+const km = (a, b) => {
+  const r = Math.PI / 180;
+  const h = Math.sin(((b.lat - a.lat) * r) / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(((b.lon - a.lon) * r) / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+};
+/**
+ * De lo que se sabe del bot, lo más fiable. El registro de la IP (`place`) da la ciudad, pero a veces es la de la empresa que la
+ * alquila; el centro de datos al que llega (`at`) depende de dónde está de verdad. Si se contradicen, vale el centro.
+ */
+function best(place, at) {
+  const real = at && Number.isFinite(at.lat) && Number.isFinite(at.lon) ? { city: text(at.city), country: at.country, lat: at.lat, lon: at.lon, near: true } : null;
+  if (!place) return real;
+  return real && km(place, real) > 1200 ? real : place;
+}
+
 // Dónde enciende Vercel la web (VERCEL_REGION)
 const REGION = {
   iad1: ['Washington', 'US', 38.9, -77.04], cle1: ['Cleveland', 'US', 41.5, -81.69], pdx1: ['Portland', 'US', 45.52, -122.68], sfo1: ['San Francisco', 'US', 37.77, -122.42],
@@ -48,4 +70,4 @@ const REGION = {
 /** Dónde está la web, si no está en el mismo servidor que el bot. */
 const web = () => { const r = process.env.VERCEL && REGION[process.env.VERCEL_REGION]; return r ? { city: r[0], country: r[1], lat: r[2], lon: r[3] } : null; };
 
-module.exports = { fromHeaders, colo, self, web };
+module.exports = { best, fromHeaders, colo, self, web };
