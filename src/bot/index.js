@@ -123,7 +123,8 @@ async function startBot() {
       for (const guild of c.guilds.cache.values()) {
         await loadConfig(guild.id).catch((e) => console.error('[config]', e?.message));
         await core.registerCommands(c, guild.id).catch((e) => console.error(`[comandos] ${guild.name}:`, e.message));
-        selfGuard.remember(guild);
+        // Un servidor con un fallo no puede dejar sin arrancar a los demás ni a las tareas
+        try { selfGuard.remember(guild); } catch (e) { console.error(`[seguridad] ${guild.name}:`, e.message); }
         await guild.members.fetch().catch((e) => console.warn(`[miembros] ${guild.name}: ${e.message} (¿activaste el intent SERVER MEMBERS?)`));
       }
       startScheduler(c);
