@@ -1649,6 +1649,7 @@ h1, h2, h3 { color: #fff; }
 .plan li .xi { flex: none; }
 .plan.top li:last-child { padding-top: 16px; border-top: 1px solid var(--line); color: #fff; font-weight: 700; }
 .plan.top li:last-child .xi { background: #fff; color: #0b0b0d; }
+.plan .plan-more { margin: -14px 0 28px 38px; color: var(--muted); font-size: 16px; font-weight: 600; text-align: left; }
 .plan .btn { margin-top: auto; }
 
 .x-foot { position: relative; z-index: 1; display: grid; justify-items: center; gap: 20px; margin: 130px -16px 0; padding: 0 16px; text-align: center; overflow: hidden; }

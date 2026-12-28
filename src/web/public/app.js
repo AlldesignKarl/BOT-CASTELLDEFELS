@@ -561,7 +561,7 @@
     const card = (cls, i, icon, t, d) => h(`div.x-card.${cls}`, h('span.x-num', { translate: 'no' }, String(i + 1).padStart(2, '0')), h('span.x-tile', xi(icon)), h('b', t), h('p', d));
     const mini = (icon, t, d) => h('div.x-card.mini', h('span.x-tile', xi(icon)), h('div', h('b', t), h('p', d)));
     const plan = (cls, name, price, note, items, btn) => h(`div.x-card.plan${cls}`, cls ? h('span.x-ribbon', 'Sin límites') : null,
-      h('small', name), h('b', price), h('p', note), h('ul', items.map((t) => h('li', xi('check'), h('span', t)))), btn);
+      h('small', name), h('b', price), h('p', note), h('ul', items.map((t) => h('li', xi('check'), h('span', t)))), h('p.plan-more', '…y mucho más'), btn);
 
     const LINKS = [['cifras', 'Cifras', 'chart'], ['seguridad', 'Seguridad', 'shield'], ['funciones', 'Funciones', 'grid'], ['planes', 'Planes', 'gem'], ['empezar', 'Cómo empezar', 'flag']];
     const jump = (id, t, icon) => h('a', { href: `#${id}`, onclick: (e) => { e.preventDefault(); menu(false); document.getElementById(id)?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); } }, icon ? xi(icon) : null, t);
