@@ -31,6 +31,8 @@ let running = null;
 let last = null; // último resultado (para el panel)
 
 const wants = (cfg) => !!(cfg?.voice?.enabled && cfg.voice.channel);
+/** Los avisos de voz son de ASTRIX Premium. */
+const allowed = (gid) => require('./premium').isPremium(gid).catch(() => false);
 const nameOf = (member, user) => member?.nick || user?.global_name || user?.username || null;
 
 /** Foto de la persona: la del servidor, la suya o la de Discord por defecto. */
@@ -181,7 +183,7 @@ function lineOf(c, count) {
 /** Publica los cambios de un servidor (todos juntos en un mensaje). */
 async function announce(client, gid, cfg, changes, states = {}) {
   const v = cfg.voice;
-  if (!wants(cfg) || await require('./memberLimit').paused(gid)) return 0;
+  if (!wants(cfg) || !(await allowed(gid))) return 0;
   const ignored = new Set(v.ignoreChannels || []);
   const on = { join: v.joins !== false, move: v.moves !== false, leave: !!v.leaves };
   const list = [];
@@ -217,7 +219,7 @@ async function run(client, { listBotGuilds, force = false }) {
   const cfgs = new Map();
   for (const g of await listBotGuilds()) {
     const cfg = await loadConfig(g.id, force ? 0 : CFG_TTL).catch(() => null);
-    if (wants(cfg)) cfgs.set(g.id, cfg);
+    if (wants(cfg) && await allowed(g.id)) cfgs.set(g.id, cfg);
   }
   if (!cfgs.size) return { off: true };
   if (await companionOn()) return { companion: true };

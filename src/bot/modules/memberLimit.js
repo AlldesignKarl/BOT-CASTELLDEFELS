@@ -20,7 +20,7 @@ const GRACE = 7 * DAY;
 const EVERY = 6 * 3_600_000;
 const SINCE = Date.UTC(2026, 11, 27, 12); // los que ya tenían ASTRIX antes de esta fecha se quedan sin máximo
 const MAP = 'limit:map';
-const EXTRAS = { welcome: 'Bienvenida', goodbye: 'Despedida', birthdays: 'Cumpleaños', voice: 'Avisos de voz', giveaways: 'Sorteos', polls: 'Encuestas', suggestions: 'Sugerencias' };
+const EXTRAS = { welcome: 'Bienvenida', goodbye: 'Despedida', birthdays: 'Cumpleaños', giveaways: 'Sorteos', polls: 'Encuestas', suggestions: 'Sugerencias' };
 /** Comandos que crean algo nuevo de los extras. Lo que ya estaba en marcha se puede terminar. */
 const COMMANDS = { sorteo: ['Los sorteos', 'crear'], encuesta: ['Las encuestas', 'crear'], sugerencia: ['Las sugerencias', 'nueva'] };
 

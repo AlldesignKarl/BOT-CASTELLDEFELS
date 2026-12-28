@@ -123,7 +123,7 @@
     try { return await fn(); } finally { btn.disabled = false; btn.replaceChildren(...old); }
   }
 
-  function modal(title, bodyNodes, { okText = 'Aceptar', danger = false, onOk } = {}) {
+  function modal(title, bodyNodes, { okText = 'Aceptar', danger = false, info = false, onOk } = {}) {
     return new Promise((resolve) => {
       const close = (v) => { bg.remove(); document.removeEventListener('keydown', onKey); resolve(v); };
       const onKey = (e) => { if (e.key === 'Escape') close(false); };
@@ -136,7 +136,7 @@
           toast(e.message, 'error');
         }
       });
-      const bg = h('div.modal-bg', h('div.modal', h('h3', title), bodyNodes, h('div.btns', h('button.btn.ghost', { onclick: () => close(false) }, 'Cancelar'), ok)));
+      const bg = h('div.modal-bg', h('div.modal', h('h3', title), bodyNodes, h('div.btns', info ? null : h('button.btn.ghost', { onclick: () => close(false) }, 'Cancelar'), ok)));
       bg.addEventListener('click', (e) => { if (e.target === bg) close(false); });
       document.addEventListener('keydown', onKey);
       document.body.append(bg);
@@ -173,11 +173,11 @@
     welcome: ['rocket', '59,130,246'], goodbye: ['closed', '244,63,94'], birthdays: ['cake', '236,72,153'], verification: ['verify', '34,197,94'], rules: ['rules', '255,176,32'],
     sanctions: ['scales', '255,176,32'], bans: ['ban', '244,63,94'], blacklist: ['ban', '244,63,94'], automod: ['robot', '56,189,248'], logs: ['scan', '34,197,94'], voice: ['voice', '34,197,94'], security: ['verify', '34,197,94'],
     ai: ['robot', '168,85,247'], reports: ['siren', '244,63,94'], roleRequests: ['mask', '168,85,247'], tickets: ['tickets', '56,189,248'], donations: ['donations', '56,189,248'], requests: ['gear', '148,163,184'],
-    server: ['open', '34,197,94'], schedule: ['schedule', '56,189,248'], shield: ['threat', '244,63,94'], honeypot: ['trap', '255,176,32'], polls: ['poll', '168,85,247'], announcements: ['announce', '59,130,246'], suggestions: ['suggestions', '255,176,32'], giveaways: ['giveaway', '236,72,153'],
+    server: ['open', '34,197,94'], schedule: ['schedule', '56,189,248'], shield: ['threat', '244,63,94'], honeypot: ['trap', '255,176,32'], polls: ['poll', '168,85,247'], announcements: ['announce', '59,130,246'], suggestions: ['suggestions', '255,176,32'], forms: ['rules', '255,176,32'], giveaways: ['giveaway', '236,72,153'],
     staffTeams: ['staff', '168,85,247'], staffRatings: ['star', '255,176,32'], promotions: ['staff', '168,85,247'], inactivity: ['hourglass', '148,163,184'], shifts: ['shifts', '56,189,248'],
     documents: ['idcard', '56,189,248'], economy: ['coins', '255,176,32'], pda: ['idcard', '56,189,248'], erlc: ['siren', '56,189,248'],
     'd-sanctions': ['scales', '255,176,32'], 'd-blacklist': ['ban', '244,63,94'], 'd-tickets': ['tickets', '56,189,248'], 'd-documents': ['idcard', '56,189,248'], 'd-economy': ['coins', '255,176,32'], 'd-ratings': ['star', '255,176,32'],
-    'd-promotions': ['staff', '168,85,247'], 'd-inactivity': ['hourglass', '148,163,184'], 'd-giveaways': ['giveaway', '236,72,153'], 'd-donors': ['donations', '56,189,248'], 'd-requests': ['gear', '148,163,184'], 'd-roleRequests': ['mask', '168,85,247'],
+    'd-promotions': ['staff', '168,85,247'], 'd-inactivity': ['hourglass', '148,163,184'], 'd-giveaways': ['giveaway', '236,72,153'], 'd-donors': ['donations', '56,189,248'], 'd-requests': ['gear', '148,163,184'], 'd-roleRequests': ['mask', '168,85,247'], 'd-forms': ['rules', '255,176,32'],
     cmdlist: ['help', '59,130,246'], team: ['staff', '168,85,247'], creator: ['trophy', '255,176,32'],
   };
   /** Cabecera de una página del panel, con su objeto 3D a la derecha. */
@@ -343,7 +343,10 @@
     ['open', '34,197,94', 'Servidor', 'Votación de apertura, abierto, cerrado y reinicio.'],
     ['staff', '168,85,247', 'Staff', 'Equipos, ascensos, valoraciones e inactividad.'],
     ['shifts', '56,189,248', 'Turnos de servicio', 'Fichar con botones, horas, ranking y rol en servicio.'],
+    ['cake', '236,72,153', 'Cumpleaños', 'Felicita a cada miembro con su imagen y un rol ese día.'],
     ['suggestions', '255,176,32', 'Sugerencias', 'Votos 👍 👎, hilo para comentar y respuesta del staff.'],
+    ['rules', '255,176,32', 'Formularios', 'Solicitudes con tus preguntas y botones para aceptar o rechazar. ⭐ Premium'],
+    ['voice', '34,197,94', 'Avisos de voz', 'Quién entra en cada canal de voz, con su foto. ⭐ Premium'],
     ['siren', '244,63,94', 'ER:LC en directo', 'Jugadores, cola, registros y comandos del juego. ⭐ Premium'],
     ['gear', '59,130,246', 'Servidor montado al momento', 'Plantillas con roles, categorías y canales listos. ⭐ Premium'],
     ['mask', '168,85,247', 'Bot con tu marca', 'Nombre, foto y banner propios en tu servidor. ⭐ Premium'],
@@ -621,7 +624,7 @@
         xHead('gem', 'Planes', 'Empieza gratis', 'Antinuke, antirraid y canal trampa son gratis para todos. Premium suma el resto.'),
         h('div.x-plans',
           plan('', 'Plan gratis', 'Gratis', 'Hasta 1.000 miembros por servidor.', ['Antinuke y antirraid', 'Canal trampa y cierre de emergencia', 'Copia y recuperación de canales y roles', 'Lista negra global', 'Verificación con captcha', 'Tickets, sanciones y bienvenidas', 'Automoderación y registros', 'DNI, turnos, sorteos y encuestas'], h('a.btn.big.dark', { href: '/invite' }, 'Añadir a Discord')),
-          plan('.top', 'Premium', 'Premium', 'Se activa con un código desde el panel de tu servidor.', ['Sin máximo de miembros', 'Escudo antiestafas e IA', 'Servidor montado con plantillas', 'ER:LC en directo', 'Economía completa', 'Conexión con tu PDA', 'Bot con tu marca', 'Todo lo del plan gratis'], h('a.btn.big.white', { href: '/login' }, 'Verlo en el panel')))),
+          plan('.top', 'Premium', 'Premium', 'Se activa con un código desde el panel de tu servidor.', ['Sin máximo de miembros', 'Escudo antiestafas e IA', 'Servidor montado con plantillas', 'ER:LC en directo', 'Economía completa', 'Formularios y avisos de voz', 'Conexión con tu PDA', 'Bot con tu marca', 'Todo lo del plan gratis'], h('a.btn.big.white', { href: '/login' }, 'Verlo en el panel')))),
       h('section.x-sec#empezar',
         xHead('flag', 'Tres pasos', 'Cómo empezar', 'Tres pasos y el bot queda funcionando en vuestro servidor.'),
         h('div.x-grid3',
@@ -873,6 +876,7 @@
     { key: 'd-donors', icon: '💎', name: 'Donadores' },
     { key: 'd-requests', icon: '🎨', name: 'Accesorios y texturas' },
     { key: 'd-roleRequests', icon: '🎭', name: 'Solicitudes de rol' },
+    { key: 'd-forms', icon: '📝', name: 'Respuestas de formularios' },
   ];
 
   function renderGuild() {
@@ -1669,7 +1673,7 @@
       h('div.grow',
         h('b', mod ? 'En pausa por el máximo de miembros' : l.paused ? 'Los extras están en pausa' : l.over ? 'Has pasado del máximo del plan gratis' : 'Te acercas al máximo del plan gratis'),
         h('p', `Tienes ${fmtNum(l.count)} miembros y el plan gratis llega hasta ${fmtNum(l.max)}.`),
-        l.paused ? h('p', 'Se han parado bienvenida, despedida, cumpleaños, avisos de voz, sorteos, encuestas y sugerencias. Con Premium, o si bajas del máximo, vuelven solos.')
+        l.paused ? h('p', 'Se han parado bienvenida, despedida, cumpleaños, sorteos, encuestas y sugerencias. Con Premium, o si bajas del máximo, vuelven solos.')
           : l.over ? h('p', l.until ? `Tienes hasta el ${fmtDate(l.until)} para activar Premium. Después se paran los extras.` : 'Tienes 7 días para activar Premium. Después se paran los extras.') : null,
         h('p', '🛡️ ', h('span', 'La seguridad, la moderación, los tickets y la verificación no se paran nunca.'))),
       h('button.btn.small.primary', { onclick: () => go(`#/g/${g}/premium`) }, 'Ver Premium'));
@@ -1714,7 +1718,7 @@
       h('div.perks', d.perks.map((p) => h('div.perk', h('div.perk-icon', p.icon), h('b', p.title), h('span', p.text)))),
       st.active
         ? h('div.card', h('div.card-head', tile('🚀', 'Configuración', 'sm'), h('div.grow', h('h3', 'Ya puedes usar'), h('p', 'Configúralo en estos apartados'))),
-          h('div.prem-links', premiumMods.map((m) => h('button.btn', { onclick: () => go(`#/g/${G.guild.id}/${m.key}`) }, `${m.icon} ${m.name} →`))))
+          h('div.prem-links', premiumMods.map((m) => h('button.btn', { onclick: () => go(`#/g/${G.guild.id}/${m.key}`) }, `${m.icon} `, h('span', m.name), ' →'))))
         : h('div.grid2.prem-buy',
           h('div.card', h('div.card-head', tile('💳', 'Configuración', 'sm'), h('div.grow', h('h3', 'Cómo conseguirlo'), h('p', 'Compra Premium y recibirás un código'))),
             shop.price ? h('div.prem-price', shop.price) : null,
@@ -3075,7 +3079,7 @@
         const titleEl = h('b', title());
         const emojiEl = h('span.emoji-badge', badge());
         const body = h('div.body.fields');
-        for (const sf of f.itemFields) body.append(renderField(sf, item, () => { titleEl.textContent = title(); emojiEl.textContent = badge(); onChange(); }, mod));
+        for (const sf of f.itemFields) if (!sf.hidden) body.append(renderField(sf, item, () => { titleEl.textContent = title(); emojiEl.textContent = badge(); onChange(); }, mod));
         const move = (d) => {
           const j = i + d;
           if (j < 0 || j >= list.length) return;
@@ -3434,6 +3438,8 @@
     const cardPh = () => h('div.card-ph', { html: `🖼️ Imagen generada<small>${md(c.cardTitle || '')}</small>` });
     if (anim) embed.append(h('img.img', { src: '/banner/astrix.gif', alt: 'Animación de ASTRIX' }));
     if (mode && mode.includes('card') && !get(p.image)) embed.append(cardPh());
+    // Formularios: la imagen que pone el bot encima de los botones
+    if (p.banner && G.config.general.autoBanners !== false) embed.append(h('img.img', { src: `/banner/${p.banner}.jpg`, alt: '' }));
     const img = get(p.image);
     // Verificación sin imagen propia: la animación del logo o la imagen decorada, tal cual la genera el bot
     if (p.autoImage === 'verify' && !img && c.autoImage !== false && c.imageStyle !== 'decorada') {
@@ -3483,10 +3489,11 @@
     for (const [toggle, labelKey, emoji] of p.toggleButtons || []) if (c[toggle]) btns.push(h('span.dc-button.grey', `${emoji} ${c[labelKey] || ''}`));
     if (btns.length) extras.push(h('div.dc-buttons', btns));
     if (p.select && Array.isArray(c[p.select])) {
-      if (c.panelStyle === 'buttons') extras.push(h('div.dc-buttons', c[p.select].map((x) => h('span.dc-button.grey', `${x.emoji || ''} ${x.name}`))));
+      const opts = c[p.select].filter((x) => x.open !== false);
+      if (c.panelStyle === 'buttons') extras.push(h('div.dc-buttons', opts.map((x) => h('span.dc-button.grey', `${x.emoji || ''} ${x.name}`))));
       else {
-        extras.push(h('div.dc-select', h('span', 'Selecciona una categoría…'), h('span', '⌄')));
-        extras.push(h('div.dc-options', c[p.select].map((x) => h('div', `${x.emoji || ''} ${x.name}`, x.description ? h('small', x.description) : null))));
+        extras.push(h('div.dc-select', h('span', p.placeholder || 'Selecciona una categoría…'), h('span', '⌄')));
+        extras.push(h('div.dc-options', opts.map((x) => h('div', `${x.emoji || ''} ${x.name}`, x.description ? h('small', x.description) : null))));
       }
     }
     box.replaceChildren(h('div.dc-msg',
@@ -3680,6 +3687,19 @@
         ['Detalles', (r) => h('div', { style: 'max-width:360px;font-size:12.5px' }, Object.entries(r.data).filter(([, v]) => v).map(([k, v]) => h('div', h('b', `${k}: `), String(v).slice(0, 140))))],
         ['Estado', (r) => status(r.status)],
         ['Fecha', (r) => fmtDate(r.created_at)],
+      ],
+    },
+    forms: {
+      title: 'Respuestas de formularios', icon: '📝', search: ['user_id', 'form_name', 'status', 'number'],
+      columns: [
+        ['ID', (r) => `#${r.number}`],
+        ['Formulario', (r) => h('b', { translate: 'no' }, `${r.form_emoji || '📝'} ${r.form_name}`)],
+        ['Usuario', (r, u) => user(u, r.user_id)],
+        ['Estado', (r) => status(r.status)],
+        ['Revisado por', (r, u) => user(u, r.reviewed_by)],
+        ['Fecha', (r) => fmtDate(r.created_at)],
+        ['', (r) => h('button.btn.small', { onclick: () => modal(`${r.form_name} #${r.number}`, h('div.form-answers', { translate: 'no' },
+          r.answers.map((x) => h('div', h('b', x.q), h('p', x.a || '—'))), r.review_note ? h('div', h('b', 'Mensaje del equipo'), h('p', r.review_note)) : null), { okText: 'Cerrar', info: true }) }, 'Ver')],
       ],
     },
     roleRequests: {

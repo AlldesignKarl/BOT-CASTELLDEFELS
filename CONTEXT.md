@@ -4,17 +4,19 @@ Referencia principal del proyecto. Se actualiza al terminar cada trabajo y tras 
 Repo público: aquí no van datos privados.
 
 ## CURRENT_STATE
-**Fecha:** 2026-12-28 · **Último cambio de código publicado:** la web puede vivir junto al bot 24 h en Wispbyte (el commit que trae esta línea) · **Sin subir:** nada
+**Fecha:** 2026-12-28 · **Último cambio de código publicado:** Formularios, y avisos de voz solo en Premium (el commit que trae esta línea) · **Sin subir:** nada
 
 **Funciona y está publicado:** todo lo de «Funcionalidades». Las pruebas son contra un Discord simulado; en Discord real lo confirma el usuario.
 
 **Lo último**
+- Formularios (Premium, `forms.js`): solicitudes con preguntas propias (hasta 15, de 5 en 5 por el tope de Discord), que el equipo acepta o rechaza con botones; al aceptar da un rol y avisa por privado. Las respuestas se ven en el panel, en Registros. Sin Premium no entran nuevas, pero las pendientes se pueden contestar.
+- Avisos de voz: ahora solo en Premium. Los servidores sin Premium conservan los ajustes, pero no se avisa.
 - Seguridad nueva: el antinuke también frena silenciar en masa, renombrar canales y roles (los deja como estaban), borrar emojis y quitar reglas del AutoMod (las repone); raids lentos de cuentas hechas en serie; tokens y webhooks pegados en un chat; enlaces disfrazados; aviso si a ASTRIX le bajan el rol o le quitan permisos.
 - Memoria del bot 24 h con 2.000 miembros, 60 entradas de golpe: pico de 373 MB a 266–282 MB (medido con el Discord simulado).
 - Con 50.000 miembros (50 servidores de 1.000, 100 de 500 o uno solo; Discord simulado, funciones por defecto): bot 24 h con pico de 191 MB y 5 % de CPU a 200 mensajes/s. Web sola con 1.000 personas a la vez: pico de 265 MB, sin fallos, la más lenta 4,1 s.
 - Web rehecha con la estructura que pasó el usuario en una grabación: barra flotante con menú, logo 3D en plata que gira y se arrastra, cifras reales, protecciones numeradas, tres pasos, antiestafas, planes y pie con el nombre gigante. El panel usa los mismos tonos. Anuncio con las novedades al entrar, una vez por navegador.
 - Portada con 8 cifras reales (`/api/stats`). El servidor que entra el 1 de enero se anuncia aparte («+1», «+1943 el 1 de enero», `SOON` en `app.js`), sin sumarlo a las reales; se quita cuando el bot entra (las cifras suben solas) o al acabar ese día. Un canal o un servidor nuevo llega a la portada en medio minuto como mucho, más o menos (el bot avisa al momento, como mucho cada 15 s; la web guarda la respuesta 10 s y la página pregunta cada 20 s); los miembros, en el aviso de cada minuto. Fondo de web y panel casi negro (`#050506`).
-- Tarjetas de planes de la portada: solo lo más importante, 8 líneas cada una (el usuario no quiere listas largas); en Premium, solo lo que es de Premium y al final «Todo lo del plan gratis». Debajo de las dos, «…y mucho más».
+- Tarjetas de planes de la portada: solo lo más importante, 8 líneas en el gratis y 9 en Premium (el usuario no quiere listas largas); en Premium, solo lo que es de Premium y al final «Todo lo del plan gratis». Debajo de las dos, «…y mucho más».
 - Comprobación de seguridad al entrar en la web, una vez por navegador cada 30 días.
 - Lista negra global: ya no se avisa a los servidores donde el bot nunca estuvo.
 - Lista negra global: quién metió al bot atacante, quién le dio la orden (si Discord lo deja ver) y si sigue baneado donde atacó. Las fichas antiguas se completan solas con el bot 24 h.
@@ -46,8 +48,8 @@ Bot de Discord de seguridad y roleplay para muchos servidores, «el mejor bot de
 - **Marca:** ASTRIX, sin «Castelldefels» en web ni bot. Web y panel en negro, blanco y gris con el logo en plata, como la web de referencia que eligió el usuario (sustituye al azul y a un color por tarjeta). Color solo en los objetos 3D de los módulos, las imágenes del bot, el oro de Premium y los avisos con significado (riesgo, alerta, activo). Blancos puros y grises que se lean. Letra Outfit, servida desde el repo. Letras siempre en color liso, sin degradado recortado: los móviles que fuerzan el modo oscuro lo vuelven negro. Animaciones, logo que se pixela y se recompone.
 - **Alojamiento:** hasta ahora gratis con Vercel (panel, comandos, botones) + Wispbyte (bot 24 h) + Neon; la web pasa a Wispbyte, junto al bot. Descartados los que piden tarjeta. No gastar de más: la base de datos tiene que poder dormir, por eso el bot 24 h guarda en memoria y la web le avisa de los cambios (`link.js`).
 - **Memoria del bot 24 h:** el alojamiento gratis tiene poca. Nada nuevo puede guardar listas sin límite ni dibujar varias imágenes a la vez (`bitmaps.js`, límites en `src/bot/index.js`).
-- **La seguridad es gratis y no se para nunca.** Premium: plantillas, ER:LC, escudo antirraid e IA, economía, PDA, perfil del bot y sin máximo de miembros.
-- **Máximo del plan gratis:** 1.000 miembros. Al pasarse: aviso al dueño, 7 días seguidos y se paran solo bienvenida, despedida, cumpleaños, voz, sorteos, encuestas y sugerencias. Sin máximo: Premium, servidores del creador, los que ya tenían ASTRIX el 2026-12-27 a las 12:00 UTC y los que él elija.
+- **La seguridad es gratis y no se para nunca.** Premium: plantillas, ER:LC, escudo antirraid e IA, economía, formularios, avisos de voz, PDA, perfil del bot y sin máximo de miembros.
+- **Máximo del plan gratis:** 1.000 miembros. Al pasarse: aviso al dueño, 7 días seguidos y se paran solo bienvenida, despedida, cumpleaños, sorteos, encuestas y sugerencias. Sin máximo: Premium, servidores del creador, los que ya tenían ASTRIX el 2026-12-27 a las 12:00 UTC y los que él elija.
 - **Acciones en masa** (montar, deshacer, borrar todo, recuperar): bloqueadas hasta que ASTRIX esté por encima de los bots que podrían banearlo (`botOrder.js`). Se hizo porque otro bot lo baneó en todas partes.
 - **Plantillas:** solo añaden. Ningún rol lleva Administrador y nadie recibe roles. En un servidor ya montado se añade solo lo que falta; lo borrado a propósito no vuelve solo.
 - **Cierre de emergencia:** solo ante algo muy grave, no por un enlace. Mientras dura, nadie edita, crea ni borra canales o categorías.
@@ -93,7 +95,7 @@ Node 22, CommonJS, discord.js 14, express 5, Postgres (Neon; PGlite en local y p
 - El proyecto de Vercel de ASTRIX está en la misma cuenta que las herramientas, pero ellas no lo pueden abrir: se comprueba por el estado del commit en GitHub y `/api/health`.
 
 ## Funcionalidades
-Seguridad completa con copia y recuperación, niveles y centro de control · lista negra global con apelaciones · tickets con transcripción · verificación · sanciones y baneos · registros · bienvenida, despedida y privado animado · avisos de voz · cumpleaños · sorteos, encuestas, eventos y estado del servidor · sugerencias · reportes · DNI, carnet y armas · turnos · economía · ER:LC en directo · IA (moderación, normativa, informes) · plantillas con editor · eliminar todos los canales o roles · perfil del bot por servidor · Premium con códigos · donaciones · panel en español e inglés · presentación en `/inicio` con cifras reales · comprobación de seguridad al entrar.
+Seguridad completa con copia y recuperación, niveles y centro de control · lista negra global con apelaciones · tickets con transcripción · verificación · sanciones y baneos · registros · bienvenida, despedida y privado animado · avisos de voz (Premium) · cumpleaños · sorteos, encuestas, eventos y estado del servidor · sugerencias · formularios (Premium) · reportes · DNI, carnet y armas · turnos · economía · ER:LC en directo · IA (moderación, normativa, informes) · plantillas con editor · eliminar todos los canales o roles · perfil del bot por servidor · Premium con códigos · donaciones · panel en español e inglés · presentación en `/inicio` con cifras reales · comprobación de seguridad al entrar.
 
 ## Pruebas
 - En el repo: `npm run check` (comandos y configuración).

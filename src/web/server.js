@@ -1954,6 +1954,7 @@ function createApp() {
     encuesta: { scene: 'poll', title: '¿Evento de policías y ladrones?', subtitle: 'Elige una opción abajo', eyebrow: 'Encuesta' },
     turnos: { scene: 'shifts', title: 'Control de servicio', subtitle: 'Ficha al entrar y al salir', eyebrow: 'Turnos' },
     sugerencias: { scene: 'suggestions', title: 'Buzón de sugerencias', subtitle: 'Tu idea puede cambiar el servidor', eyebrow: 'Sugerencias' },
+    formularios: { scene: 'rules', title: 'Formularios', subtitle: 'Rellénalo en un minuto', eyebrow: 'Formularios' },
     evento: { scene: 'event', title: 'Gran carrera en el puerto', subtitle: 'Sábado a las 22:00 · ¿te apuntas?', eyebrow: 'Evento' },
     ganador: { scene: 'trophy', title: '¡Tenemos ganador!', subtitle: 'Vehículo VIP + 50.000 €', eyebrow: 'Sorteo terminado' },
   };

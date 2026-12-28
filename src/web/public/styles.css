@@ -1740,3 +1740,6 @@ h1, h2, h3 { color: #fff; }
 .side-link.web-link { margin-bottom: 6px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .126); }
 .web-link .tile .emblem { width: 100%; height: 100%; border-radius: inherit; box-shadow: none; }
 .web-go { margin-left: auto; color: var(--muted); font-weight: 700; }
+/* Respuestas de un formulario */
+.form-answers { display: grid; gap: 14px; max-height: 60vh; overflow: auto; }
+.form-answers p { margin: 4px 0 0; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }

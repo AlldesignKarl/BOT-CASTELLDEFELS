@@ -101,6 +101,7 @@ const ACTIONS = {
     return { message: `Canal trampa creado: #${ch.name}, con el aviso publicado y fijado. Ya está vigilado: quien escriba ahí será sancionado.`, config: next };
   },
   'create-voice-channel': async ({ guild }) => {
+    if (!(await require('../bot/modules/premium').isPremium(guild.id))) throw new Error('Los avisos de voz son de ⭐ ASTRIX Premium. Actívalo en la página Premium.');
     const { setModule } = require('../config');
     const cfg = getConfig(guild.id);
     const ch = await require('../bot/modules/voiceWatch').createChannel(guild.client, guild, cfg).catch((e) => { throw new Error(e?.code === 50013 ? 'El bot no tiene permiso para crear canales (necesita «Gestionar canales»).' : `No se ha podido crear el canal: ${e.message}`); });
@@ -108,6 +109,7 @@ const ACTIONS = {
     return { message: `Canal creado: #${ch.name} (solo lo ven el staff y el bot).`, config: next };
   },
   'check-voice': async ({ guild }) => {
+    if (!(await require('../bot/modules/premium').isPremium(guild.id))) throw new Error('Los avisos de voz son de ⭐ ASTRIX Premium. Actívalo en la página Premium.');
     const voice = require('../bot/modules/voiceWatch');
     if (!voice.wants(getConfig(guild.id))) throw new Error('Primero elige el canal de los avisos (o créalo con el botón) y guarda.');
     const r = await voice.tick(guild.client, { listBotGuilds: require('../discord/client').listBotGuilds, force: true });
@@ -162,6 +164,11 @@ const ACTIONS = {
   'publish-staff-teams': async ({ guild }) => ({ message: `Panel de staff publicado/actualizado en #${(await staff.publishStaffTeams(guild)).name}` }),
   'publish-shifts': async ({ guild }) => ({ message: `Panel de servicio publicado en #${(await require('../bot/modules/shifts').publishPanel(guild)).name}` }),
   'publish-suggestions': async ({ guild }) => ({ message: `Buzón de sugerencias publicado en #${(await require('../bot/modules/suggestions').publishPanel(guild)).name}` }),
+  'publish-forms': async ({ guild }) => ({ message: `Formularios publicados en #${(await require('../bot/modules/forms').publishPanel(guild)).name}` }),
+  'create-forms-channel': async ({ guild }) => {
+    const { made, config } = await require('../bot/modules/forms').createChannels(guild).catch((e) => { throw new Error(e?.code === 50013 ? 'El bot no tiene permiso para crear canales (necesita «Gestionar canales»).' : e.message); });
+    return { message: made.length ? `Creado: ${made.join(' y ')}. Revisa las preguntas, guarda y pulsa «Publicar formularios».` : 'Los dos canales ya existen. Pulsa «Publicar formularios».', config };
+  },
   'erlc-test': async ({ guild }) => {
     if (!(await require('../bot/modules/premium').isPremium(guild.id))) throw new Error('ER:LC en directo es de ⭐ ASTRIX Premium. Actívalo en la página Premium.');
     return { message: await require('../bot/modules/erlc').test(guild) };
@@ -301,6 +308,10 @@ const DATASETS = {
   donors: async ({ guild }) => withUsers(guild, (await db.all('SELECT * FROM donors WHERE guild_id = ? ORDER BY id DESC LIMIT 300', guild.id)), ['user_id', 'added_by']),
   requests: async ({ guild }) => {
     const rows = (await db.all('SELECT * FROM requests WHERE guild_id = ? ORDER BY id DESC LIMIT 300', guild.id)).map((r) => ({ ...r, data: JSON.parse(r.data) }));
+    return withUsers(guild, rows, ['user_id', 'reviewed_by']);
+  },
+  forms: async ({ guild }) => {
+    const rows = (await db.all('SELECT * FROM form_answers WHERE guild_id = ? ORDER BY id DESC LIMIT 300', guild.id)).map((r) => ({ ...r, answers: JSON.parse(r.answers) }));
     return withUsers(guild, rows, ['user_id', 'reviewed_by']);
   },
   roleRequests: async ({ guild }) => {

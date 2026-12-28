@@ -20,6 +20,8 @@ const LIFETIME = 'siempre';
 const PREMIUM_MODULES = {
   erlc: 'ER:LC en directo',
   economy: 'Economía',
+  forms: 'Formularios',
+  voice: 'Avisos de voz',
   pda: 'Conexión con la PDA',
   botProfile: 'Perfil del bot personalizado',
 };
@@ -29,6 +31,8 @@ const PERKS = [
   { icon: '🎮', title: 'ER:LC en directo', text: 'Estado del servidor que se actualiza solo, jugadores, cola, registros del juego y comandos dentro del juego desde Discord.' },
   { icon: '🛡️', title: 'Escudo antirraid e IA', text: 'El escudo que frena estafas y spam masivo al momento, y la IA que vigila el chat y ayuda al staff. La seguridad (antinuke, antirraid, permisos, bots, alertas) es gratis para todos.' },
   { icon: '💰', title: 'Economía completa', text: 'Dinero y banco, trabajos, sueldos por rol, tienda, inventario y transferencias entre jugadores.' },
+  { icon: '📝', title: 'Formularios', text: 'Solicitudes de staff, alianzas o lo que quieras, con tus preguntas. Le llegan al equipo con botones para aceptar o rechazar, y el rol se da solo.' },
+  { icon: '🔊', title: 'Avisos de voz', text: 'Un canal que avisa de quién entra, sale o se cambia de canal de voz, con su foto.' },
   { icon: '📱', title: 'Conexión con tu PDA', text: 'El DNI que se hace la gente con el bot aparece solo en la PDA (tablet) de tu servidor.' },
   { icon: '🪪', title: 'Bot con tu marca', text: 'Nombre, foto, banner y descripción del bot propios en tu servidor.' },
   { icon: '⚡', title: 'Lo nuevo, antes', text: 'Las funciones nuevas llegan primero a los servidores Premium.' },

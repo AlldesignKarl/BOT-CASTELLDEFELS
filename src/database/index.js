@@ -336,6 +336,24 @@ CREATE TABLE IF NOT EXISTS suggestion_votes (
   vote BIGINT NOT NULL,
   PRIMARY KEY (suggestion_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS form_answers (
+  id BIGSERIAL PRIMARY KEY,
+  guild_id TEXT NOT NULL,
+  number BIGINT NOT NULL,
+  form_key TEXT NOT NULL,
+  form_name TEXT NOT NULL,
+  form_emoji TEXT,
+  user_id TEXT NOT NULL,
+  answers TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pendiente',
+  reviewed_by TEXT,
+  review_note TEXT,
+  channel_id TEXT,
+  message_id TEXT,
+  created_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS form_answers_user ON form_answers (guild_id, user_id, form_key);
 CREATE TABLE IF NOT EXISTS birthdays (
   guild_id TEXT NOT NULL,
   user_id TEXT NOT NULL,

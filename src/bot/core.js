@@ -45,6 +45,7 @@ const COMPONENT_MODULES = [
   require('./modules/economy'),
   require('./modules/shifts'),
   require('./modules/suggestions'),
+  require('./modules/forms'),
   require('./modules/erlc'),
   require('./modules/reports'),
   require('./modules/securityScan'),

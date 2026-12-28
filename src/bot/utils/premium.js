@@ -658,6 +658,7 @@ const KINDS = {
   giveaway: { eyebrow: 'Sorteo' },
   poll: { eyebrow: 'Encuesta' },
   suggestions: { eyebrow: 'Sugerencias' },
+  forms: { eyebrow: 'Formularios', scene: 'rules' },
   shifts: { eyebrow: 'Control de servicio' },
   announce: { eyebrow: 'Anuncio' },
   event: { eyebrow: 'Evento' },
