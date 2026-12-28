@@ -217,10 +217,10 @@ function createApp() {
 
   if (process.env.TRUST_PROXY !== 'false') app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  // DigitalOcean pasa por varios intermediarios y manda la IP de la visita en su propia cabecera (para los límites por IP)
+  // Estos hostings pasan por varios intermediarios y mandan la IP de la visita en su propia cabecera (para los límites por IP)
   if (host.web) {
     app.use((req, _res, next) => {
-      const ip = req.get('do-connecting-ip');
+      const ip = req.get(process.env.RENDER ? 'cf-connecting-ip' : 'do-connecting-ip');
       if (ip && net.isIP(ip)) req.headers['x-forwarded-for'] = ip;
       next();
     });
@@ -1215,7 +1215,7 @@ function createApp() {
   api.get('/creator/server', creatorOnly, async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const [on, state, pair] = await Promise.all([link.alive().catch(() => false), link.state(), pairing.status()]);
-    res.json({ on, state: state ? { at: state.at, since: state.since, stop: state.stop, info: state.info } : null, ...pair, version: String(process.env.VERCEL_GIT_COMMIT_SHA || process.env.COMMIT_HASH || '').slice(0, 7) || null });
+    res.json({ on, state: state ? { at: state.at, since: state.since, stop: state.stop, info: state.info } : null, ...pair, version: String(process.env.VERCEL_GIT_COMMIT_SHA || process.env.RENDER_GIT_COMMIT || process.env.COMMIT_HASH || '').slice(0, 7) || null });
   });
   api.post('/creator/server/code', writeLimit, creatorOnly, async (req, res) => {
     res.set('Cache-Control', 'no-store');
