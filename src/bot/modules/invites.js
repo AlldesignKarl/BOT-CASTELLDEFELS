@@ -1,5 +1,6 @@
 /**
  * «Gana Premium»: cada servidor tiene un enlace. Si otro servidor añade ASTRIX con él, el que lo trajo gana 7 días.
+ * Tope: 14 días por servidor en total (`MAX`). Después, los que traiga quedan como `full` y no suman.
  *
  * Solo cuentan servidores de verdad, para que nadie fabrique Premium:
  *  - que no hayan tenido ASTRIX antes y que no sean del mismo dueño,
@@ -14,11 +15,12 @@ const db = require('../../database');
 const { getState, setState } = require('../../config');
 
 const DAYS = 7;
+const MAX = 14;
 const KEEP = 3;
 const PEOPLE = 10;
 const DAY = 86_400_000;
 const LATE = 30 * DAY;
-const KEY = 'inviteFrom'; // { from, at, by, name, state: wait | ok | gone | late, people, paid }
+const KEY = 'inviteFrom'; // { from, at, by, name, state: wait | ok | gone | late | full, people, paid }
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE = /^[A-HJ-NP-Z2-9]{8}$/;
 const codeKey = (c) => `invite:code:${c}`;
@@ -80,10 +82,10 @@ async function tell(client, uid, days, st) {
       color: 0xFFC53D, title: `🎁 Has ganado ${days} días de Premium`,
       description: ['Un servidor ha añadido ASTRIX con tu enlace y se ha quedado. ¡Gracias por recomendarlo!', '',
         st.lifetime ? 'Tu servidor ya tiene Premium **para siempre**, así que no cambia nada.' : `Tu servidor tiene **ASTRIX Premium** hasta el <t:${Math.floor(st.until / 1000)}:D>.`, '',
-        'Puedes seguir usando el mismo enlace: cada servidor nuevo suma otra vez.'].join('\n'),
+        st.full ? `Has llegado al máximo: ${MAX} días gratis por servidor.` : `Usa el mismo enlace para traer otro: puedes ganar hasta ${MAX} días.`].join('\n'),
       ...(url ? { image: { url: `${url}/banner/astrix.gif` } } : {}), footer: { text: 'ASTRIX Premium' },
     }],
-    components: url ? [{ type: 1, components: [{ type: 2, style: 5, label: 'Ver mis invitaciones', url: `${url}/panel#/g/${st.gid}/premium` }] }] : undefined,
+    components: url ? [{ type: 1, components: [{ type: 2, style: 5, label: 'Ver mis invitaciones', url: `${url}/panel#/g/${st.gid}/gana` }] }] : undefined,
     allowed_mentions: { parse: [] },
   } });
 }
@@ -110,11 +112,13 @@ async function settle(client, x, now) {
     if (![403, 404].includes(e?.status)) throw e;
     return save({ ...x, people: n, state: 'late' }); // quien lo trajo ya no tiene ASTRIX
   }
+  const won = (await all()).filter((y) => y.from === x.from && y.state === 'ok').length * DAYS;
+  if (won >= MAX) return save({ ...x, people: n, state: 'full' });
   await save({ ...x, people: n, state: 'ok', paid: now }); // primero se apunta: nunca se paga dos veces
   let st;
   try { st = await premium.grant(x.from, { days: DAYS, by: 'invitación' }); } catch (e) { await save({ ...x, people: n }); throw e; }
   await premium.rememberServer(x.from).catch(() => {});
-  return tell(client, home.owner_id, DAYS, { ...st, gid: x.from }).catch(() => {}); // con los privados cerrados no llega
+  return tell(client, home.owner_id, DAYS, { ...st, gid: x.from, full: won + DAYS >= MAX }).catch(() => {}); // con los privados cerrados no llega
 }
 
 /** Con las tareas de cada minuto; de verdad solo mira una vez por hora. */
@@ -131,10 +135,10 @@ async function view(gid, base) {
   const [code, list] = await Promise.all([codeOf(gid), all()]);
   const mine = list.filter((x) => x.from === gid).sort((a, b) => b.at - a.at);
   return {
-    url: `${base}/r/${code}`, days: DAYS, keep: KEEP, people: PEOPLE,
+    url: `${base}/r/${code}`, days: DAYS, max: MAX, keep: KEEP, people: PEOPLE,
     ok: mine.filter((x) => x.state === 'ok').length, wait: mine.filter((x) => x.state === 'wait').length,
     list: mine.slice(0, 20).map((x) => ({ at: x.at, state: x.state, ready: x.at + KEEP * DAY, people: x.people ?? null })),
   };
 }
 
-module.exports = { DAYS, KEEP, PEOPLE, CODE, codeOf, arrive, processDue, view, all, _reset() { lookAt = 0; } };
+module.exports = { DAYS, MAX, KEEP, PEOPLE, CODE, codeOf, arrive, processDue, view, all, _reset() { lookAt = 0; } };
