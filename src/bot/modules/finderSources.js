@@ -76,8 +76,17 @@ const lancer = (p) => ({
 
 // Tiendas y directorios de bots, y webs donde nadie pide uno
 const SKIP = ['top.gg', 'discordbotlist.com', 'discord.bots.gg', 'discordforge.org', 'github.com', 'youtube.com', 'medium.com', 'wikipedia.org', 'discord.com', 'support.discord.com', 'tiktok.com', 'instagram.com', 'facebook.com', 'linkedin.com', 'apkpure.com', 'play.google.com', 'npmjs.com'];
-const page = (url, title, body, at_, word) => ({ id: url.split('#')[0].slice(0, 400), url, author: null, title: plain(title), body: plain(body), at: time(at_), lang: null, word, place: new URL(url).hostname.replace(/^www\./, '') });
-const isPage = (x) => /^https?:\/\//.test(x.url || '') && URL.canParse(x.url);
+const page = (url, title, body, at_, word) => ({ id: url.split('#')[0].slice(0, 400), url, thread: true, author: null, title: plain(title), body: plain(body), at: time(at_), lang: null, word, place: new URL(url).hostname.replace(/^www\./, '') });
+/** Solo hilos de foro, donde escribe una persona. Lo demás que sale en un buscador son webs que venden su bot y artículos de «los mejores bots». */
+const FORUM = /\/(forums?|foros?|threads?|hilos?|topics?|temas?|t|comments|questions?|preguntas?|discussions?|viewtopic|showthread|community|comunidad)(\/|\.php|\?|-\d)|\/(forum|board)\.php/i;
+const FORUM_HOST = /(^|\.)(forums?|foros?|community|comunidad|discuss|answers|board)\.|(^|\.)(quora|forocoches|mediavida|elotrolado|stackoverflow|stackexchange|superuser)\.(com|net)$/i;
+const NOT_FORUM = /\/(blog|blogs|guides?|guias?|docs?|articles?|news|wiki|learn|features?|products?|producto|tutorials?|bots?)(\/|$)/i;
+function isThread(url) {
+  if (!/^https?:\/\//.test(url || '') || !URL.canParse(url)) return false;
+  const u = new URL(url); const deep = u.pathname.replace(/\/+$/, '').split('/').length > 2 || /[?&](t|tid|topic|id|p)=\d/.test(u.search);
+  return deep && !NOT_FORUM.test(u.pathname) && (FORUM_HOST.test(u.hostname) || FORUM.test(u.pathname));
+}
+const isPage = (x) => isThread(x.url);
 const date = (t) => new Date(t).toISOString().slice(0, 10);
 
 /** Tavily: con clave o sin cuenta, la misma respuesta (docs.tavily.com/documentation/keyless). */
@@ -201,4 +210,4 @@ const BLOCKED = [
   { name: 'Facebook, Instagram y TikTok', why: 'No dejan buscar publicaciones de otras personas.' },
 ];
 
-module.exports = { SOURCES, BLOCKED, SourceError, plain };
+module.exports = { isThread, SOURCES, BLOCKED, SourceError, plain };

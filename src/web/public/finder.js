@@ -154,6 +154,7 @@
             x.state === 'contacted' ? h('button.btn.small', { type: 'button', onclick: act(x, 'won', '¡Un servidor más para ASTRIX!') }, icon('party'), 'Ha añadido ASTRIX') : null,
             x.state === 'won' ? h('span.bf-won', icon('party'), 'Ya tiene ASTRIX') : null,
             done ? h('button.btn.small.ghost', { type: 'button', onclick: act(x, 'open', 'Vuelve a estar abierta') }, 'Deshacer') : null,
+            x.state === 'open' ? h('button.btn.small.ghost', { type: 'button', title: 'Vende o anuncia un bot, no busca uno. La IA aprende de lo que marques.', onclick: act(x, 'ad', 'Anotado. La IA lo tendrá en cuenta') }, 'Es un anuncio') : null,
             x.state === 'open' ? h('button.btn.small.ghost', { type: 'button', onclick: act(x, 'drop', 'Descartada') }, 'Descartar') : null,
             h('span.bf-judge', x.judge === 'ai' ? 'Leída por la IA' : 'Nota por reglas'))));
     }
