@@ -1190,11 +1190,22 @@ function createApp() {
     try { res.json(await fn(discord.getRestClient(), req.session.user, req.body || {}) || await power.view()); } catch (err) { res.status(400).json({ error: err.message }); }
   };
   api.get('/creator/insights', creatorOnly, async (req, res) => {
-    try { res.json(await require('../bot/modules/fleet').view({ fresh: req.query.fresh === '1' })); } catch (err) {
+    try {
+      const [data, who] = await Promise.all([require('../bot/modules/fleet').view({ fresh: req.query.fresh === '1' }), premiumMod.ownerSummary(discord.getRestClient()).catch(() => null)]);
+      res.json({ ...data, accounts: who?.accounts || null });
+    } catch (err) {
       console.error('[centro de mando]', err?.message || err);
       res.status(502).json({ error: 'No se han podido leer los datos. Prueba otra vez en un momento.' });
     }
   });
+  // Dinero de ASTRIX: lo que apunta a mano el creador. Nunca se escribe en los registros
+  const money = require('../bot/modules/money');
+  const tryMoney = (fn) => async (req, res) => {
+    try { await fn(req); res.json(await money.view()); } catch (err) { res.status(400).json({ error: err.message }); }
+  };
+  api.get('/creator/money', creatorOnly, tryMoney(() => null));
+  api.post('/creator/money', writeLimit, creatorOnly, tryMoney((req) => money.save(req.body || {})));
+  api.delete('/creator/money/:id', writeLimit, creatorOnly, tryMoney((req) => money.remove(req.params.id)));
   api.get('/creator/power', creatorOnly, tryPower(() => null));
   api.post('/creator/power/code', writeLimit, creatorOnly, tryPower((c, u, b) => power.sendCode(c, u, String(b.purpose || ''))));
   api.post('/creator/power/pin', writeLimit, creatorOnly, tryPower((c, u, b) => power.setPin(c, u, b)));
@@ -2131,7 +2142,7 @@ function createApp() {
   });
   // Versión del diseño: cambia con cada cambio de styles.css / app.js, así el navegador nunca usa uno viejo
   const assetVersion = crypto.createHash('sha256')
-    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js'))).update(fs.readFileSync(path.join(pub, 'graficas.js'))).update(fs.readFileSync(path.join(pub, 'mando.js'))).update(fs.readFileSync(path.join(pub, 'finder.js'))).update(fs.readFileSync(path.join(pub, 'iconos.js')))
+    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js'))).update(fs.readFileSync(path.join(pub, 'graficas.js'))).update(fs.readFileSync(path.join(pub, 'dinero.js'))).update(fs.readFileSync(path.join(pub, 'mando.js'))).update(fs.readFileSync(path.join(pub, 'finder.js'))).update(fs.readFileSync(path.join(pub, 'iconos.js')))
     .update(fs.readFileSync(path.join(pub, 'comprobar.js'))).update(fs.readFileSync(path.join(pub, 'i18n.js'))).update(fs.readFileSync(path.join(pub, 'i18n', 'en.json')))
     .digest('hex').slice(0, 10);
   const indexHtml = fs.readFileSync(path.join(pub, 'index.html'), 'utf8')
@@ -2139,6 +2150,7 @@ function createApp() {
     .replace('src="/logo3d.js"', `src="/logo3d.js?v=${assetVersion}"`)
     .replace('src="/graficas.js"', `src="/graficas.js?v=${assetVersion}"`)
     .replace('src="/mando.js"', `src="/mando.js?v=${assetVersion}"`)
+    .replace('src="/dinero.js"', `src="/dinero.js?v=${assetVersion}"`)
     .replace('src="/finder.js"', `src="/finder.js?v=${assetVersion}"`)
     .replace('src="/iconos.js"', `src="/iconos.js?v=${assetVersion}"`)
     .replace('src="/app.js"', `src="/app.js?v=${assetVersion}"`)

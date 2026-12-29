@@ -2061,3 +2061,28 @@ h1, h2, h3 { color: #fff; }
 .inv-go .grow { flex: 1 1 220px; }
 .inv-go :is(h3, p) { margin: 0; }
 @media (max-width: 760px) { .inv-texts, .inv-rules { grid-template-columns: 1fr; } .inv-img { flex-direction: column; align-items: flex-start; } .inv-img .grow { flex: none; } }
+
+/* ───── Centro de mando: dinero de ASTRIX (dinero.js) ───── */
+.din { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; --in: #a87fff; --out: #c0307f; }
+.din > .card { margin: 0; min-width: 0; } .din > .card:only-child, .din-top, .din-full { grid-column: 1 / -1; }
+.din-top { background: radial-gradient(60% 120% at 0 0, rgba(70, 235, 155, .13), transparent 70%), #0b0b0d; } .din-top.bad { background: radial-gradient(60% 120% at 0 0, rgba(255, 70, 95, .16), transparent 70%), #0b0b0d; }
+.din-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; } .din-head h3 { margin: 2px 0 0; font-size: 22px; } .din-btns { display: flex; gap: 10px; flex-wrap: wrap; }
+.din-sum { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; gap: 14px; margin-top: 20px; align-items: end; }
+.din-left span, .din-fact span { display: block; color: #b4b4bd; font-size: 13.5px; } .din-left b { display: block; margin: 4px 0; font-size: 50px; line-height: 1; font-weight: 800; letter-spacing: -.04em; color: #7be8b0; font-variant-numeric: tabular-nums; }
+.bad .din-left b { color: #ff8b9b; } .din-left p { margin: 8px 0 0; color: #c4c4cc; font-size: 14px; line-height: 1.45; }
+.din-fact { align-self: stretch; display: flex; flex-direction: column; justify-content: center; padding: 15px 17px; border-radius: 18px; border: 1px solid rgba(255, 255, 255, .09); background: rgba(255, 255, 255, .03); } .din-fact b { margin-top: 4px; font-size: 24px; color: #fff; font-variant-numeric: tabular-nums; } .din-fact small { margin-top: 3px; color: #a4a4ae; font-size: 12.5px; }
+.din-keys { display: flex; flex-wrap: wrap; gap: 6px 20px; list-style: none; margin: 0 0 14px; padding: 0; font-size: 13.5px; color: #c4c4cc; } .din-keys li, .din-tip span { display: flex; align-items: center; gap: 7px; } .din-keys i, .din-tip i { width: 10px; height: 10px; border-radius: 3px; }
+.din i.in { background: var(--in); } .din i.out { background: var(--out); }
+.din-bars { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; } .din-col { position: relative; text-align: center; border-radius: 12px; padding: 6px 2px; outline: none; } .din-col:is(:hover, :focus-visible) { background: rgba(255, 255, 255, .05); }
+.din-pair { display: flex; align-items: flex-end; justify-content: center; gap: 2px; height: 150px; border-bottom: 1px solid rgba(255, 255, 255, .16); } .din-pair i { width: min(20px, 38%); border-radius: 4px 4px 0 0; } .din-col small { display: block; margin-top: 7px; color: #a4a4ae; font-size: 12.5px; }
+.din-tip { position: absolute; z-index: 3; left: 50%; bottom: calc(100% - 26px); transform: translateX(-50%); padding: 9px 12px; border-radius: 12px; background: #1b1b1f; border: 1px solid rgba(255, 255, 255, .16); font-size: 13px; white-space: nowrap; text-align: left; opacity: 0; pointer-events: none; transition: opacity .15s; } .din-tip > b { color: #fff; text-transform: capitalize; } .din-tip span b { color: #fff; font-weight: 600; }
+.din-col:is(:hover, :focus-visible) .din-tip { opacity: 1; } .din-col:first-child .din-tip { left: 0; transform: none; } .din-col:last-child .din-tip { left: auto; right: 0; transform: none; }
+.din-people, .din-list { list-style: none; margin: 0; padding: 0; } .din-people { display: grid; gap: 14px; max-height: 300px; overflow-y: auto; } .din-people div { display: flex; justify-content: space-between; gap: 12px; color: #fff; } .din-people div span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .din-people b { font-variant-numeric: tabular-nums; }
+.din-people i { display: block; height: 7px; margin: 7px 0 5px; border-radius: 4px; background: var(--in); } .din-people small { color: #a4a4ae; font-size: 12.5px; }
+.din-tabs { display: flex; flex-wrap: wrap; gap: 6px; } .din-list li { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line-2); } .din-list + .btn { margin-top: 12px; }
+.din-dot { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 13px; } .din-dot .ico { width: 18px; height: 18px; } .din-dot.in { color: #7be8b0; background: rgba(70, 235, 155, .1); } .din-dot.out { color: #ff9bab; background: rgba(255, 70, 95, .1); }
+.din-tag { flex: none; padding: 2px 9px; border-radius: 999px; background: rgba(255, 255, 255, .07); color: #c9c9d1; font-size: 12px; font-weight: 600; } .din-n { text-align: right; font-variant-numeric: tabular-nums; } .din-n b { display: block; white-space: nowrap; color: #fff; } .din-n b.in { color: #7be8b0; } .din-n small { color: #a4a4ae; font-size: 12.5px; }
+.din-acts { display: flex; gap: 4px; flex: none; } .din-acts .btn { min-width: 40px; min-height: 40px; padding: 8px; justify-content: center; } .mc-form .field[hidden] { display: none; }
+.mc-form input[type="date"] { color-scheme: dark; }
+@media (max-width: 1100px) { .din-sum { grid-template-columns: repeat(3, 1fr); } .din-left { grid-column: 1 / -1; } }
+@media (max-width: 760px) { .din, .din-sum { grid-template-columns: minmax(0, 1fr); } .din-btns { width: 100%; } .din-btns .btn { flex: 1; justify-content: center; } .din-full .card-head { flex-wrap: wrap; } .din-list li { flex-wrap: wrap; } .din-list .mc-who { flex: 1 1 55%; } .din-n { margin-left: 50px; margin-right: auto; text-align: left; } }

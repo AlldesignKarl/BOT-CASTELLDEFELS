@@ -368,13 +368,15 @@
     }, 1000);
 
     // ───────── La página ─────────
+    const cash = window.AstrixDinero(ctx);
     function draw() {
       const again = h('button.btn', { type: 'button', onclick: async () => { try { await busy(again, async () => { d = await api('GET', '/creator/insights?fresh=1'); }); draw(); } catch (e) { toast(e.message, 'error'); } } }, '🔄 Actualizar');
       const top = h('div.mc-top', stage, powerCard); const cards = widgets();
       const charts = h('div.gx.mc-charts', usersCard(), sizesCard(), serversCard(), movesCard(), activityCard(), modulesCard()); const list = listCard();
       seen = null;
-      body.replaceChildren(heroBox('mando', 'Centro de mando', 'Todos los servidores con ASTRIX de un vistazo, y el interruptor general. Esta página solo la ves tú.', [again]),
-        sectionNav([['⚡', 'Interruptor', top], ['📊', 'En cifras', cards], ['📈', 'Gráficas', charts], ['🏰', 'Servidores', list]]), top, cards, charts, list);
+      body.replaceChildren(heroBox('mando', 'Centro de mando', 'Todos los servidores con ASTRIX de un vistazo, y el interruptor general. Esta página solo la ves tú.', [again],
+          d.accounts ? h('span.hero-pill', window.AstrixIcon('security'), d.accounts === 1 ? 'Privado · solo entra tu cuenta' : `Privado · pueden entrar ${d.accounts} cuentas`) : null),
+        sectionNav([['⚡', 'Interruptor', top], ['💰', 'Dinero', cash], ['📊', 'En cifras', cards], ['📈', 'Gráficas', charts], ['🏰', 'Servidores', list]]), top, cash, cards, charts, list);
       paint();
     }
     draw();
