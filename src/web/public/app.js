@@ -210,7 +210,7 @@
     documents: ['idcard', '56,189,248'], economy: ['coins', '255,176,32'], pda: ['idcard', '56,189,248'], erlc: ['siren', '56,189,248'],
     'd-sanctions': ['scales', '255,176,32'], 'd-blacklist': ['ban', '244,63,94'], 'd-tickets': ['tickets', '56,189,248'], 'd-documents': ['idcard', '56,189,248'], 'd-economy': ['coins', '255,176,32'], 'd-ratings': ['star', '255,176,32'],
     'd-promotions': ['staff', '168,85,247'], 'd-inactivity': ['hourglass', '148,163,184'], 'd-giveaways': ['giveaway', '236,72,153'], 'd-donors': ['donations', '56,189,248'], 'd-requests': ['gear', '148,163,184'], 'd-roleRequests': ['mask', '168,85,247'], 'd-forms': ['rules', '255,176,32'],
-    'lista-negra': ['ban', '244,63,94'], cmdlist: ['help', '59,130,246'], team: ['staff', '168,85,247'], creator: ['trophy', '255,176,32'], mando: ['rocket', '168,127,255'],
+    'lista-negra': ['ban', '244,63,94'], cmdlist: ['help', '59,130,246'], team: ['staff', '168,85,247'], creator: ['trophy', '255,176,32'], mando: ['rocket', '168,127,255'], finder: ['scan', '96,165,250'],
   };
   /** Cabecera de una página del panel, con su objeto 3D a la derecha. */
   const heroBox = (key, title, text, tools = null, pill = null) => {
@@ -1004,6 +1004,7 @@
       link('templates', 'Plantillas', 'Comunidad', undefined, true),
       row('premium', 'ASTRIX Premium', 'premium astrix', h(`span.side-pill${G.premium?.active ? '.on' : '.gold'}`, G.premium?.active ? 'Activo' : 'Mejorar')),
       G.viewer?.creator ? link('mando', 'Centro de mando', 'Configuración') : null,
+      G.viewer?.creator ? link('finder', 'Bot Finder', 'Configuración') : null,
       G.viewer?.creator ? link('creator', 'Creador · Premium', 'Configuración') : null,
       groups.map((grp) => [h('div.side-group', h('span', grp.name)), grp.items.map((m) => link(m.key, m.name, m.group, 'enabled' in G.config[m.key] ? G.config[m.key].enabled : undefined, m.premium))]),
       h('div.side-group', h('span', 'Registros')),
@@ -1021,7 +1022,7 @@
 
     const main = h('main.main');
     const openSide = () => { sidebar.classList.add('open'); overlay.classList.add('show'); };
-    const isMod = !['overview', 'cmdlist', 'premium', 'creator', 'mando', 'team', 'donate', 'templates', 'lista-negra'].includes(state.page) && !state.page.startsWith('d-');
+    const isMod = !['overview', 'cmdlist', 'premium', 'creator', 'mando', 'finder', 'team', 'donate', 'templates', 'lista-negra'].includes(state.page) && !state.page.startsWith('d-');
     const tab = (icon, label, active, onclick) => h(`button.tab${active ? '.active' : ''}`, { onclick, 'aria-label': label }, h('span.ti', ico(icon)), h('span.tl', label));
     const tabbar = h('nav.tabbar',
       tab('overview', 'Inicio', state.page === 'overview', () => go(`#/g/${G.guild.id}`)),
@@ -1048,6 +1049,7 @@
     if (state.page === 'templates') return renderTemplates(main);
     if (state.page === 'lista-negra') return renderBlacklist(main);
     if (state.page === 'creator') return renderCreator(main);
+    if (state.page === 'finder' && G.viewer?.creator) return window.AstrixFinder(main, { h, api, toast, modal, busy, tile, heroBox, crumbs, fmtNum, fmtWait, fmtDate, sectionNav });
     if (state.page === 'mando' && G.viewer?.creator) return window.AstrixMando(main, { h, api, toast, modal, busy, tile, heroBox, crumbs, guildIcon, fmtNum, fmtWait, fmtDate, sectionNav, calm, state, showPower });
     if (state.page.startsWith('d-')) return renderData(main, state.page.slice(2));
     const mod = G.schema.find((m) => m.key === state.page);

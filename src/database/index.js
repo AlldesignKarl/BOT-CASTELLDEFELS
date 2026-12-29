@@ -372,6 +372,51 @@ CREATE TABLE IF NOT EXISTS birthdays (
   created_at BIGINT NOT NULL,
   PRIMARY KEY (guild_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS finder_items (
+  id BIGSERIAL PRIMARY KEY,
+  source TEXT NOT NULL,
+  ext_id TEXT NOT NULL,
+  url TEXT NOT NULL,
+  author TEXT,
+  place TEXT,
+  title TEXT,
+  body TEXT,
+  extra TEXT,
+  lang TEXT,
+  word TEXT,
+  posted_at BIGINT,
+  found_at BIGINT NOT NULL,
+  checked_at BIGINT NOT NULL,
+  need TEXT,
+  why TEXT,
+  features TEXT,
+  score BIGINT NOT NULL DEFAULT 0,
+  judge TEXT NOT NULL DEFAULT 'rules',
+  state TEXT NOT NULL DEFAULT 'open',
+  drop_why TEXT,
+  star BIGINT NOT NULL DEFAULT 0,
+  seen_at BIGINT,
+  contacted_at BIGINT,
+  dup_of BIGINT,
+  reply TEXT,
+  UNIQUE (source, ext_id)
+);
+CREATE INDEX IF NOT EXISTS finder_items_list ON finder_items (state, found_at DESC);
+CREATE TABLE IF NOT EXISTS finder_runs (
+  id BIGSERIAL PRIMARY KEY,
+  batch TEXT NOT NULL,
+  source TEXT NOT NULL,
+  auto BIGINT NOT NULL DEFAULT 1,
+  at BIGINT NOT NULL,
+  ms BIGINT NOT NULL DEFAULT 0,
+  calls BIGINT NOT NULL DEFAULT 0,
+  read BIGINT NOT NULL DEFAULT 0,
+  added BIGINT NOT NULL DEFAULT 0,
+  dropped BIGINT NOT NULL DEFAULT 0,
+  repeated BIGINT NOT NULL DEFAULT 0,
+  error TEXT
+);
+CREATE INDEX IF NOT EXISTS finder_runs_at ON finder_runs (at DESC);
 CREATE TABLE IF NOT EXISTS reports (
   id BIGSERIAL PRIMARY KEY,
   guild_id TEXT NOT NULL,
@@ -512,7 +557,8 @@ function init() {
     ready = (async () => {
       const b = await createBackend();
       // Todo el esquema en una sola petición: en un arranque en frío eran ~30 viajes seguidos a la base de datos
-      await b.exec(SCHEMA);
+      // Dos arranques a la vez pueden chocar al crear una tabla nueva: a la segunda ya existe.
+      await b.exec(SCHEMA).catch((e) => { if (!['23505', '42P07', '40P01'].includes(e.code)) throw e; return b.exec(SCHEMA); });
       backend = b;
       if (kind === 'pglite' && process.env.VERCEL) console.warn('[db] ⚠️ No hay DATABASE_URL: los datos NO se guardarán. Conecta Neon en Vercel → Storage.');
     })().catch((err) => {

@@ -304,6 +304,8 @@ async function runScheduledTasks(client, { lockMs = 50_000 } = {}) {
   } finally {
     await db.kvDel('scheduler').catch(() => {});
   }
+  // Va fuera del bloqueo: puede tardar unos segundos y no debe retrasar lo de los servidores
+  await require('./modules/finder').processDue({ budget: 20_000 }).catch((e) => console.error('[tareas] bot finder', e?.message || e));
   return true;
 }
 

@@ -1180,6 +1180,21 @@ function createApp() {
   api.post('/creator/power/off', writeLimit, creatorOnly, tryPower((c, u, b) => power.shutdown(c, u, b)));
   api.post('/creator/power/on', writeLimit, creatorOnly, tryPower((c, u, b) => power.powerOn(c, u, b)));
 
+  // ───── Bot Finder: gente que busca un bot (solo el creador; nunca escribe a nadie) ─────
+  const finder = require('../bot/modules/finder');
+  const tryFinder = (fn) => async (req, res) => {
+    try { res.json(await fn(req.body || {}, req) || { ok: true }); } catch (err) { res.status(400).json({ error: err.message }); }
+  };
+  api.get('/creator/finder', creatorOnly, tryFinder(() => finder.view()));
+  api.get('/creator/finder/items', creatorOnly, tryFinder((b, req) => finder.items({ tab: String(req.query.tab || ''), source: String(req.query.source || ''), q: String(req.query.q || ''), page: req.query.page })));
+  api.post('/creator/finder/search', writeLimit, creatorOnly, tryFinder((b) => finder.search(String(b.source || ''), { auto: false, batch: /^[a-z0-9]{8}$/.test(b.batch) ? b.batch : undefined })));
+  api.post('/creator/finder/analyze', writeLimit, creatorOnly, tryFinder(() => finder.analyze({ budget: 20_000 })));
+  api.post('/creator/finder/config', writeLimit, creatorOnly, tryFinder(async (b) => { await finder.save(b); return finder.view(); }));
+  api.post('/creator/finder/key', writeLimit, creatorOnly, tryFinder(async (b) => { await finder.setKey(String(b.source || ''), b.key); return finder.view(); }));
+  api.post('/creator/finder/seen', writeLimit, creatorOnly, tryFinder(async () => { await finder.seeAll(); }));
+  api.post('/creator/finder/mark', writeLimit, creatorOnly, tryFinder((b) => finder.mark(b.id, String(b.what || ''))));
+  api.post('/creator/finder/reply', writeLimit, creatorOnly, tryFinder((b, req) => finder.reply(b.id, { base: publicBaseUrl(req), lang: String(b.lang || ''), link: b.link !== false })));
+
   // ───── Donaciones a ASTRIX (al creador del bot) ─────
   const donate = require('../bot/modules/donate');
   const donId = (v) => (/^[a-f0-9]{12}$/.test(String(v)) ? String(v) : 'x');
@@ -2093,7 +2108,7 @@ function createApp() {
   });
   // Versión del diseño: cambia con cada cambio de styles.css / app.js, así el navegador nunca usa uno viejo
   const assetVersion = crypto.createHash('sha256')
-    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js'))).update(fs.readFileSync(path.join(pub, 'graficas.js'))).update(fs.readFileSync(path.join(pub, 'mando.js'))).update(fs.readFileSync(path.join(pub, 'iconos.js')))
+    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js'))).update(fs.readFileSync(path.join(pub, 'graficas.js'))).update(fs.readFileSync(path.join(pub, 'mando.js'))).update(fs.readFileSync(path.join(pub, 'finder.js'))).update(fs.readFileSync(path.join(pub, 'iconos.js')))
     .update(fs.readFileSync(path.join(pub, 'comprobar.js'))).update(fs.readFileSync(path.join(pub, 'i18n.js'))).update(fs.readFileSync(path.join(pub, 'i18n', 'en.json')))
     .digest('hex').slice(0, 10);
   const indexHtml = fs.readFileSync(path.join(pub, 'index.html'), 'utf8')
@@ -2101,6 +2116,7 @@ function createApp() {
     .replace('src="/logo3d.js"', `src="/logo3d.js?v=${assetVersion}"`)
     .replace('src="/graficas.js"', `src="/graficas.js?v=${assetVersion}"`)
     .replace('src="/mando.js"', `src="/mando.js?v=${assetVersion}"`)
+    .replace('src="/finder.js"', `src="/finder.js?v=${assetVersion}"`)
     .replace('src="/iconos.js"', `src="/iconos.js?v=${assetVersion}"`)
     .replace('src="/app.js"', `src="/app.js?v=${assetVersion}"`)
     .replace('src="/i18n.js"', `src="/i18n.js?v=${assetVersion}"`);

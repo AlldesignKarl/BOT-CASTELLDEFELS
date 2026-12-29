@@ -111,6 +111,9 @@
     return { svg, set };
   }
 
+  // Las tarjetas de puntos también las usa el Bot Finder
+  window.AstrixDots = { dots, minis };
+
   window.AstrixMando = async function mando(main, ctx) {
     const { h, api, toast, modal, busy, tile, heroBox, crumbs, guildIcon, fmtNum, fmtWait, fmtDate, sectionNav, calm, state, showPower } = ctx;
     const C = window.AstrixCharts;
