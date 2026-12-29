@@ -2032,3 +2032,14 @@ h1, h2, h3 { color: #fff; }
   .bf-facts, .bf-filter, .bf-sel { grid-template-columns: minmax(0, 1fr); } .bf-main footer .btn { flex: 1 1 44%; min-height: 44px; } .bf-judge { flex-basis: 100%; margin: 0; } .bf-tabs { flex-wrap: nowrap; overflow-x: auto; margin-inline: -4px; padding: 4px; } .bf-tabs .mc-chip { flex: none; } .bf-sources li { flex-wrap: wrap; } .bf-sources li .grow { flex: 1 1 70%; } .bf-work .card-head { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) { .bf-step[data-k="go"] i { animation-duration: 3s; } }
+
+/* ───────── Gana Premium trayendo servidores ───────── */
+.inv .mw-row { margin: 4px 0 18px; }
+.inv-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.inv-step { display: flex; flex-direction: column; gap: 5px; padding: 15px; border: 1px solid var(--line, rgba(255, 255, 255, .08)); border-radius: 16px; background: rgba(255, 255, 255, .025); }
+.inv-step .x-num { position: static; font-size: 12px; font-weight: 700; letter-spacing: 1px; color: #ffc53d; }
+.inv-step > span:last-child, .inv-facts span { font-size: 13px; line-height: 1.45; color: var(--muted, #9a9aa5); }
+.inv-facts { display: flex; flex-wrap: wrap; gap: 12px 34px; margin: 18px 2px 14px; }
+.inv-facts > div { display: flex; align-items: baseline; gap: 8px; }
+.inv-facts b { font-size: 26px; font-weight: 700; color: #fff; }
+@media (max-width: 760px) { .inv-steps { grid-template-columns: 1fr; } }

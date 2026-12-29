@@ -298,6 +298,7 @@ async function runScheduledTasks(client, { lockMs = 50_000 } = {}) {
     await require('./utils/emojis').ensure(client, { upload: true }).catch(() => {});
     await require('./modules/backup').processDue(client).catch((e) => console.error('[tareas] copias', e?.message || e));
     await require('./modules/memberLimit').check(client).catch((e) => console.error('[tareas] máximo de miembros', e?.message || e));
+    await require('./modules/invites').processDue(client).catch((e) => console.error('[tareas] invitaciones', e?.message || e));
     await require('./modules/templates').resumeLater(client).catch((e) => console.error('[tareas] plantilla', e?.message || e));
     await require('./modules/blacklist').resume(client).catch((e) => console.error('[tareas] lista negra', e?.message || e));
     await db.cleanup().catch(() => {});

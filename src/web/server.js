@@ -190,6 +190,7 @@ function setupStatus() {
 }
 
 const keepAlive = require('./keepalive');
+const invites = require('../bot/modules/invites');
 
 function createApp() {
   const app = express();
@@ -624,6 +625,12 @@ function createApp() {
           botStayed = !!(await discord.hydrateGuild(addedGuild, { force: true }).catch(() => null));
         }
       }
+      // Vino de un enlace de «Gana Premium». El servidor lo dice Discord, no la dirección (esa se puede cambiar a mano)
+      const ref = new RegExp(`(?:^|;\\s*)${REF}=([A-Z2-9]{8})(?:;|$)`).exec(String(req.headers.cookie || ''))?.[1];
+      if (ref && addedGuild && botStayed && token.guild?.id === addedGuild) {
+        res.clearCookie(REF, { httpOnly: true, sameSite: 'lax', secure, path: '/' });
+        keepAlive(invites.arrive(discord.getRestClient(), { code: ref, guildId: addedGuild }).catch((e) => console.error('[invitaciones]', e?.message || e)));
+      }
       req.session.regenerate((err) => {
         if (err) return res.redirect('/?error=session');
         req.session.user = { id: user.id, username: user.username, globalName: user.global_name, avatar: user.avatar };
@@ -669,6 +676,15 @@ function createApp() {
     res.clearCookie(secure ? '__Host-castell' : 'castell.sid', { path: '/', secure, httpOnly: true, sameSite: 'lax' });
     res.redirect('/');
   }));
+
+  // Enlace de «Gana Premium»: se recuerda 30 días en el navegador y se cuenta al añadir el bot (en /callback)
+  const REF = 'astrix-ref';
+  app.get('/r/:code', (req, res) => {
+    const code = String(req.params.code).toUpperCase();
+    res.set('Cache-Control', 'no-store');
+    if (invites.CODE.test(code)) res.cookie(REF, code, { httpOnly: true, sameSite: 'lax', secure, path: '/', maxAge: 30 * 86_400_000 });
+    res.redirect(302, '/inicio');
+  });
 
   app.get('/invite', human.need, async (req, res) => {
     // Se invita SIEMPRE al bot del DISCORD_TOKEN (aunque CLIENT_ID fuera de otra aplicación)
@@ -1087,6 +1103,7 @@ function createApp() {
       shop: await premiumMod.shop(),
       creator: await premiumMod.isOwner(client, req.session.user.id).catch(() => false),
       announceChannel: await premiumMod.announceChannel(req.guild.id),
+      invite: await invites.view(req.guild.id, premiumMod.panelUrl() || `${req.protocol}://${req.get('host')}`).catch(() => null),
     });
   });
   const redeemLimit = rateLimit({ windowMs: 15 * 60_000, limit: 10, keyGenerator: (req) => req.session.user?.id || ipKeyGenerator(req.ip) });
@@ -1123,6 +1140,7 @@ function createApp() {
       botGuilds: [...inBot.values()].map((g) => ({ id: g.id, name: g.name })),
       shop: await premiumMod.shop(),
       limit: { max: memberLimit.MAX, list: await memberLimit.listAll() },
+      invites: (await invites.all().catch(() => [])).sort((a, b) => b.at - a.at).slice(0, 50).map((x) => ({ name: inBot.get(x.gid)?.name || x.name || x.gid, from: inBot.get(x.from)?.name || x.from, at: x.at, state: x.state })),
     });
   });
   // Quitar (o volver a poner) el máximo de miembros del plan gratis a un servidor

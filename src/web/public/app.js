@@ -440,14 +440,14 @@
   }
   // ───────────────────────── Novedades: sale una vez por navegador y deja de salir a las semanas ─────────────────────────
   const NEWS = {
-    id: '2026-12-27', until: Date.UTC(2027, 1, 15),
+    id: '2026-12-29', until: Date.UTC(2027, 1, 15),
     items: [
+      ['🎁', 'Gana Premium gratis', 'Pasa tu enlace: 7 días por cada servidor que añada ASTRIX. Está en tu panel, en ASTRIX Premium.'],
       ['💣', 'Antinuke más completo', 'También frena silenciar en masa, renombrar canales y roles, borrar emojis y quitar el AutoMod.'],
       ['🧬', 'Raids lentos', 'Caza cuentas hechas en serie aunque entren poco a poco, sin cerrar la puerta a los demás.'],
       ['🔑', 'Claves a salvo', 'Si alguien pega el token de un bot o un webhook en un chat, se borra al momento.'],
       ['🎭', 'Enlaces disfrazados', 'Detecta los que ponen una web conocida y te llevan a otra.'],
       ['🛡️', 'ASTRIX se vigila a sí mismo', 'Avisa si le quitan permisos o le bajan el rol.'],
-      ['✨', 'Web nueva', 'Diseño renovado y logo en 3D. Prueba a girarlo.'],
     ],
   };
   function showNews() {
@@ -662,7 +662,7 @@
         xHead('gem', 'Planes', 'Empieza gratis', 'Antinuke, antirraid y canal trampa son gratis para todos. Premium suma el resto.'),
         h('div.x-plans',
           plan('', 'Plan gratis', 'Gratis', 'Hasta 1.000 miembros por servidor.', ['Antinuke y antirraid', 'Canal trampa y cierre de emergencia', 'Copia y recuperación de canales y roles', 'Lista negra global', 'Verificación con captcha', 'Tickets, sanciones y bienvenidas', 'Automoderación y registros', 'DNI, turnos, sorteos y encuestas'], h('a.btn.big.dark', { href: '/invite' }, 'Añadir a Discord')),
-          plan('.top', 'Premium', 'Premium', 'Se activa con un código desde el panel de tu servidor.', ['Sin máximo de miembros', 'Escudo antiestafas e IA', 'Servidor montado con plantillas', 'ER:LC en directo', 'Economía completa', 'Formularios y avisos de voz', 'Conexión con tu PDA', 'Bot con tu marca', 'Todo lo del plan gratis'], h('a.btn.big.white', { href: '/login' }, 'Verlo en el panel')))),
+          plan('.top', 'Premium', 'Premium', 'Con un código, o 7 días gratis por cada servidor que traigas.', ['Sin máximo de miembros', 'Escudo antiestafas e IA', 'Servidor montado con plantillas', 'ER:LC en directo', 'Economía completa', 'Formularios y avisos de voz', 'Conexión con tu PDA', 'Bot con tu marca', 'Todo lo del plan gratis'], h('a.btn.big.white', { href: '/login' }, 'Verlo en el panel')))),
       h('section.x-sec#empezar',
         xHead('flag', 'Tres pasos', 'Cómo empezar', 'Tres pasos y el bot queda funcionando en vuestro servidor.'),
         h('div.x-grid3',
@@ -1809,6 +1809,34 @@
       h('button.btn.small.primary', { onclick: () => go(`#/g/${g}/premium`) }, 'Ver Premium'));
   }
 
+  // ───────── Gana Premium trayendo servidores ─────────
+  const INVITE_STATE = { ok: ['+7 días', '.ok'], gone: ['Quitaron ASTRIX', ''], late: ['No cuenta', ''] };
+  function inviteCard(v) {
+    if (!v) return null;
+    const copy = (text, done) => async (e) => {
+      const b = e.currentTarget;
+      try { await navigator.clipboard.writeText(text); toast(done, 'ok'); } catch { const r = document.createRange(); r.selectNodeContents(b.closest('.inv').querySelector('.mw-url')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Copia el enlace que se ha marcado', 'error'); }
+    };
+    const step = (n, t, d) => h('div.inv-step', h('span.x-num', { translate: 'no' }, n), h('b', t), h('span', d));
+    const fact = (n, t) => h('div', h('b', { translate: 'no' }, fmtNum(n)), h('span', t));
+    const line = (x) => {
+      const left = Math.ceil((x.ready - Date.now()) / 86_400_000);
+      const [text, cls] = INVITE_STATE[x.state] || [left > 0 ? (left === 1 ? 'Falta 1 día' : `Faltan ${left} días`) : x.people !== null ? `Tiene ${x.people} de ${v.people} personas` : 'Se está comprobando', ''];
+      return h('div.code-row', h('span.grow', `Servidor del ${new Date(x.at).toLocaleDateString(LOC())}`), h(`span.badge${cls}`, text));
+    };
+    return h('div.card.inv', h('div.card-head', tile('🎁', 'Configuración', 'sm'), h('div.grow', h('h3', 'Gana Premium gratis'), h('p', '7 días por cada servidor que traigas. Se suman.'))),
+      h('div.mw-row', h('code.mw-url', v.url),
+        h('button.btn.small.primary', { onclick: copy(v.url, 'Enlace copiado') }, '📋 Copiar enlace'),
+        h('button.btn.small', { onclick: copy(`🛡️ Uso ASTRIX para proteger mi servidor de raids, nukes y estafas. Es gratis y se configura desde la web:\n${v.url}`, 'Mensaje copiado') }, 'Copiar con mensaje')),
+      h('div.inv-steps',
+        step('01', 'Pasa tu enlace', 'A dueños de otros servidores, solo donde te dejen.'),
+        step('02', 'Añaden ASTRIX', 'Desde tu enlace y en un servidor que no lo haya tenido.'),
+        step('03', 'Ganas 7 días', 'A los 3 días, si lo mantienen y tienen 10 personas.')),
+      h('div.inv-facts', fact(v.ok, 'Conseguidos'), fact(v.wait, 'En camino'), fact(v.ok * v.days, 'Días ganados')),
+      v.list.length ? h('div.code-list', v.list.map(line)) : null,
+      h('p.help.muted', 'No cuentan tus propios servidores, los bots ni las cuentas de menos de un mes.'));
+  }
+
   const PERK_TONES = ['255,190,70', '96,165,250', '56,211,238', '46,229,143', '255,176,32', '232,121,249', '167,139,250', '125,180,255', '255,140,90', '255,214,80', '244,114,182'];
   async function renderPremium(main) {
     const G = state.guild;
@@ -1847,6 +1875,7 @@
           h('img', { src: '/brand-logo-gold', alt: '', draggable: 'false', onerror: (e) => { e.currentTarget.replaceWith(window.AstrixIcon('premium')); } }))),
       limitCard(d.limit),
       h('div.perks', d.perks.map((p, i) => h('div.perk', { style: `--pc:${PERK_TONES[i % PERK_TONES.length]}` }, h('div.perk-icon', glyph(p.icon)), h('b', p.title), h('span', p.text)))),
+      inviteCard(d.invite),
       st.active
         ? h('div.card', h('div.card-head', tile('🚀', 'Configuración', 'sm'), h('div.grow', h('h3', 'Ya puedes usar'), h('p', 'Configúralo en estos apartados'))),
           h('div.prem-mods', premiumMods.map((m) => {
@@ -1970,6 +1999,8 @@
             h('div.prem-links', h('button.btn.primary', { onclick: grant(false) }, '⭐ Dar Premium'), h('button.btn', { onclick: grant(true) }, 'Quitar'))),
           h('div.card.limit-admin', h('div.card-head', tile('👥', 'Configuración', 'sm'), h('div.grow', h('h3', `Máximo del plan gratis · ${fmtNum(d.limit.max)}`), h('p', 'Los tuyos, los Premium y los que ya tenían ASTRIX no tienen máximo'))),
             fld('Quitar el máximo a', lsel), h('button.btn.primary', { onclick: setFree(null, true) }, 'Quitar máximo'), lrows),
+          h('div.card', h('div.card-head', tile('🎁', 'Configuración', 'sm'), h('div.grow', h('h3', `Servidores traídos con enlace · ${d.invites.length}`), h('p', 'Cada uno que cuenta da 7 días de Premium a quien lo trajo'))),
+            d.invites.length ? h('div.code-list', d.invites.map((x) => h('div.code-row', h('b.grow', { translate: 'no' }, `${x.name} ← ${x.from}`), h(`span.badge${x.state === 'ok' ? '.ok' : ''}`, INVITE_STATE[x.state]?.[0] || 'En camino')))) : h('p.muted', 'Ninguno todavía.')),
           h('div.card', h('div.card-head', tile('⭐', 'Configuración', 'sm'), h('div.grow', h('h3', `Servidores Premium · ${d.servers.filter((x) => x.active).length}`))),
             d.servers.length ? d.servers.map((x) => h('div.code-row', h('b.grow', x.name || x.guildId), h(`span.badge${x.active ? '.ok' : ''}`, x.active ? (x.lifetime ? 'Para siempre' : `Hasta ${new Date(x.until).toLocaleDateString(LOC())}`) : 'Caducado'))) : h('p.muted', 'Ningún servidor todavía.'))))));
     const list = h('div.code-list', d.codes.map(codeRow));
