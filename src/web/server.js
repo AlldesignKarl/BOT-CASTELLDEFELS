@@ -1103,8 +1103,10 @@ function createApp() {
       shop: await premiumMod.shop(),
       creator: await premiumMod.isOwner(client, req.session.user.id).catch(() => false),
       announceChannel: await premiumMod.announceChannel(req.guild.id),
-      invite: await invites.view(req.guild.id, premiumMod.panelUrl() || `${req.protocol}://${req.get('host')}`).catch(() => null),
     });
+  });
+  api.get('/guilds/:guildId/invite', guildAccess, async (req, res) => {
+    try { res.json(await invites.view(req.guild.id, premiumMod.panelUrl() || `${req.protocol}://${req.get('host')}`)); } catch (e) { console.error('[invitaciones]', e?.message || e); res.status(500).json({ error: 'No se ha podido cargar tu enlace. Prueba otra vez en un momento.' }); }
   });
   const redeemLimit = rateLimit({ windowMs: 15 * 60_000, limit: 10, keyGenerator: (req) => req.session.user?.id || ipKeyGenerator(req.ip) });
   api.post('/guilds/:guildId/premium/redeem', redeemLimit, guildAccess, async (req, res) => {

@@ -210,7 +210,7 @@
     documents: ['idcard', '56,189,248'], economy: ['coins', '255,176,32'], pda: ['idcard', '56,189,248'], erlc: ['siren', '56,189,248'],
     'd-sanctions': ['scales', '255,176,32'], 'd-blacklist': ['ban', '244,63,94'], 'd-tickets': ['tickets', '56,189,248'], 'd-documents': ['idcard', '56,189,248'], 'd-economy': ['coins', '255,176,32'], 'd-ratings': ['star', '255,176,32'],
     'd-promotions': ['staff', '168,85,247'], 'd-inactivity': ['hourglass', '148,163,184'], 'd-giveaways': ['giveaway', '236,72,153'], 'd-donors': ['donations', '56,189,248'], 'd-requests': ['gear', '148,163,184'], 'd-roleRequests': ['mask', '168,85,247'], 'd-forms': ['rules', '255,176,32'],
-    'lista-negra': ['ban', '244,63,94'], cmdlist: ['help', '59,130,246'], team: ['staff', '168,85,247'], creator: ['trophy', '255,176,32'], mando: ['rocket', '168,127,255'], finder: ['scan', '96,165,250'],
+    'lista-negra': ['ban', '244,63,94'], cmdlist: ['help', '59,130,246'], team: ['staff', '168,85,247'], creator: ['trophy', '255,176,32'], mando: ['rocket', '168,127,255'], gana: ['giveaway', '255,176,32'], finder: ['scan', '96,165,250'],
   };
   /** Cabecera de una página del panel, con su objeto 3D a la derecha. */
   const heroBox = (key, title, text, tools = null, pill = null) => {
@@ -442,7 +442,7 @@
   const NEWS = {
     id: '2026-12-29', until: Date.UTC(2027, 1, 15),
     items: [
-      ['🎁', 'Gana Premium gratis', 'Pasa tu enlace: 7 días por cada servidor que añada ASTRIX. Está en tu panel, en ASTRIX Premium.'],
+      ['🎁', 'Gana Premium gratis', 'Pasa tu enlace: 7 días por cada servidor que añada ASTRIX. Está en tu panel, en «Gana Premium».'],
       ['💣', 'Antinuke más completo', 'También frena silenciar en masa, renombrar canales y roles, borrar emojis y quitar el AutoMod.'],
       ['🧬', 'Raids lentos', 'Caza cuentas hechas en serie aunque entren poco a poco, sin cerrar la puerta a los demás.'],
       ['🔑', 'Claves a salvo', 'Si alguien pega el token de un bot o un webhook en un chat, se borra al momento.'],
@@ -993,6 +993,7 @@
 
     const list = h('nav.side-scroll', { 'aria-label': 'Menú' },
       row('donate', 'Donaciones', 'donaciones donar apoyar astrix', G.supporter ? h('span.don-badge.mini', { style: `--dc:${G.supporter.color}` }, G.supporter.name) : h('span.side-pill', 'Apoyar')),
+      row('gana', 'Gana Premium', 'gana premium gratis enlace invitar traer servidores promocionar regalo', h('span.side-pill.gold', 'Gratis')),
       // En otra pestaña: así no se pierde lo que se esté cambiando en el panel
       h('a.side-link', { href: '/inicio', target: '_blank', rel: 'noopener', 'data-search': 'web de astrix pagina inicio presentacion', onclick: closeSide },
         ico('web'), h('span.side-name', 'Web de ASTRIX'), h('span.side-out', ico('out'))),
@@ -1022,7 +1023,7 @@
 
     const main = h('main.main');
     const openSide = () => { sidebar.classList.add('open'); overlay.classList.add('show'); };
-    const isMod = !['overview', 'cmdlist', 'premium', 'creator', 'mando', 'finder', 'team', 'donate', 'templates', 'lista-negra'].includes(state.page) && !state.page.startsWith('d-');
+    const isMod = !['overview', 'cmdlist', 'premium', 'gana', 'creator', 'mando', 'finder', 'team', 'donate', 'templates', 'lista-negra'].includes(state.page) && !state.page.startsWith('d-');
     const tab = (icon, label, active, onclick) => h(`button.tab${active ? '.active' : ''}`, { onclick, 'aria-label': label }, h('span.ti', ico(icon)), h('span.tl', label));
     const tabbar = h('nav.tabbar',
       tab('overview', 'Inicio', state.page === 'overview', () => go(`#/g/${G.guild.id}`)),
@@ -1044,6 +1045,7 @@
     if (state.page === 'overview') return renderOverview(main);
     if (state.page === 'cmdlist') return renderCommands(main);
     if (state.page === 'premium') return renderPremium(main);
+    if (state.page === 'gana') return renderInvite(main);
     if (state.page === 'donate') return renderDonate(main);
     if (state.page === 'team') return renderTeam(main);
     if (state.page === 'templates') return renderTemplates(main);
@@ -1811,11 +1813,15 @@
 
   // ───────── Gana Premium trayendo servidores ─────────
   const INVITE_STATE = { ok: ['+7 días', '.ok'], gone: ['Quitaron ASTRIX', ''], late: ['No cuenta', ''] };
-  function inviteCard(v) {
-    if (!v) return null;
+  /** Página «Gana Premium»: el enlace del servidor, cómo funciona y textos listos para pasarlo. */
+  async function renderInvite(main) {
+    const G = state.guild;
+    main.append(crumbs('Panel', 'Gana Premium'), h('div.loader', h('div.spinner'), 'Cargando…'));
+    let v;
+    try { v = await api('GET', `/guilds/${G.guild.id}/invite`); } catch (e) { main.lastChild.replaceWith(h('div.callout.danger', h('div.callout-icon', '⚠️'), h('div', e.message))); return; }
     const copy = (text, done) => async (e) => {
-      const b = e.currentTarget;
-      try { await navigator.clipboard.writeText(text); toast(done, 'ok'); } catch { const r = document.createRange(); r.selectNodeContents(b.closest('.inv').querySelector('.mw-url')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Copia el enlace que se ha marcado', 'error'); }
+      const box = e.currentTarget.closest('.inv-text, .inv-link').querySelector('.inv-copy');
+      try { await navigator.clipboard.writeText(text); toast(done, 'ok'); } catch { const r = document.createRange(); r.selectNodeContents(box); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Tu navegador no deja copiar. Está marcado: cópialo a mano', 'error'); }
     };
     const step = (n, t, d) => h('div.inv-step', h('span.x-num', { translate: 'no' }, n), h('b', t), h('span', d));
     const fact = (n, t) => h('div', h('b', { translate: 'no' }, fmtNum(n)), h('span', t));
@@ -1824,17 +1830,40 @@
       const [text, cls] = INVITE_STATE[x.state] || [left > 0 ? (left === 1 ? 'Falta 1 día' : `Faltan ${left} días`) : x.people !== null ? `Tiene ${x.people} de ${v.people} personas` : 'Se está comprobando', ''];
       return h('div.code-row', h('span.grow', `Servidor del ${new Date(x.at).toLocaleDateString(LOC())}`), h(`span.badge${cls}`, text));
     };
-    return h('div.card.inv', h('div.card-head', tile('🎁', 'Configuración', 'sm'), h('div.grow', h('h3', 'Gana Premium gratis'), h('p', '7 días por cada servidor que traigas. Se suman.'))),
-      h('div.mw-row', h('code.mw-url', v.url),
-        h('button.btn.small.primary', { onclick: copy(v.url, 'Enlace copiado') }, '📋 Copiar enlace'),
-        h('button.btn.small', { onclick: copy(`🛡️ Uso ASTRIX para proteger mi servidor de raids, nukes y estafas. Es gratis y se configura desde la web:\n${v.url}`, 'Mensaje copiado') }, 'Copiar con mensaje')),
-      h('div.inv-steps',
-        step('01', 'Pasa tu enlace', 'A dueños de otros servidores, solo donde te dejen.'),
-        step('02', 'Añaden ASTRIX', 'Desde tu enlace y en un servidor que no lo haya tenido.'),
-        step('03', 'Ganas 7 días', 'A los 3 días, si lo mantienen y tienen 10 personas.')),
-      h('div.inv-facts', fact(v.ok, 'Conseguidos'), fact(v.wait, 'En camino'), fact(v.ok * v.days, 'Días ganados')),
-      v.list.length ? h('div.code-list', v.list.map(line)) : null,
-      h('p.help.muted', 'No cuentan tus propios servidores, los bots ni las cuentas de menos de un mes.'));
+    // Los textos se copian en el idioma en que se está viendo el panel
+    const en = LOC().startsWith('en');
+    const texts = en ? [
+      ['Para un canal de Discord', `🛡️ **Protect your server with ASTRIX**\n• Stops raids and nukes, and bans whoever starts them\n• Catches scams and fake links\n• Verification, tickets, logs and moderation\n\nIt’s free and you set it up from the web:\n${v.url}`],
+      ['Para el dueño de un servidor', `Hi! I use ASTRIX to protect my server from raids and scams. It’s free and takes a couple of minutes to set up. Have a look, in case it’s useful for yours: ${v.url}`],
+      ['Para la descripción de un vídeo', `My Discord server’s security bot 🛡️ Free: ${v.url}\n#discord #discordbot #roleplay`],
+    ] : [
+      ['Para un canal de Discord', `🛡️ **Protege tu servidor con ASTRIX**\n• Frena raids y nukes, y banea a quien los hace\n• Caza estafas y enlaces falsos\n• Verificación, tickets, registros y moderación\n\nEs gratis y se configura desde la web:\n${v.url}`],
+      ['Para el dueño de un servidor', `¡Buenas! Uso ASTRIX para proteger mi servidor de raids y estafas. Es gratis y se pone en un par de minutos. Échale un ojo por si te sirve para el tuyo: ${v.url}`],
+      ['Para la descripción de un vídeo', `El bot de seguridad de mi servidor de Discord 🛡️ Gratis: ${v.url}\n#discord #discordbot #roleplay`],
+    ];
+    const rule = (icon, t, d) => h('div.inv-rule', tile(icon, 'Configuración', 'sm'), h('div', h('b', t), h('span', d)));
+    main.lastChild.replaceWith(h('div.inv',
+      heroBox('gana', 'Gana Premium gratis', 'Pasa tu enlace a otros servidores. Por cada uno que añada ASTRIX, este servidor gana 7 días de Premium.', null, h('span.hero-pill', window.AstrixIcon('premium'), '+7 días por servidor')),
+      h('div.card.inv-link', h('div.card-head', tile('🔗', 'Configuración', 'sm'), h('div.grow', h('h3', 'Tu enlace'), h('p', 'Es solo de este servidor. Quien lo abre ve la web de ASTRIX y lo añade desde ahí.'))),
+        h('div.mw-row', h('code.mw-url.inv-copy', { translate: 'no' }, v.url), h('button.btn.primary', { onclick: copy(v.url, 'Enlace copiado') }, '📋 Copiar enlace')),
+        h('div.inv-facts', fact(v.ok, 'Conseguidos'), fact(v.wait, 'En camino'), fact(v.ok * v.days, 'Días ganados'))),
+      h('div.card', h('div.card-head', tile('💡', 'Configuración', 'sm'), h('div.grow', h('h3', 'Cómo funciona'), h('p', 'Los días son para ti, que eres quien invita.'))),
+        h('div.inv-steps',
+          step('01', 'Pasa tu enlace', 'A dueños de otros servidores, por Discord o en tus redes.'),
+          step('02', 'Añaden ASTRIX', 'Desde tu enlace y en un servidor que no lo haya tenido.'),
+          step('03', 'Ganas 7 días', 'A los 3 días se suman solos y te llega un mensaje privado.'))),
+      h('div.card', h('div.card-head', tile('📣', 'Configuración', 'sm'), h('div.grow', h('h3', 'Mensajes listos para copiar'), h('p', 'Ya llevan tu enlace. Publícalos solo donde te dejen.'))),
+        h('div.inv-texts', texts.map(([t, text]) => h('div.inv-text', h('b', t), h('pre.inv-copy', { translate: 'no' }, text), h('button.btn.small', { onclick: copy(text, 'Mensaje copiado') }, '📋 Copiar')))),
+        h('div.inv-img', h('img', { src: '/banner/astrix.gif', alt: '', loading: 'lazy' }), h('div.grow', h('b', 'Imagen para acompañar'), h('span', 'El logo de ASTRIX en movimiento, para subirlo con el mensaje.')),
+          h('a.btn.small', { href: '/banner/astrix.gif', download: 'astrix.gif' }, window.AstrixIcon('download'), 'Descargar'))),
+      h('div.card', h('div.card-head', tile('📋', 'Configuración', 'sm'), h('div.grow', h('h3', 'Servidores que has traído'), h('p', 'Aquí ves cuáles cuentan ya y cuánto les falta a los demás.'))),
+        v.list.length ? h('div.code-list', v.list.map(line)) : h('p.muted', 'Todavía ninguno. Saldrán aquí en cuanto alguien añada ASTRIX con tu enlace.')),
+      h('div.card', h('div.card-head', tile('✅', 'Configuración', 'sm'), h('div.grow', h('h3', 'Qué servidores cuentan'))),
+        h('div.inv-rules',
+          rule('👥', 'Con 10 personas o más', 'Sin contar bots ni cuentas de menos de un mes.'),
+          rule('⏳', 'Que lo mantengan 3 días', 'Si quitan ASTRIX antes, no cuenta.'),
+          rule('👑', 'De otro dueño', 'Tus propios servidores no cuentan.'),
+          rule('🎯', 'Una vez cada uno', 'Solo si nunca habían tenido ASTRIX.')))));
   }
 
   const PERK_TONES = ['255,190,70', '96,165,250', '56,211,238', '46,229,143', '255,176,32', '232,121,249', '167,139,250', '125,180,255', '255,140,90', '255,214,80', '244,114,182'];
@@ -1875,7 +1904,8 @@
           h('img', { src: '/brand-logo-gold', alt: '', draggable: 'false', onerror: (e) => { e.currentTarget.replaceWith(window.AstrixIcon('premium')); } }))),
       limitCard(d.limit),
       h('div.perks', d.perks.map((p, i) => h('div.perk', { style: `--pc:${PERK_TONES[i % PERK_TONES.length]}` }, h('div.perk-icon', glyph(p.icon)), h('b', p.title), h('span', p.text)))),
-      inviteCard(d.invite),
+      h('div.card.inv-go', tile('🎁', 'Configuración', 'sm'), h('div.grow', h('h3', 'Gana Premium gratis'), h('p.muted', '7 días por cada servidor que traigas. Se suman.')),
+        h('button.btn.primary', { onclick: () => go(`#/g/${G.guild.id}/gana`) }, 'Ver mi enlace')),
       st.active
         ? h('div.card', h('div.card-head', tile('🚀', 'Configuración', 'sm'), h('div.grow', h('h3', 'Ya puedes usar'), h('p', 'Configúralo en estos apartados'))),
           h('div.prem-mods', premiumMods.map((m) => {
