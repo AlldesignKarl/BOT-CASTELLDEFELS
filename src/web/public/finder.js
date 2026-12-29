@@ -23,7 +23,7 @@
     if (!root.isConnected) return;
     const own = (x) => (x.judge === 'ai' ? { translate: 'no' } : {}); // lo que escribe la IA no pasa por el diccionario
     const head = (ic, group, title, sub, extra) => h('div.card-head', tile(ic, group), h('div.grow', h('h3', title), sub ? h('p', sub) : null), extra || null);
-    const ready = (s) => s.on && (!s.key || s.key.has);
+    const ready = (s) => s.on && (!s.key || s.key.optional || s.key.has);
 
     // ───────── Cifras ─────────
     const widget = (title, sub, ic, value, unit, graph, from, to) => h('div.mw',
@@ -225,7 +225,8 @@
     async function keyFlow(s) {
       const input = h('input.input', { type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: s.key.has ? 'Pega la nueva (la de ahora no se enseña)' : 'Pega aquí la clave' });
       const ok = await modal(`Clave de ${s.key.name}`, h('div.mc-form',
-        h('ol.bf-steps', h('li', 'Abre ', h('a', { href: s.key.url, target: '_blank', rel: 'noopener noreferrer', translate: 'no' }, s.key.url.replace('https://', '')), ' y crea una cuenta gratis.'), h('li', 'En «API Keys», copia la clave (empieza por ', h('code', { translate: 'no' }, 'tvly-'), ').'), h('li', 'Pégala aquí y guarda.')),
+        s.key.optional && !s.key.has ? h('p.help', 'Ya funciona sin clave. Con una tuya no compartes límite con nadie y se queda menos veces en pausa.') : null,
+        h('ol.bf-steps', h('li', 'Abre ', h('a', { href: s.key.url, target: '_blank', rel: 'noopener noreferrer', translate: 'no' }, s.key.url.replace('https://', '')), ' y entra con el botón de Google o de GitHub, mejor que con el correo.'), h('li', 'En «API Keys», copia la clave (empieza por ', h('code', { translate: 'no' }, 'tvly-'), ').'), h('li', 'Pégala aquí y guarda.')),
         input, h('p.help', `${s.key.free}. Se guarda cifrada y no se vuelve a enseñar. No la pases por ningún chat.`), s.key.has ? h('p.help', 'Para quitarla, deja la casilla vacía y guarda.') : null), {
         okText: 'Guardar clave', onOk: async () => { d = await api('POST', `${P}/key`, { source: s.id, key: input.value }); },
       });
@@ -236,7 +237,7 @@
     const sources = h('div.card');
     function drawSources() {
       const row = (s) => {
-        const need = s.key && !s.key.has;
+        const need = s.key && !s.key.optional && !s.key.has;
         const k = !s.on ? 'off' : need ? 'key' : s.until || s.error ? 'bad' : s.okAt ? 'ok' : 'idle';
         const label = { off: 'Apagada', key: 'Falta la clave', bad: s.until ? 'En pausa' : 'Con fallos', ok: 'Funciona', idle: 'Sin usar todavía' }[k];
         const sw = h('input', { type: 'checkbox', checked: s.on ? 'checked' : null, 'aria-label': `Usar ${s.name}` });
@@ -245,7 +246,7 @@
           h('div.grow', h('div.bf-sname', h('b', { translate: s.id === 'web' ? 'yes' : 'no' }, s.name), h('span.bf-tag', h('i'), label)), h('p', s.about),
             s.error && s.on ? h('p.bf-err', s.error, s.until ? h('span', ` Se vuelve a probar el ${fmtDate(s.until)}.`) : null) : null,
             h('small', s.at ? h('span', `Última búsqueda: ${ago(s.at).toLowerCase()}`) : null, s.next ? h('span', s.next <= Date.now() + 60_000 ? 'Próxima: en unos minutos' : `Próxima: en ${fmtWait(Math.round((s.next - Date.now()) / 1000))}`) : null, h('span', `Cada ${s.every} h`), s.quota ? h('span', `Hoy: ${s.quota.used} de ${s.quota.max} búsquedas`) : null)),
-          s.key ? h(`button.btn.small${need ? '.primary' : ''}`, { type: 'button', onclick: () => keyFlow(s) }, need ? 'Poner clave gratis' : 'Cambiar clave') : null,
+          s.key ? h(`button.btn.small${need ? '.primary' : ''}`, { type: 'button', onclick: () => keyFlow(s) }, need ? 'Poner clave gratis' : s.key.has ? 'Cambiar clave' : 'Clave (opcional)') : null,
           h('label.switch', sw, h('span')));
       };
       sources.replaceChildren(head('📡', 'Configuración', 'Fuentes', 'Dónde busca. Todas con su acceso público y oficial'), h('ul.bf-sources', d.sources.map(row)),

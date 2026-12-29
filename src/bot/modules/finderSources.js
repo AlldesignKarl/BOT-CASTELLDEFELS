@@ -74,6 +74,28 @@ const lancer = (p) => ({
   extra: p.budget?.minimum ? `${Math.round(p.budget.minimum)}${p.budget.maximum ? `–${Math.round(p.budget.maximum)}` : '+'} ${p.currency?.code || ''}`.trim() : null,
 });
 
+// Tiendas y directorios de bots, y webs donde nadie pide uno
+const SKIP = ['top.gg', 'discordbotlist.com', 'discord.bots.gg', 'discordforge.org', 'github.com', 'youtube.com', 'medium.com', 'wikipedia.org', 'discord.com', 'support.discord.com', 'tiktok.com', 'instagram.com', 'facebook.com', 'linkedin.com', 'apkpure.com', 'play.google.com', 'npmjs.com'];
+const page = (url, title, body, at_, word) => ({ id: url.split('#')[0].slice(0, 400), url, author: null, title: plain(title), body: plain(body), at: time(at_), lang: null, word, place: new URL(url).hostname.replace(/^www\./, '') });
+const isPage = (x) => /^https?:\/\//.test(x.url || '') && URL.canParse(x.url);
+const date = (t) => new Date(t).toISOString().slice(0, 10);
+
+/** Tavily: con clave o sin cuenta, la misma respuesta (docs.tavily.com/documentation/keyless). */
+async function tavily(word, since, headers) {
+  const { d } = await get(`${at('api.tavily.com')}/search`, { method: 'POST', headers, body: { query: word, max_results: 20, start_date: date(since), include_published_date: true, exclude_domains: SKIP } });
+  return (d.results || []).filter(isPage).map((x) => page(x.url, x.title, x.content, x.published_date, word));
+}
+/** You.com sin cuenta (you.com/docs/agents/mcp-server, 100 al día). Sus límites llegan como texto, con un 200. */
+async function you(word, since) {
+  const { d } = await get(`${at('api.you.com')}/mcp/free`, { method: 'POST', headers: { Accept: 'application/json, text/event-stream' }, body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'you-search', arguments: { query: word, count: 50, freshness: `${date(since)}to${date(Date.now())}` } } } });
+  if (d.error || d.result?.isError) {
+    const full = /limit/i.test(d.result?.content?.[0]?.text || d.error?.message || '');
+    throw new SourceError(full ? 'Ha llegado a su límite de búsquedas.' : 'You.com ha contestado con un error.', full ? 'limit' : 'down', full ? Date.now() + HOUR : null);
+  }
+  return (d.result?.structuredContent?.results?.web || []).filter(isPage).filter((x) => { const h = new URL(x.url).hostname; return !SKIP.some((s) => h === s || h.endsWith(`.${s}`)); })
+    .map((x) => page(x.url, x.title, [...new Set([x.description, ...(x.snippets || [])].filter(Boolean))].join('\n'), x.page_age, word));
+}
+
 const SOURCES = {
   bluesky: {
     name: 'Bluesky', site: 'https://bsky.app', every: 3, limit: 300, link: true,
@@ -110,18 +132,24 @@ const SOURCES = {
     },
   },
   web: {
-    name: 'Toda la web', site: 'https://tavily.com', every: 6, limit: 900, link: true, key: { name: 'Tavily', url: 'https://app.tavily.com', free: '1.000 búsquedas gratis al mes, sin tarjeta' },
-    about: 'Foros y comunidades de internet con el buscador Tavily.',
+    name: 'Toda la web', site: 'https://tavily.com', every: 6, limit: 900, link: true, key: { name: 'Tavily', url: 'https://app.tavily.com', free: '1.000 búsquedas gratis al mes, sin tarjeta', optional: true },
+    about: 'Foros y comunidades de internet, sin cuenta: busca con Tavily y, si está al límite, con You.com.',
     rules: 'Cada foro tiene sus normas: léelas antes de contestar y di que ASTRIX es tuyo.',
-    // Como mucho 30 búsquedas al día (caben en las 1.000 gratis del mes); por turnos, para que pasen todas las palabras
+    // Como mucho 30 búsquedas al día; por turnos, para que pasen todas las palabras
     perDay: 30, perRun: 7,
-    find: ({ words, since, budget, key }) => each(words, budget, 400, async (w) => {
-      const { d } = await get(`${at('api.tavily.com')}/search`, { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: {
-        query: w, max_results: 20, start_date: new Date(since).toISOString().slice(0, 10), include_published_date: true,
-        exclude_domains: ['top.gg', 'discordbotlist.com', 'discord.bots.gg', 'github.com', 'youtube.com', 'medium.com', 'wikipedia.org', 'discord.com', 'support.discord.com', 'tiktok.com', 'instagram.com', 'facebook.com', 'linkedin.com', 'apkpure.com', 'play.google.com', 'npmjs.com'],
-      } });
-      return (d.results || []).filter((x) => /^https?:\/\//.test(x.url || '')).map((x) => ({ id: x.url.split('#')[0].slice(0, 400), url: x.url, author: null, title: plain(x.title), body: plain(x.content), at: time(x.published_date), lang: null, word: w, place: new URL(x.url).hostname.replace(/^www\./, '') }));
-    }),
+    // Sin clave, los dos accesos gratuitos cuentan por dirección de internet, y la del alojamiento es compartida: a ratos se llenan
+    find: async ({ words, since, budget, key }) => {
+      let spare = false;
+      const r = await each(words, budget, 400, async (w) => {
+        if (key) return tavily(w, since, { Authorization: `Bearer ${key}` });
+        if (!spare) try { return await tavily(w, since, { 'X-Tavily-Access-Mode': 'keyless' }); } catch { spare = true; }
+        return you(w, since);
+      });
+      if (r.error?.kind !== 'limit') return r;
+      r.calls--; // la que se queda a medias no gasta turno: esa palabra sale la primera la próxima vez
+      if (!key) r.error = r.calls ? null : new SourceError('Los buscadores gratuitos están llenos ahora mismo.', 'limit', Math.max(r.error.until || 0, Date.now() + HOUR));
+      return r;
+    },
   },
   lemmy: {
     name: 'Lemmy', site: 'https://lemmy.world', every: 12, limit: 900, link: true,

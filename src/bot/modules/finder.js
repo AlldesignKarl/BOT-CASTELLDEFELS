@@ -176,7 +176,7 @@ async function search(source, { auto = true, batch = crypto.randomUUID().slice(0
   if (!s) throw new Error('Esa fuente no existe.');
   const now = Date.now(); const cfg = await config(); const st = await db.kvGet(ST + source) || {};
   const key = s.key ? await keyOf(source) : null;
-  if (s.key && !key) throw new Error(`Falta la clave de ${s.key.name}.`);
+  if (s.key && !s.key.optional && !key) throw new Error(`Falta la clave de ${s.key.name}.`);
   if (st.until > now) throw new Error(`${s.name}: ${st.error || 'está en pausa'} Se vuelve a probar solo.`);
   if (!(await db.lock(`finder:${source}`, 90_000))) throw new Error('Ya se está buscando ahí. Espera un momento.');
   const out = { batch, source, at: now, calls: 0, read: 0, added: 0, dropped: 0, repeated: 0, error: null };
@@ -282,7 +282,8 @@ async function analyze({ budget = 25_000 } = {}) {
 // ───────────────────────── Solo, cada pocas horas ─────────────────────────
 // Lo de Freelancer.com hay que refrescarlo cada 24 h como mucho (sus normas), así que nunca espera más de 12
 const gap = (id, cfg) => Math.min(SOURCES[id].strict ? 12 : 24, Math.max(cfg.every, SOURCES[id].every));
-const nextOf = (id, cfg, st) => Math.max((st?.at || 0) + gap(id, cfg) * HOUR, st?.until || 0);
+// Si no quedaban búsquedas, se vuelve a probar en cuanto se pueda, sin esperar la vuelta entera
+const nextOf = (id, cfg, st) => (st?.kind === 'limit' && st.until && SOURCES[id].perDay ? st.until : Math.max((st?.at || 0) + gap(id, cfg) * HOUR, st?.until || 0));
 let lookAt = 0; let cleanAt = 0;
 /** La lanza la tarea programada (bot 24 h, o la web si está apagado). En memoria, para no despertar la base de datos. */
 async function processDue({ budget = 25_000, now = Date.now() } = {}) {
@@ -293,7 +294,7 @@ async function processDue({ budget = 25_000, now = Date.now() } = {}) {
   if (!cfg.on) return null;
   const st = await stateAll(); const end = Date.now() + budget; const batch = crypto.randomUUID().slice(0, 8); let ran = 0;
   for (const id of Object.keys(SOURCES)) {
-    if (cfg.off.includes(id) || nextOf(id, cfg, st[id]) > now || (SOURCES[id].key && !(await keyOf(id)))) continue;
+    if (cfg.off.includes(id) || nextOf(id, cfg, st[id]) > now || (SOURCES[id].key && !SOURCES[id].key.optional && !(await keyOf(id)))) continue;
     if (ran && end - Date.now() < 8_000) { lookAt = now; break; } // las que faltan, en la siguiente vuelta
     await search(id, { batch, budget: Math.max(5_000, end - Date.now() - 5_000) }).catch(() => {});
     ran++;
@@ -325,9 +326,9 @@ async function view() {
   const extra = await db.get(`SELECT COUNT(*) FILTER (WHERE state = 'open' AND (score >= ? OR star = 1)) AS top, COUNT(*) FILTER (WHERE state <> 'dropped' AND score >= ?) AS fit, (SELECT COUNT(*) FROM finder_items WHERE dup_of IS NOT NULL) AS dup FROM finder_items WHERE dup_of IS NULL`, cfg.min, cfg.min);
   const days = Array.from({ length: 30 }, (_, i) => new Date(from + i * DAY).toISOString().slice(0, 10)); const map = new Map(perDay.map((x) => [new Date(Number(x.d) * DAY).toISOString().slice(0, 10), x]));
   const sources = Object.entries(SOURCES).map(([id, s]) => {
-    const has = s.key ? !!hasWeb : true; const on = !cfg.off.includes(id); const x = st[id] || {};
+    const has = !!hasWeb; const can = !s.key || s.key.optional || has; const on = !cfg.off.includes(id); const x = st[id] || {};
     return { id, name: s.name, site: s.site, about: s.about, rules: s.rules, on, key: s.key ? { ...s.key, has } : null, at: x.at || null, okAt: x.okAt || null, error: x.error || null, kind: x.kind || null, until: x.until > now ? x.until : null,
-      quota: s.perDay ? { used: x.day === today() ? x.used || 0 : 0, max: s.perDay } : null, next: cfg.on && on && has ? Math.max(now, nextOf(id, cfg, x)) : null, every: gap(id, cfg) };
+      quota: s.perDay ? { used: x.day === today() ? x.used || 0 : 0, max: s.perDay } : null, next: cfg.on && on && can ? Math.max(now, nextOf(id, cfg, x)) : null, every: gap(id, cfg) };
   });
   return {
     cfg: { ...cfg, defaults: DEFAULTS.words }, choices: { every: EVERY, age: AGES }, sources, blocked: BLOCKED,

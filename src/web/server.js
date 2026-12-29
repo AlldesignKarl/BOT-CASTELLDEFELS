@@ -530,7 +530,10 @@ function createApp() {
     const trap = await trapWatch.report().catch(() => null);
     const st = await link.state().catch(() => null);
     const bot24h = { on: await link.alive().catch(() => false), lastBeat: iso(st?.at), cache: await link.cacheOk().catch(() => false), version: st?.info?.v || null, dm: st?.info?.dm || null, place: require('../where').best(st?.place, st?.info?.at), pop: /^[A-Z]{3}$/.test(st?.info?.at?.pop || '') ? st.info.at.pop : null, popWhy: String(st?.info?.at?.why || '').slice(0, 80) || undefined, ping: Number(st?.info?.ping) || null };
-    res.json({ ok: true, setup, creators, cron, trap, bot24h, site: { main: mainOrigin(), login: await authBase(req).catch(() => null), ...(fixed ? { fixed } : {}) } });
+    // Bot Finder: si «Toda la web» busca o está en pausa (nunca qué ha encontrado)
+    const fw = await require('../database').kvGet('finder:st:web').catch(() => null);
+    const finder = { web: fw ? (fw.error ? fw.kind : 'ok') : null, at: iso(fw?.at), okAt: iso(fw?.okAt) };
+    res.json({ ok: true, setup, creators, cron, trap, bot24h, finder, site: { main: mainOrigin(), login: await authBase(req).catch(() => null), ...(fixed ? { fixed } : {}) } });
   });
 
   // Cifras de la portada: públicas. Vercel las guarda 30 s, así mil visitas cuentan como una
