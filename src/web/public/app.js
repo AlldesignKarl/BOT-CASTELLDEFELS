@@ -6,7 +6,7 @@
   const $app = document.getElementById('app');
   const $toasts = document.getElementById('toasts');
   // Animación del logo (el número sube cuando cambia; ver src/bot/utils/anim.js)
-  const ANIM = { src: '/banner/astrix.webp?v=4', gif: '/banner/astrix.gif?v=4' };
+  const ANIM = { src: '/banner/astrix.webp?v=5', gif: '/banner/astrix.gif?v=5' };
 
   /** Crea un elemento: h('div.clase#id', { attrs }, ...hijos) */
   function h(tag, attrs, ...children) {
