@@ -31,21 +31,25 @@ const fail = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const avatarUrl = (id, hash) => (hash ? `https://cdn.discordapp.com/avatars/${id}/${hash}.${hash.startsWith('a_') ? 'gif' : 'png'}?size=256` : `https://cdn.discordapp.com/embed/avatars/${Number((BigInt(id) >> 22n) % 6n)}.png`);
 
 // ───────── Lo que se ve en los chats (bot 24 h) ─────────
+const health = require('./intelHealth');
 const live = new Map(); // «servidor:bot» → lo visto desde la última vez que se guardó
 let flushedAt = Date.now();
 const INVITE = /discord(?:\.gg|(?:app)?\.com\/invite)\/[\w-]+/i;
 const TRACE = /^\s*at .+[(/].+:\d+:\d+\)?\s*$|Traceback \(most recent call last\)/m;
 
 /** Cada mensaje que ve el bot 24 h. No guarda el texto: solo cuenta. */
+const rec = (gid, id, now = Date.now()) => {
+  const key = `${gid}:${id}`; let x = live.get(key);
+  if (!x && live.size < 500) live.set(key, x = { since: now, msgs: 0, everyone: 0, invites: 0, cmds: {}, open: {}, leaks: {}, flood: null, run: null });
+  return x || null;
+};
 function note(msg, now = Date.now()) {
   const a = msg?.author;
+  if (msg?.guildId && a && !a.bot && !msg.webhookId) return health.person(msg, now);
   if (!msg?.guildId || !a?.bot || a.id === msg.client?.user?.id || (msg.webhookId && !msg.interactionMetadata)) return;
-  const key = `${msg.guildId}:${a.id}`;
-  let x = live.get(key);
-  if (!x) {
-    if (live.size >= 500) return;
-    live.set(key, x = { since: now, msgs: 0, everyone: 0, invites: 0, cmds: {}, open: {}, leaks: {}, flood: null, run: null });
-  }
+  const x = rec(msg.guildId, a.id, now);
+  if (!x) return;
+  health.bot(msg, x, now, rec);
   x.msgs += 1; x.last = now;
   if (msg.mentions?.everyone) x.everyone += 1;
   const e = msg.embeds?.[0];
@@ -71,17 +75,18 @@ function note(msg, now = Date.now()) {
 
 /** Une lo nuevo con lo guardado: 30 días de mensajes, 40 comandos de los últimos 90 días. */
 function mergeActivity(old, x) {
-  const now = x.last; const d = today(now);
+  const now = x.last || x.since; const d = today(now);
   const a = { daily: {}, cmds: {}, open: {}, leaks: {}, flood: null, ...old };
   const y = a.daily[d] || [0, 0, 0];
-  a.daily[d] = [y[0] + x.msgs, y[1] + x.everyone, y[2] + x.invites];
+  if (x.h) a.h = health.merge(a.h, x.h, now);
+  if (x.msgs) a.daily[d] = [y[0] + x.msgs, y[1] + x.everyone, y[2] + x.invites];
   a.daily = Object.fromEntries(Object.entries(a.daily).sort().slice(-30).filter(([k]) => k >= today(now - 30 * DAY)));
   for (const [c, n] of Object.entries(x.cmds)) a.cmds[c] = [(a.cmds[c]?.[0] || 0) + n, now];
   a.cmds = Object.fromEntries(Object.entries(a.cmds).filter(([, v]) => now - v[1] < 90 * DAY).sort((p, q) => q[1][0] - p[1][0]).slice(0, 40));
   for (const [c, n] of Object.entries(x.open)) a.open[c] = [(a.open[c]?.[0] || 0) + n, now];
   Object.assign(a.leaks, x.leaks);
   if (x.flood) a.flood = x.flood;
-  a.last = now;
+  if (x.msgs) a.last = now;
   return a;
 }
 /** Lo guardado, en la forma que usan las reglas. Lo de hace más de 45 días ya no cuenta. */
@@ -93,11 +98,12 @@ function seenOf(a, now = Date.now()) {
     cmds: Object.fromEntries(Object.entries(a.cmds || {}).map(([k, v]) => [k, v[0]])),
     open: Object.fromEntries(Object.entries(a.open || {}).filter(([, v]) => fresh(v[1])).map(([k, v]) => [k, v[0]])),
     leaks: Object.fromEntries(Object.entries(a.leaks || {}).filter(([, t]) => fresh(t))),
-    flood: fresh(a.flood?.at) ? a.flood : null,
+    flood: fresh(a.flood?.at) ? a.flood : null, run: health.recent(a.h, now),
   };
 }
 
 async function flush({ force = false, now = Date.now() } = {}) {
+  await health.sweep(rec, now);
   if (!live.size || (!force && now - flushedAt < FLUSH_MS)) return 0;
   flushedAt = now;
   const todo = [...live.entries()];
@@ -463,7 +469,7 @@ async function card(gid, id, { full = false, names = null } = {}) {
       score: Number(s.score), risk: R.riskOf(Number(s.score)), conf: Number(s.conf), confidence: R.confOf(Number(s.conf)), findings: js(s.findings, []), analyzedAt: num(s.analyzed_at),
       perms: R.PERMS.filter(([b1]) => bits & b1).map(([b1, name, danger]) => ({ name, danger, used: audit && b1 !== 8n ? !!(big(audit.used) & b1) : null })) /* «Administrador» no deja rastro propio: no se dice si lo usa */, roles: js(s.roles, []), above: !!Number(s.above),
       joinedAt: num(s.joined_at), firstSeen: num(s.first_seen), addedBy: js(s.added_by, null), hooks: num(s.hooks), actions: audit?.counts || null,
-      activity: { msgs: seen.msgs, days: seen.days, last: seen.last, everyone: seen.everyone, daily: Object.fromEntries(Object.entries(a.daily || {}).map(([d, v]) => [d, v[0]])), cmds: Object.entries(seen.cmds).sort((p, q) => q[1] - p[1]).slice(0, 25) },
+      activity: { msgs: seen.msgs, days: seen.days, last: seen.last, everyone: seen.everyone, run: seen.run?.ans || null, daily: Object.fromEntries(Object.entries(a.daily || {}).map(([d, v]) => [d, v[0]])), cmds: Object.entries(seen.cmds).sort((p, q) => q[1] - p[1]).slice(0, 25) },
     };
   } else if (s) out.leftAt = Number(s.left_at);
   if (full) {
@@ -526,6 +532,7 @@ async function justify(gid, id, rule, { on = true, by = null } = {}) {
 }
 
 module.exports = {
+  edited: (data) => health.edited(data, rec),
   SETTLE_MS, note, flush, scan, joined, left, gone, forget, processDue, report, REPORT_WHY, list, card, outside, overview, justify, isId, avatarUrl,
   _reset() { live.clear(); views.clear(); waiting.clear(); lookAt = 0; cleanAt = 0; flushedAt = Date.now(); }, _live: live,
 };

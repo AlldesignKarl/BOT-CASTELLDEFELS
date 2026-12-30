@@ -114,6 +114,7 @@
         h('details.gx-data.bi-how', h('summary', 'Qué mira ASTRIX y qué no'), h('ul',
           h('li', 'Solo mira: permisos, roles, el registro de auditoría y lo que cada bot escribe a la vista de todos. Nunca prueba a atacarlo ni entra en su código.'),
           h('li', 'Discord no enseña la lista de comandos ni el código de otro bot. Los comandos que salen son los que se han visto usar.'),
+          h('li', 'También mira cómo funciona mientras la gente lo usa: si se queda «pensando», deja de contestar, da errores, tarda, no frena a quien repite o entra en bucle con otro bot.'),
           h('li', 'Un permiso alto no baja la nota por sí solo si se sabe para qué lo usa.'),
           h('li', 'Los demás servidores ven en cuántos sitios está un bot, pero no en cuáles ni quién lo añadió.'))));
       draw(); drawChips(); load();
@@ -177,7 +178,8 @@
       const list = a.cmds.length ? a.cmds.map(([c]) => c) : d.cmds;
       return [
         h('div.card.gx-wide', head('💬', 'Comunidad', 'Lo que escribe', 'Mensajes a la vista en tu servidor, últimos 30 días'), values.some(Boolean) ? el : h('p.gx-empty', 'Aún no se le ha visto escribir. Se cuenta desde que ASTRIX lo vigila.'),
-          list.length ? h('div.bi-proof', h('small', 'Comandos que se le han visto'), list.map((c) => h('span', { translate: 'no' }, `/${c}`))) : null),
+          list.length ? h('div.bi-proof', h('small', 'Comandos que se le han visto'), list.map((c) => h('span', { translate: 'no' }, `/${c}`))) : null,
+          a.run ? h('p.bf-note', icon('schedule'), h('span', `Ha contestado a ${n(a.run.n)} comandos. La respuesta más lenta tardó ${(a.run.max / 1000).toFixed(1).replace('.', ',')} s.`)) : null),
         h('div.card.gx-side', head('📜', 'Eventos', 'Lo que cambia', 'Según el registro de auditoría'), does.length ? act : h('p.gx-empty', d.here.actions ? 'Nada en los registros recientes.' : 'ASTRIX no puede leer el registro de auditoría de este servidor.')),
       ];
     }

@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const { AttachmentBuilder, ButtonStyle, MessageFlags } = require('discord.js');
 const db = require('../../database');
+const brand = require('../../brand');
 const { getConfig, modules } = require('../../config');
 const { makeEmbed, fill, userVars, reply, respond } = require('../utils/embeds');
 const {
@@ -249,6 +250,7 @@ async function handle(interaction, action) {
 
 // ═════════════════════════ PREGUNTAS + REVISIÓN DEL STAFF ═════════════════════════
 const PER_PAGE = 5; // Discord admite 5 casillas por formulario
+const AI = 'ia'; // quién revisó la solicitud, cuando ha sido la IA sola
 const DRAFT_TTL = 60 * 60_000;
 const APP_TTL = 60 * 86_400_000;
 const appKey = (gid, uid) => `vapp:${gid}:${uid}`;
@@ -295,7 +297,7 @@ async function startQuestions(interaction, cfg) {
     const sent = await user.send(intro).catch(() => null);
     if (sent) {
       return respond(interaction, {
-        embeds: [makeEmbed(cfg, { title: '📩 Mira tus mensajes privados', description: 'Te he enviado las preguntas por privado. Cuando las termines, el staff las revisará.', color: '#22C55E', footer: false })],
+        embeds: [makeEmbed(cfg, { title: '📩 Mira tus mensajes privados', description: 'Te he enviado las preguntas por privado. Cuando las termines, se revisarán.', color: '#22C55E', footer: false })],
         components: [row(linkButton(`https://discord.com/channels/@me/${sent.channelId}`, 'Ir a las preguntas', '📨'))],
       });
     }
@@ -333,6 +335,9 @@ function clip(text, max) {
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }
 
+/** Quién la revisó: una persona o la IA (con su nota). */
+const who = (app) => (app.reviewer === AI ? `la IA de ${brand.name}${app.grade === undefined ? '' : ` · nota **${String(app.grade).replace('.', ',')}/10**`}` : `<@${app.reviewer}>`);
+
 /** Mensaje que ve el staff con todas las respuestas. */
 function reviewPayload(cfg, app, extra = {}) {
   const c = cfg.verification;
@@ -346,8 +351,8 @@ function reviewPayload(cfg, app, extra = {}) {
   });
   const st = {
     pending: { color: c.color || '#3B82F6', text: '🕐 **Pendiente de revisión**' },
-    accepted: { color: '#22C55E', text: `✅ **Aceptada** por <@${app.reviewer}> ${app.reviewedAt ? ts(app.reviewedAt, 'R') : ''}` },
-    rejected: { color: '#EF4444', text: `❌ **Rechazada** por <@${app.reviewer}> ${app.reviewedAt ? ts(app.reviewedAt, 'R') : ''}${app.reason ? `\n**Motivo:** ${clip(app.reason, 500)}` : ''}` },
+    accepted: { color: '#22C55E', text: `✅ **Aceptada** por ${who(app)} ${app.reviewedAt ? ts(app.reviewedAt, 'R') : ''}` },
+    rejected: { color: '#EF4444', text: `❌ **Rechazada** por ${who(app)} ${app.reviewedAt ? ts(app.reviewedAt, 'R') : ''}${app.reason ? `\n**Motivo:** ${clip(app.reason, 500)}` : ''}` },
     left: { color: '#64748B', text: '🚪 **Ya no está en el servidor**' },
   }[app.status] || { color: c.color, text: '' };
   const embed = makeEmbed(cfg, {
@@ -360,7 +365,8 @@ function reviewPayload(cfg, app, extra = {}) {
   });
   const components = app.status === 'pending'
     ? [row(button(`vq:accept:${app.userId}`, 'Aceptar', ButtonStyle.Success, '✅'), button(`vq:reject:${app.userId}`, 'Rechazar', ButtonStyle.Danger, '✖️'))]
-    : [];
+    // Lo que rechaza la IA lo puede corregir el staff
+    : app.status === 'rejected' && app.reviewer === AI ? [row(button(`vq:accept:${app.userId}`, 'Aceptar igualmente', ButtonStyle.Secondary, '✅'))] : [];
   const payload = { embeds: [embed], components, ...extra };
   if (truncated && extra.withFile) {
     const txt = app.questions.map((q, i) => `${i + 1}. ${q}\n${app.answers[i] || '(sin respuesta)'}\n`).join('\n');
@@ -420,15 +426,86 @@ async function submitApplication(interaction, cfg, guild, member, draft) {
   await db.kvDel(draftKey(guild.id, user.id));
   // La IA da su opinión debajo de la solicitud (en segundo plano: el jugador no espera)
   const aiStaff = require('./aiStaff');
-  aiStaff.later(aiStaff.interviewAdvice(guild.client, guild.id, cfg, app));
+  const auto = c.aiReview && await require('./ai').usable(guild.id, cfg);
   const err = await setRole(guild, member, c.pendingRole, true, 'Solicitud de verificación enviada');
   if (err) console.error('[verificacion]', err);
   await logVerification(guild, `📨 <@${user.id}> (\`${user.tag}\`) ha enviado su solicitud de verificación → ${msg.url}`, '#3B82F6');
+  // Después de poner el rol de espera: si la IA decide sola, lo quita ella
+  aiStaff.later(aiStaff.interviewAdvice(guild.client, guild.id, cfg, app, auto ? { min: c.aiMin, decide: (r) => aiDecision(guild, cfg, app, r) } : {}));
   const done = {
-    embeds: [makeEmbed(cfg, { title: '📨 ¡Solicitud enviada!', description: `Tus respuestas ya están en manos del staff de **${guild.name}**. Te avisaremos por privado en cuanto la revisen. 🙌`, color: '#22C55E', footer: false })],
+    embeds: [makeEmbed(cfg, { title: '📨 ¡Solicitud enviada!', description: auto ? `Tus respuestas para **${guild.name}** se están corrigiendo ahora mismo. En un momento te llegará el resultado por privado. 🙌` : `Tus respuestas ya están en manos del staff de **${guild.name}**. Te avisaremos por privado en cuanto la revisen. 🙌`, color: '#22C55E', footer: false })],
     components: [],
   };
   return interaction.isFromMessage?.() ? interaction.update(done) : respond(interaction, done);
+}
+
+/**
+ * Acepta o rechaza una solicitud: roles, aviso por privado, registro y ficha guardada. `by`: quien la revisa; sin él, la IA.
+ * Devuelve los problemas que haya habido (roles que no se pueden dar…).
+ */
+async function review(guild, cfg, app, { accept, by = null, reason = '', grade }) {
+  const c = cfg.verification;
+  const target = app.userId;
+  const member = await guild.members.fetch({ user: target, force: true }).catch(() => null);
+  const user = member?.user || await guild.client.users.fetch(target).catch(() => null);
+  const errors = [];
+  app.reviewer = by?.id || AI;
+  app.reviewedAt = Date.now();
+  if (by) delete app.grade; else app.grade = grade;
+  const name = by ? by.tag : `la IA de ${brand.name}`;
+
+  if (accept) {
+    delete app.reason;
+    if (!member) {
+      app.status = 'left';
+    } else {
+      app.status = 'accepted';
+      for (const e of [
+        await giveRoles(guild, member, c.verifiedRoles, `Solicitud aceptada por ${name}`),
+        await setRole(guild, member, c.unverifiedRole, false, 'Verificación completada'),
+        await setRole(guild, member, c.pendingRole, false, 'Solicitud revisada'),
+      ]) if (e) errors.push(e);
+      await db.kvDel(coolKey(guild.id, target));
+      if (user) await dm(user, buildDm(member, guild, { ...cfg, verification: { ...c, captcha: 'questions' } }));
+      await logVerification(guild, `✅ Solicitud de <@${target}> **aceptada** por ${who(app)}.`, '#22C55E');
+    }
+  } else {
+    app.status = 'rejected';
+    app.reason = reason;
+    const e = await setRole(guild, member, c.pendingRole, false, 'Solicitud rechazada');
+    if (e) errors.push(e);
+    const until = c.retryHours > 0 ? Date.now() + c.retryHours * 3_600_000 : 0;
+    if (until) await db.kvSet(coolKey(guild.id, target), until, c.retryHours * 3_600_000);
+    if (user && member) {
+      const button = c.buttonLabel || 'Verificarme';
+      await dm(user, { embeds: [makeEmbed(cfg, {
+        title: '❌ Solicitud rechazada',
+        description: `${fill(c.rejectMessage, userVars(member, guild, cfg))}${by ? '' : `\n\n**Nota:** ${String(grade).replace('.', ',')}/10 (hace falta un ${c.aiMin})`}${reason ? `\n\n**Motivo:** ${reason}` : ''}\n\n${until ? `Podrás volver a intentarlo ${ts(until, 'R')} pulsando **${button}** en el servidor.` : `Puedes volver a intentarlo cuando quieras pulsando **${button}** en el servidor.`}`,
+        color: '#EF4444',
+        thumbnail: guild.iconURL({ size: 128 }),
+      })] });
+    }
+    await logVerification(guild, `❌ Solicitud de <@${target}> **rechazada** por ${who(app)}.${reason ? `\n**Motivo:** ${clip(reason, 300)}` : ''}`, '#EF4444');
+  }
+  await db.kvSet(appKey(guild.id, target), app, APP_TTL);
+  return errors;
+}
+
+/** La IA ha puesto nota y decide sola. Devuelve cómo queda la solicitud, o null si alguien del staff se ha adelantado. */
+async function aiDecision(guild, cfg, sent, { ok, grade, reason }) {
+  const key = `vqreview:${guild.id}:${sent.userId}`;
+  if (!(await db.lock(key, 30_000))) return null;
+  try {
+    const app = await db.kvGet(appKey(guild.id, sent.userId));
+    if (app?.status !== 'pending' || app.messageId !== sent.messageId) return null;
+    const errors = await review(guild, cfg, app, { accept: ok, grade, reason: ok ? '' : reason });
+    const channel = await getTextChannel(guild, app.channelId);
+    await channel?.messages.edit(app.messageId, { ...reviewPayload(cfg, app), ...(errors.length ? { content: `⚠️ ${errors[0]}` } : {}) }).catch((e) => console.error('[verificacion] solicitud', e.message));
+    if (errors.length) console.error('[verificacion]', errors.join(' | '));
+    return app.status;
+  } finally {
+    await db.kvDel(key).catch(() => {});
+  }
 }
 
 /** Botones y formularios de las preguntas (en privado o en el servidor) y la revisión del staff. */
@@ -474,7 +551,9 @@ async function handleQuestions(interaction, action, args, ctx = {}) {
   const target = /^\d{16,21}$/.test(args[0] || '') ? args[0] : null;
   const app = target ? await db.kvGet(appKey(guild.id, target)) : null;
   if (!app) return reply.error(interaction, 'No encuentro esta solicitud (puede que sea muy antigua).');
-  if (app.status !== 'pending') return reply.info(interaction, 'Esta solicitud ya fue revisada.');
+  // Un rechazo de la IA se puede corregir desde su propio mensaje (si no ha enviado otra después)
+  const undo = action === 'accept' && app.status === 'rejected' && app.reviewer === AI && (!interaction.message?.id || interaction.message.id === app.messageId);
+  if (app.status !== 'pending' && !undo) return reply.info(interaction, 'Esta solicitud ya fue revisada.');
 
   if (action === 'reject') {
     return interaction.showModal(buildModal(`vq:rejectmodal:${target}`, 'Rechazar solicitud', [
@@ -484,44 +563,7 @@ async function handleQuestions(interaction, action, args, ctx = {}) {
   // Que dos personas del staff no la revisen a la vez
   if (!(await db.lock(`vqreview:${guild.id}:${target}`, 30_000))) return reply.info(interaction, 'Otra persona del staff la está revisando ahora mismo.');
   try {
-    const member = await guild.members.fetch({ user: target, force: true }).catch(() => null);
-    const user = member?.user || await interaction.client.users.fetch(target).catch(() => null);
-    const vars = userVars(member, guild, cfg);
-    app.reviewer = interaction.user.id;
-    app.reviewedAt = Date.now();
-    const errors = [];
-
-    if (action === 'accept') {
-      if (!member) {
-        app.status = 'left';
-      } else {
-        app.status = 'accepted';
-        for (const e of [
-          await giveRoles(guild, member, c.verifiedRoles, `Solicitud aceptada por ${interaction.user.tag}`),
-          await setRole(guild, member, c.unverifiedRole, false, 'Verificación completada'),
-          await setRole(guild, member, c.pendingRole, false, 'Solicitud revisada'),
-        ]) if (e) errors.push(e);
-        if (user) await dm(user, buildDm(member, guild, { ...cfg, verification: { ...c, captcha: 'questions' } }));
-        await logVerification(guild, `✅ Solicitud de <@${target}> **aceptada** por <@${interaction.user.id}>.`, '#22C55E');
-      }
-    } else {
-      app.status = 'rejected';
-      app.reason = getModalValue(interaction, 'reason') || '';
-      const e = await setRole(guild, member, c.pendingRole, false, 'Solicitud rechazada');
-      if (e) errors.push(e);
-      const until = c.retryHours > 0 ? Date.now() + c.retryHours * 3_600_000 : 0;
-      if (until) await db.kvSet(coolKey(guild.id, target), until, c.retryHours * 3_600_000);
-      if (user && member) {
-        await dm(user, { embeds: [makeEmbed(cfg, {
-          title: '❌ Solicitud rechazada',
-          description: `${fill(c.rejectMessage, vars)}${app.reason ? `\n\n**Motivo:** ${app.reason}` : ''}\n\n${until ? `Podrás volver a intentarlo ${ts(until, 'R')} pulsando **${c.buttonLabel || 'Verificarme'}** en el servidor.` : `Puedes volver a intentarlo cuando quieras pulsando **${c.buttonLabel || 'Verificarme'}** en el servidor.`}`,
-          color: '#EF4444',
-          thumbnail: guild.iconURL({ size: 128 }),
-        })] });
-      }
-      await logVerification(guild, `❌ Solicitud de <@${target}> **rechazada** por <@${interaction.user.id}>.${app.reason ? `\n**Motivo:** ${clip(app.reason, 300)}` : ''}`, '#EF4444');
-    }
-    await db.kvSet(appKey(guild.id, target), app, APP_TTL);
+    const errors = await review(guild, cfg, app, { accept: action === 'accept', by: interaction.user, reason: action === 'accept' ? '' : getModalValue(interaction, 'reason') || '' });
     const updated = reviewPayload(cfg, app);
     if (interaction.isFromMessage?.() || interaction.isButton()) await interaction.update(updated);
     else await respond(interaction, updated);

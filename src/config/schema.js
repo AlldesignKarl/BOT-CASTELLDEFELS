@@ -265,6 +265,8 @@ const modules = [
       { key: 'reviewChannel', type: 'channel', label: 'Canal donde llegan las respuestas (solo staff)', default: null },
       { key: 'reviewRoles', type: 'roles', label: 'Roles que pueden aceptar o rechazar (vacío = staff)', default: [] },
       { key: 'mentionReviewers', type: 'boolean', label: 'Mencionar a esos roles con cada solicitud nueva', default: false },
+      { key: 'aiReview', type: 'boolean', label: 'Que la IA acepte o rechace sola según la nota', default: false, help: 'Corrige cada solicitud del 0 al 10: si llega a la nota mínima entra, y si no, se rechaza con el motivo. Necesita la IA de ASTRIX encendida (Premium). Si la IA falla o alguien intenta engañarla, decide el staff.' },
+      { key: 'aiMin', type: 'number', label: 'Nota mínima para entrar', default: 7, min: 1, max: 10, help: 'Con esa nota justa también entra.' },
       { key: 'pendingRole', type: 'role', label: 'Rol mientras espera la revisión (opcional)', default: null },
       { key: 'acceptMessage', type: 'string', label: 'Mensaje privado al aceptar', default: '✅ ¡Tu solicitud en **{server}** ha sido **aceptada**! Ya tienes acceso. Bienvenido/a.', max: 500 },
       { key: 'rejectMessage', type: 'string', label: 'Mensaje privado al rechazar', default: '❌ Tu solicitud en **{server}** ha sido **rechazada**.', max: 500 },
@@ -602,7 +604,7 @@ const modules = [
       { key: 'channel', type: 'channel', label: 'Canal de avisos', default: null, help: 'Si no eliges ninguno, se usa el de alertas de seguridad.' },
       { key: 'notifyNew', type: 'boolean', label: 'Avisar cuando entre un bot nuevo', default: true },
       { key: 'notifyRisk', type: 'boolean', label: 'Avisar de problemas graves confirmados', default: true, help: 'Solo avisa si se ha visto tal cual y siempre enseña la prueba. Nunca por una sospecha.' },
-      { key: 'report', type: 'boolean', label: 'Publicar el informe de vulnerabilidades en los registros', default: true, help: 'Un mensaje con los problemas de los bots de tu servidor. Sale la primera vez y cuando algo cambia, como mucho uno al día.' },
+      { key: 'report', type: 'boolean', label: 'Publicar el informe de vulnerabilidades en los registros', default: true, help: 'Un mensaje con los problemas de los bots de tu servidor: permisos de más, si se cuelgan, si dan errores… Sale la primera vez y cuando algo cambia, como mucho uno al día.' },
       { key: 'reportChannel', type: 'channel', label: 'Canal del informe', default: null, help: 'Si no eliges ninguno, se usa el canal de registros, siempre que no lo pueda ver todo el mundo.' },
       { key: 'roles', type: 'roles', label: 'Roles que pueden usar /botscan (vacío = staff)', default: [] },
     ],
@@ -700,7 +702,7 @@ const modules = [
 
       { key: 'incidentReports', type: 'boolean', label: 'Informe de la IA para el staff después de un ataque grave', default: true, section: '🧾 Ayuda para el staff' },
       { key: 'reportHelp', type: 'boolean', label: 'Resumen y sanción sugerida en cada reporte (/reportar)', default: true, section: '🧾 Ayuda para el staff', help: 'La IA lo resume y propone una sanción según vuestra normativa. Siempre decide el staff.' },
-      { key: 'interviewHelp', type: 'boolean', label: 'Opinión de la IA en las entrevistas de verificación', default: true, section: '🧾 Ayuda para el staff', help: 'Propone aceptar o rechazar con el motivo. Siempre decide el staff.' },
+      { key: 'interviewHelp', type: 'boolean', label: 'Opinión de la IA en las entrevistas de verificación', default: true, section: '🧾 Ayuda para el staff', help: 'Propone aceptar o rechazar con el motivo. Decide el staff, salvo que en Verificación actives que la IA lo haga sola.' },
       { key: 'panelAssistant', type: 'boolean', label: '«Pregúntale a ASTRIX» en el panel', default: true, section: '🧾 Ayuda para el staff' },
 
       { key: 'askRules', type: 'boolean', label: '/pregunta: dudas sobre la normativa (responde con vuestra normativa)', default: true, section: '🎭 Rol' },

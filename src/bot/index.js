@@ -33,6 +33,18 @@ const MEMORY = Object.fromEntries(['MessageManager', 'ReactionManager', 'Reactio
   'StageInstanceManager', 'ThreadMemberManager', 'AutoModerationRuleManager', 'GuildInviteManager', 'GuildBanManager', 'GuildStickerManager',
   'BaseGuildEmojiManager', 'GuildEmojiManager', 'ApplicationCommandManager'].map((k) => [k, 0]));
 
+/** Una sola vez: la IA decide sola las entrevistas en los servidores del creador (lo pidió así; en los demás lo activa cada uno). */
+async function ownAiReview(client) {
+  const db = require('../database'); const key = 'once:ai-review';
+  if (await db.kvGet(key)) return;
+  for (const guild of client.guilds.cache.values()) {
+    if (!(await require('./modules/creator').isCreator(client, guild.ownerId))) continue;
+    const v = (await loadConfig(guild.id)).verification;
+    if (v.captcha === 'questions' && !v.aiReview) await require('../config').patchModule(guild.id, 'verification', { aiReview: true });
+  }
+  await db.kvSet(key, 1);
+}
+
 function startScheduler(client) {
   // Aviso a Vercel cada minuto: mientras llegue, allí no se hacen las revisiones (ver modules/link.js)
   const v = version();
@@ -155,6 +167,7 @@ async function startBot() {
         await guild.members.fetch().catch((e) => console.warn(`[miembros] ${guild.name}: ${e.message} (¿activaste el intent SERVER MEMBERS?)`));
       }
       startScheduler(c);
+      ownAiReview(c).catch((e) => console.error('[verificacion]', e?.message || e));
     });
 
     client.on(Events.GuildCreate, async (guild) => {
@@ -210,6 +223,8 @@ async function startBot() {
       loadConfig(m.guildId, link.cfgTtl()).then((cfg) => require('./modules/instant').onMessage(client, m, cfg))
         .catch((e) => console.error('[al instante]', e?.message || e));
     });
+    // Los «pensando…» de otros bots: cuánto tardan en contestar (Bot Intelligence). Sin pasar por la memoria de mensajes
+    client.ws.on('MESSAGE_UPDATE', (d) => require('./modules/botIntel').edited(d));
     // Antinuke, bots y permisos al instante (Discord avisa de cada cambio que hace alguien en el servidor)
     on(Events.GuildAuditLogEntryCreate, (entry, guild) => {
       loadConfig(guild.id, link.cfgTtl())

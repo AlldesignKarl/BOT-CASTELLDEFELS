@@ -86,7 +86,7 @@ async function sheet(client, cfg, gid, id, { tab = 'r', page = 0, note = null } 
     }
   } else if (tab === 'a') {
     const a = c.here?.activity;
-    embed.description = a?.msgs ? `💬 **${plural(a.msgs, 'mensaje', 'mensajes')}** en los últimos 30 días\n🗓️ Visto en ${plural(a.days, 'día', 'días')} · la última vez ${ts(a.last, 'R')}\n📣 Con @everyone o @here: ${a.everyone}` : c.here ? 'Aún no le hemos visto escribir en este servidor.' : 'Ese bot no está en este servidor.';
+    embed.description = a?.msgs ? `💬 **${plural(a.msgs, 'mensaje', 'mensajes')}** en los últimos 30 días\n🗓️ Visto en ${plural(a.days, 'día', 'días')} · la última vez ${ts(a.last, 'R')}\n📣 Con @everyone o @here: ${a.everyone}${a.run ? `\n⏱️ Respuestas a comandos: **${a.run.n}** · la más lenta, ${(a.run.max / 1000).toFixed(1).replace('.', ',')} s` : ''}` : c.here ? 'Aún no le hemos visto escribir en este servidor.' : 'Ese bot no está en este servidor.';
     const cmds = a?.cmds?.length ? a.cmds.map(([n, k]) => `\`/${n}\` ×${k}`) : c.cmds.map((n) => `\`/${n}\``);
     embed.fields.push({ name: '⌨️ Comandos que le hemos visto', value: cmds.length ? cut([cmds.join(' · ').slice(0, 1000)]) : 'Ninguno todavía. Discord no da la lista de comandos de otro bot: se apuntan al verlos usar.' });
   } else {
@@ -208,6 +208,8 @@ async function sendReport(client, cfg, gid, ch, bots, { by = null, only = null }
   const mean = Math.round(bots.reduce((a, b) => a + b.score, 0) / bots.length); const worst = R.riskOf(bots[0].score);
   const parts = []; let room = 3000; let left = 0; const per = only ? 10 : 3;
   for (const b of bad) {
+    // Lo que le falla al usarlo va primero: es lo que más se nota en el servidor
+    b.found = [...b.found.filter((f) => f.kind === 'run'), ...b.found.filter((f) => f.kind !== 'run')];
     const text = [`${DOT[R.riskOf(b.score)]} **${b.name}** · ${b.score}/100 · ${R.RISK_NAME[R.riskOf(b.score)]}`,
       ...b.found.slice(0, per).map((f) => `> ${SEV_DOT[f.sev]} **${f.title}** · ${R.STATE_NAME[f.state].toLowerCase()}${f.proof?.length ? `\n> 🔎 ${f.proof.join(' · ').slice(0, 160)}` : ''}${f.fix ? `\n> 🛠️ ${f.fix.slice(0, 200)}` : ''}`),
       b.found.length > per ? `> … y ${b.found.length - per} más en su ficha` : null].filter(Boolean).join('\n');
