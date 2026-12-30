@@ -83,7 +83,7 @@ async function tell(client, uid, days, st) {
       description: ['Un servidor ha añadido ASTRIX con tu enlace y se ha quedado. ¡Gracias por recomendarlo!', '',
         st.lifetime ? 'Tu servidor ya tiene Premium **para siempre**, así que no cambia nada.' : `Tu servidor tiene **ASTRIX Premium** hasta el <t:${Math.floor(st.until / 1000)}:D>.`, '',
         st.full ? `Has llegado al máximo: ${MAX} días gratis por servidor.` : `Usa el mismo enlace para traer otro: puedes ganar hasta ${MAX} días.`].join('\n'),
-      ...(url ? { image: { url: `${url}/banner/astrix.gif` } } : {}), footer: { text: 'ASTRIX Premium' },
+      ...(url ? { image: { url: url + require('../utils/anim').ANIM_PATH } } : {}), footer: { text: 'ASTRIX Premium' },
     }],
     components: url ? [{ type: 1, components: [{ type: 2, style: 5, label: 'Ver mis invitaciones', url: `${url}/panel#/g/${st.gid}/gana` }] }] : undefined,
     allowed_mentions: { parse: [] },

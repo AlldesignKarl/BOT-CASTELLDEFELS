@@ -6,6 +6,7 @@ const { makeEmbed, fill, userVars } = require('../utils/embeds');
 const { getTextChannel, sendLog, row, linkButton } = require('../utils/helpers');
 const { memberCard, withBanner } = require('../utils/premium');
 const { publicBase } = require('../utils/storedImages');
+const { ANIM_PATH } = require('../utils/anim');
 const { botCanManageRole } = require('../utils/permissions');
 const moderation = require('./moderation');
 
@@ -73,22 +74,22 @@ function glitchGif() {
 /** La animación para un mensaje: { url, file? }. Por enlace fijo; sin web pública (bot en local), adjunta. */
 function animationImage() {
   const base = publicBase();
-  if (base) return { url: `${base}/banner/astrix.gif` };
+  if (base) return { url: base + ANIM_PATH };
   const gif = glitchGif();
   return gif ? { url: 'attachment://astrix.gif', file: new AttachmentBuilder(gif, { name: 'astrix.gif' }) } : null;
 }
 
-/** Mensaje privado con la animación del logo debajo y el botón para ir al servidor. */
+/** Mensaje privado con la animación del logo debajo y el botón para ir al servidor. Por enlace: subirla en cada privado cargaría el bot en una avalancha de entradas. */
 function animatedDm(guild, cfg, { title, description, color, animation: on = true }) {
-  const gif = on !== false ? glitchGif() : null;
+  const anim = on !== false ? animationImage() : null;
   const embed = makeEmbed(cfg, {
     title, description, color,
     thumbnail: guild.iconURL?.({ extension: 'png', size: 256 }) || null,
-    image: gif ? 'attachment://astrix.gif' : null,
+    image: anim?.url || null,
   });
   return {
     embeds: [embed],
-    files: gif ? [new AttachmentBuilder(gif, { name: 'astrix.gif' })] : [],
+    files: anim?.file ? [anim.file] : [],
     components: [row(linkButton(`https://discord.com/channels/${guild.id}`, 'Ir al servidor', '🏠'))],
   };
 }

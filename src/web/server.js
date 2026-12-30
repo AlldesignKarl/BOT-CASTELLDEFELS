@@ -2160,7 +2160,7 @@ function createApp() {
     const base = require('../bot/utils/storedImages').publicBase() || '';
     // data-check: a este navegador le falta la comprobación de seguridad (la pinta app.js; Discord lee la página igual)
     const page = human.passed(req) ? indexHtml : indexHtml.replace('<html lang="es"', `<html lang="es" data-check="${assetVersion}"`);
-    res.type('html').send(page.replace('content="/banner/astrix.gif"', `content="${base}/banner/astrix.gif"`));
+    res.type('html').send(page.replace('content="/banner/astrix.gif', `content="${base}/banner/astrix.gif`));
   };
   // Animación del privado de bienvenida (vista previa del panel)
   app.get('/banner/astrix.gif', (_req, res) => {
@@ -2169,6 +2169,8 @@ function createApp() {
     res.set({ 'Content-Type': 'image/gif', 'Cache-Control': 'public, max-age=86400' });
     return res.send(gif);
   });
+  // La misma, más nítida y con menos de la mitad de peso, para las vistas previas del panel (Discord necesita el GIF)
+  app.get('/banner/astrix.webp', (_req, res) => res.sendFile(path.join(__dirname, '..', '..', 'assets', 'anim', 'astrix-glitch.webp'), { maxAge: '1d' }));
   app.get(['/', '/index.html'], sendIndex);
   if (host.web) app.use(require('./gzip')(pub));
   app.use(express.static(pub, {

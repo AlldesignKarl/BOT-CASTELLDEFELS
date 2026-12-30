@@ -5,6 +5,8 @@
   // ───────────────────────── Utilidades ─────────────────────────
   const $app = document.getElementById('app');
   const $toasts = document.getElementById('toasts');
+  // Animación del logo (el número sube cuando cambia; ver src/bot/utils/anim.js)
+  const ANIM = { src: '/banner/astrix.webp?v=2', gif: '/banner/astrix.gif?v=2' };
 
   /** Crea un elemento: h('div.clase#id', { attrs }, ...hijos) */
   function h(tag, attrs, ...children) {
@@ -1736,7 +1738,7 @@
       h('div.don-hero',
         h('div.grow', h('div.don-eyebrow', 'APOYA A ASTRIX'), h('h2', 'Ayuda a que ASTRIX siga creciendo'),
           h('p', 'ASTRIX lo hace una sola persona. Tu donación va directa a su creador para mejorar el bot y mantenerlo encendido.'), goal),
-        h('img.don-gif', { src: '/banner/astrix.gif', alt: 'Logo de ASTRIX' })),
+        h('img.don-gif', { src: ANIM.src, alt: 'Logo de ASTRIX' })),
       status,
       d.link ? h('div.card.don-box',
         h('h3', '¿Cuánto quieres donar?'), quick, h('div.don-free', free, h('span', '€')), gets,
@@ -1855,8 +1857,8 @@
           step('03', 'Ganas 7 días', 'A los 3 días se suman solos y te llega un mensaje privado.'))),
       h('div.card', h('div.card-head', tile('📣', 'Configuración', 'sm'), h('div.grow', h('h3', 'Mensajes listos para copiar'), h('p', 'Ya llevan tu enlace. Publícalos solo donde te dejen.'))),
         h('div.inv-texts', texts.map(([t, text]) => h('div.inv-text', h('b', t), h('pre.inv-copy', { translate: 'no' }, text), h('button.btn.small', { onclick: copy(text, 'Mensaje copiado') }, '📋 Copiar')))),
-        h('div.inv-img', h('img', { src: '/banner/astrix.gif', alt: '', loading: 'lazy' }), h('div.grow', h('b', 'Imagen para acompañar'), h('span', 'El logo de ASTRIX en movimiento, para subirlo con el mensaje.')),
-          h('a.btn.small', { href: '/banner/astrix.gif', download: 'astrix.gif' }, window.AstrixIcon('download'), 'Descargar'))),
+        h('div.inv-img', h('img', { src: ANIM.src, alt: '', loading: 'lazy' }), h('div.grow', h('b', 'Imagen para acompañar'), h('span', 'El logo de ASTRIX en movimiento, para subirlo con el mensaje.')),
+          h('a.btn.small', { href: ANIM.gif, download: 'astrix.gif' }, window.AstrixIcon('download'), 'Descargar'))),
       h('div.card', h('div.card-head', tile('📋', 'Configuración', 'sm'), h('div.grow', h('h3', 'Servidores que has traído'), h('p', 'Aquí ves cuáles cuentan ya y cuánto les falta a los demás.'))),
         v.list.length ? h('div.code-list', v.list.map(line)) : h('p.muted', 'Todavía ninguno. Saldrán aquí en cuanto alguien añada ASTRIX con tu enlace.')),
       h('div.card', h('div.card-head', tile('✅', 'Configuración', 'sm'), h('div.grow', h('h3', 'Qué servidores cuentan'))),
@@ -3726,7 +3728,7 @@
   }
 
   const ansiBlock = (lines) => h('pre.dc-ansi', lines.map(([k, t]) => h('span', { class: k }, t + '\n')));
-  const glitchImg = () => h('img.ld-img', { src: '/banner/astrix.gif', alt: 'Animación de ASTRIX' });
+  const glitchImg = () => h('img.ld-img', { src: ANIM.src, alt: 'Animación de ASTRIX' });
 
   /** Vista previa de una alerta de seguridad con el estilo elegido. */
   function alertPreview(c, kind) {
@@ -3793,7 +3795,7 @@
       c.dmUser ? msg(botLook(), h('div.dc-embed', { style: 'border-left-color:#ED4245' },
         c.dmTitle ? h('div.t', { html: md(fill(c.dmTitle)) }) : null,
         h('div.d', { html: md(fill(c.dmText) || 'Has escrito en el canal trampa.') }),
-        c.dmAnimation !== false ? h('img.img', { src: '/banner/astrix.gif', alt: 'Animación de ASTRIX' }) : null)) : null,
+        c.dmAnimation !== false ? h('img.img', { src: ANIM.src, alt: 'Animación de ASTRIX' }) : null)) : null,
     ].filter(Boolean);
   }
 
@@ -3809,7 +3811,7 @@
         im.addEventListener('error', () => im.replaceWith(h('div.card-ph.dc-media', { html: '🖼️ No se puede cargar la imagen' })));
         return im;
       }
-      if (!c.panelImageStyle || c.panelImageStyle === 'astrix') return h('img.dc-media.anim', { src: '/banner/astrix.gif', alt: 'Animación de ASTRIX' });
+      if (!c.panelImageStyle || c.panelImageStyle === 'astrix') return h('img.dc-media.anim', { src: ANIM.src, alt: 'Animación de ASTRIX' });
       if (c.panelImageStyle !== 'clasico') {
         const qs = new URLSearchParams({ sub: c.panelImageSubtitle ?? '', bg: c.panelImageBackground || '', style: c.panelImageStyle, font: c.panelImageTitleStyle || 'cursiva', sil: c.panelImageSilhouette === false ? '0' : '1' });
         const im = h('img.dc-media', { src: `/api/guilds/${G.guild.id}/ticket-panel-image.png?${qs}`, alt: 'Imagen del panel de tickets' });
@@ -3922,14 +3924,14 @@
     const anim = p.card && c[p.card] !== 'embed' && c.cardStyle === 'astrix' && !get(p.image);
     const mode = p.card ? (anim ? 'anim' : c[p.card]) : null;
     const cardPh = () => h('div.card-ph', { html: `🖼️ Imagen generada<small>${md(c.cardTitle || '')}</small>` });
-    if (anim) embed.append(h('img.img', { src: '/banner/astrix.gif', alt: 'Animación de ASTRIX' }));
+    if (anim) embed.append(h('img.img', { src: ANIM.src, alt: 'Animación de ASTRIX' }));
     if (mode && mode.includes('card') && !get(p.image)) embed.append(cardPh());
     // Formularios: la imagen que pone el bot encima de los botones
     if (p.banner && G.config.general.autoBanners !== false) embed.append(h('img.img', { src: `/banner/${p.banner}.jpg`, alt: '' }));
     const img = get(p.image);
     // Verificación sin imagen propia: la animación del logo o la imagen decorada, tal cual la genera el bot
     if (p.autoImage === 'verify' && !img && c.autoImage !== false && c.imageStyle !== 'decorada') {
-      embed.append(h('img.img', { src: '/banner/astrix.gif', alt: 'Animación de ASTRIX' }));
+      embed.append(h('img.img', { src: ANIM.src, alt: 'Animación de ASTRIX' }));
     } else if (p.autoImage === 'verify' && !img && c.autoImage !== false) {
       const qs = new URLSearchParams({ color: c.color || '', mode: c.captcha || 'image', logo: c.logoUrl || '', label: c.buttonLabel || '' });
       const im = h('img.img', { src: `/api/guilds/${G.guild.id}/verify-image.png?${qs}`, alt: 'Imagen de verificación' });
@@ -3937,7 +3939,7 @@
       embed.append(im);
     }
     // Sanciones sin imagen propia: la animación del logo
-    if (p.autoImage === 'sanctions' && !img && c.imageStyle !== 'aviso') embed.append(h('img.img', { src: '/banner/astrix.gif', alt: 'Animación de ASTRIX' }));
+    if (p.autoImage === 'sanctions' && !img && c.imageStyle !== 'aviso') embed.append(h('img.img', { src: ANIM.src, alt: 'Animación de ASTRIX' }));
     // Votación de apertura sin imagen propia: la imagen decorada que pone el bot
     if (p.autoImage === 'vote' && !img && c.voteAutoImage !== false) {
       const qs = new URLSearchParams({ color: c.voteColor || '', logo: c.voteLogoUrl || '', title: c.voteTitle || '', required: c.voteRequired || '', duration: c.voteDurationMinutes || '', auto: c.voteAutoOpen === false ? '0' : '1', style: c.voteCardStyle || 'foto', bg: c.voteCardBackground || '' });
@@ -4000,7 +4002,7 @@
           h('div.dc-embed', { style: `border-left-color:${priv.color}` },
             priv.title ? h('div.t', { html: md(priv.title) }) : null,
             h('div.d', { html: md(priv.text || '') }),
-            c.dmAnimation !== false ? h('img.img', { src: '/banner/astrix.gif', alt: 'Animación de ASTRIX' }) : null,
+            c.dmAnimation !== false ? h('img.img', { src: ANIM.src, alt: 'Animación de ASTRIX' }) : null,
             G.config.general.footerText ? h('div.f', G.config.general.footerText) : null),
           h('div.dc-buttons', h('span.dc-button.grey', '🏠 Ir al servidor')))));
     }

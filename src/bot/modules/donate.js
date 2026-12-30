@@ -111,7 +111,7 @@ async function sendDm(client, uid, embed, components) {
   const ch = await client.rest.post(Routes.userChannels(), { body: { recipient_id: uid } });
   return client.rest.post(Routes.channelMessages(ch.id), { body: { embeds: [embed], components, allowed_mentions: { parse: [] } } });
 }
-const ANIM = (base) => (/^https:/.test(base || '') ? { image: { url: `${base}/banner/astrix.gif` } } : {});
+const ANIM = (base) => (/^https:/.test(base || '') ? { image: { url: base + require('../utils/anim').ANIM_PATH } } : {});
 
 /** «Ya he donado»: se guarda y se avisa al creador. */
 async function claim(client, { user, guild, body, base }) {

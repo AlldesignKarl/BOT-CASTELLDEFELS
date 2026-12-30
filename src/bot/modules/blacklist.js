@@ -110,7 +110,7 @@ async function sendDm(client, uid, embed, components) {
   return client.rest.post(Routes.channelMessages(ch.id), { body: { embeds: [embed], components, allowed_mentions: { parse: [] } } });
 }
 const linkRow = (label, url) => (url ? [{ type: 1, components: [{ type: 2, style: 5, label, url }] }] : undefined);
-const image = () => (/^https:/.test(base()) ? { image: { url: `${base()}/banner/astrix.gif` } } : {});
+const image = () => (/^https:/.test(base()) ? { image: { url: base() + require('../utils/anim').ANIM_PATH } } : {});
 
 /** Privado al creador. Lo de revisar, como mucho uno cada 10 minutos: el resto se ve en el panel. */
 async function tellCreator(client, e, appeal = null) {
