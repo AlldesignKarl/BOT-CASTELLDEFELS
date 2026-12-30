@@ -590,6 +590,22 @@ const modules = [
     ],
   },
 
+  // ───────────────────────── BOT INTELLIGENCE ─────────────────────────
+  {
+    key: 'botIntel',
+    name: 'Bot Intelligence',
+    icon: '🤖',
+    group: 'Moderación',
+    description: 'Mira qué bots hay en tu servidor, qué pueden hacer y qué riesgo tienen. Cada bot tiene una sola ficha, compartida entre todos los servidores con ASTRIX.',
+    fields: [
+      { key: 'enabled', type: 'boolean', label: 'Activado', default: true, help: 'Se revisa una vez al día y cuando entra un bot nuevo.' },
+      { key: 'channel', type: 'channel', label: 'Canal de avisos', default: null, help: 'Si no eliges ninguno, se usa el de alertas de seguridad.' },
+      { key: 'notifyNew', type: 'boolean', label: 'Avisar cuando entre un bot nuevo', default: true },
+      { key: 'notifyRisk', type: 'boolean', label: 'Avisar de problemas graves confirmados', default: true, help: 'Solo avisa si se ha visto tal cual y siempre enseña la prueba. Nunca por una sospecha.' },
+      { key: 'roles', type: 'roles', label: 'Roles que pueden usar /botscan (vacío = staff)', default: [] },
+    ],
+  },
+
   // ───────────────────────── ESCUDO ANTIRRAID ─────────────────────────
   {
     key: 'shield',

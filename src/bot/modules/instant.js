@@ -37,6 +37,7 @@ async function trap(client, gid, id, cfg) {
 async function onMessage(client, msg, cfg) {
   const gid = msg.guildId;
   require('./origin').note(msg);
+  if (cfg.botIntel?.enabled) require('./botIntel').note(msg);
   if (cfg.honeypot?.enabled && cfg.honeypot.channel === msg.channelId) {
     return trap(client, gid, msg.id, cfg);
   }

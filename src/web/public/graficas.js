@@ -122,9 +122,9 @@
   }
 
   /** Columnas apiladas. series: [{ name, color, values }] */
-  function columns(box, { days, series, label, tip }) {
+  function columns(box, { days, series, label, tip, height }) {
     const sum = days.map((_, i) => series.reduce((n, x) => n + (x.values[i] || 0), 0));
-    return frame(box, { days, label, tip, draw(svg, w, h) {
+    return frame(box, { days, label, tip, height, draw(svg, w, h) {
       const list = ticks(0, Math.max(...sum));
       const pad = { l: 18 + num(list.at(-1)).length * 7, r: 4, t: 14, b: 28 };
       const y = (v) => pad.t + (h - pad.t - pad.b) * (1 - v / list.at(-1));

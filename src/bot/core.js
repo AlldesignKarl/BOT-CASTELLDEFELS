@@ -27,6 +27,7 @@ const COMMAND_FILES = [
   require('./commands/tickets'),
   require('./commands/astrix'),
   require('./commands/seguridad'),
+  require('./commands/botscan'),
   require('./commands/ia'),
 ];
 // Solo para la cuenta creadora: va aparte para que no salga en /ayuda, en el panel ni en los demás servidores
@@ -35,6 +36,7 @@ const creatorCommand = require('./commands/creador');
 const PREMIUM_CATEGORIES = { 'Economía': 'La economía', IA: 'La IA de ASTRIX' };
 
 const COMPONENT_MODULES = [
+  require('./modules/intelCards'),
   community,
   require('./modules/documents'),
   require('./modules/requests'),
@@ -326,7 +328,8 @@ async function runScheduledTasks(client, { lockMs = 50_000 } = {}) {
   } finally {
     await db.kvDel('scheduler').catch(() => {});
   }
-  // Va fuera del bloqueo: puede tardar unos segundos y no debe retrasar lo de los servidores
+  // Van fuera del bloqueo: pueden tardar unos segundos y no deben retrasar lo de los servidores
+  await require('./modules/botIntel').processDue(client, { budget: 15_000 }).catch((e) => console.error('[tareas] bot intelligence', e?.message || e));
   await require('./modules/finder').processDue({ budget: 20_000 }).catch((e) => console.error('[tareas] bot finder', e?.message || e));
   return true;
 }

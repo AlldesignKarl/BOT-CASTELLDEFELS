@@ -441,6 +441,56 @@ CREATE TABLE IF NOT EXISTS finder_runs (
   error TEXT
 );
 CREATE INDEX IF NOT EXISTS finder_runs_at ON finder_runs (at DESC);
+CREATE TABLE IF NOT EXISTS intel_bots (
+  bot_id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  username TEXT NOT NULL DEFAULT '',
+  avatar TEXT,
+  flags BIGINT NOT NULL DEFAULT 0,
+  about TEXT,
+  cmds TEXT NOT NULL DEFAULT '{}',
+  purposes TEXT NOT NULL DEFAULT '[]',
+  score BIGINT,
+  conf BIGINT,
+  findings TEXT NOT NULL DEFAULT '[]',
+  servers BIGINT NOT NULL DEFAULT 0,
+  first_seen BIGINT NOT NULL,
+  last_seen BIGINT NOT NULL,
+  analyzed_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS intel_bots_first ON intel_bots (first_seen DESC);
+CREATE TABLE IF NOT EXISTS intel_seen (
+  guild_id TEXT NOT NULL,
+  bot_id TEXT NOT NULL,
+  perms TEXT NOT NULL DEFAULT '0',
+  roles TEXT NOT NULL DEFAULT '[]',
+  above BIGINT NOT NULL DEFAULT 0,
+  joined_at BIGINT,
+  added_by TEXT,
+  audit TEXT,
+  hooks BIGINT,
+  activity TEXT NOT NULL DEFAULT '{}',
+  findings TEXT NOT NULL DEFAULT '[]',
+  ok TEXT NOT NULL DEFAULT '{}',
+  score BIGINT,
+  base BIGINT,
+  conf BIGINT,
+  first_seen BIGINT NOT NULL,
+  analyzed_at BIGINT,
+  left_at BIGINT,
+  PRIMARY KEY (guild_id, bot_id)
+);
+CREATE INDEX IF NOT EXISTS intel_seen_bot ON intel_seen (bot_id);
+CREATE TABLE IF NOT EXISTS intel_events (
+  id BIGSERIAL PRIMARY KEY,
+  bot_id TEXT NOT NULL,
+  guild_id TEXT,
+  at BIGINT NOT NULL,
+  kind TEXT NOT NULL,
+  score BIGINT,
+  detail TEXT
+);
+CREATE INDEX IF NOT EXISTS intel_events_bot ON intel_events (bot_id, at DESC);
 CREATE TABLE IF NOT EXISTS reports (
   id BIGSERIAL PRIMARY KEY,
   guild_id TEXT NOT NULL,

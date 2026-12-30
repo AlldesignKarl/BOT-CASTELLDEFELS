@@ -2067,6 +2067,50 @@ function createApp() {
       res.status(500).json({ error: 'No se han podido cargar las gráficas. Prueba otra vez en un momento.' });
     }
   });
+
+  // ASTRIX Bot Intelligence: la ficha de cada bot, compartida entre todos los servidores (el sitio exacto solo lo ve el creador)
+  const intelTry = (fn) => async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try { res.json(await fn(req, require('../bot/modules/botIntel'))); } catch (err) {
+      const mine = err?.status && err.status < 500 && !err.rawError; // los fallos de Discord también traen `status`
+      if (!mine) console.error('[bot intelligence]', err?.message || err);
+      res.status(mine ? err.status : 502).json({ error: mine ? err.message : 'No se ha podido leer ahora mismo. Prueba otra vez en un momento.' });
+    }
+  };
+  const intelStop = (status, text) => Object.assign(new Error(text), { status });
+  const intelId = (req, intel) => { if (!intel.isId(req.params.botId)) throw intelStop(400, 'Ese ID no es válido.'); return req.params.botId; };
+  const intelCard = async (req, intel, id) => {
+    const full = await premiumMod.isOwner(discord.getRestClient(), req.session.user.id).catch(() => false);
+    const names = full ? new Map((await botGuilds().catch(() => [])).map((g) => [g.id, g.name])) : null;
+    return (await intel.card(req.guild.id, id, { full, names })) || intel.outside(discord.getRestClient(), id);
+  };
+  api.get('/guilds/:guildId/intel', guildAccess, intelTry((req, intel) => intel.overview(req.guild.id)));
+  api.get('/guilds/:guildId/intel/list', guildAccess, intelTry((req, intel) => intel.list(req.guild.id, {
+    q: String(req.query.q || ''), level: String(req.query.level || ''), where: req.query.where === 'here' ? 'here' : 'all', page: Number(req.query.page) || 0,
+  })));
+  api.get('/guilds/:guildId/intel/bot/:botId', writeLimit, guildAccess, intelTry(async (req, intel) => {
+    const c = await intelCard(req, intel, intelId(req, intel));
+    if (!c) throw intelStop(404, 'No existe ninguna cuenta de Discord con ese ID.');
+    return c;
+  }));
+  api.post('/guilds/:guildId/intel/scan', writeLimit, guildAccess, intelTry(async (req, intel) => {
+    const id = req.body?.bot ? String(req.body.bot) : null;
+    if (id && !intel.isId(id)) throw intelStop(400, 'Ese ID no es válido.');
+    if (!getConfig(req.guild.id).botIntel?.enabled) throw intelStop(400, 'Bot Intelligence está apagado en este servidor. Enciéndelo y guarda.');
+    if (!(await db.lock(`intel:ask:${req.guild.id}:${id || 'all'}`, id ? 60_000 : 3 * 60_000))) throw intelStop(429, 'Se acaba de analizar. Espera un poco para repetirlo.');
+    const client = discord.getRestClient();
+    await discord.ensureUser();
+    await intel.scan(client, req.guild.id, { only: id, by: req.session.user.username, cfg: getConfig(req.guild.id) });
+    return id ? intelCard(req, intel, id) : intel.overview(req.guild.id);
+  }));
+  api.post('/guilds/:guildId/intel/justify', writeLimit, guildAccess, intelTry(async (req, intel) => {
+    if (!guard.canEditSecurity(getConfig(req.guild.id), req.session.user.id, req.guild.ownerId)) throw intelStop(403, 'Solo el dueño del servidor y las personas de confianza pueden dar algo por bueno.');
+    const id = String(req.body?.bot || '');
+    if (!intel.isId(id)) throw intelStop(400, 'Ese ID no es válido.');
+    await intel.justify(req.guild.id, id, String(req.body?.rule || ''), { on: req.body?.on !== false, by: req.session.user.username });
+    return intelCard(req, intel, id);
+  }));
+
   api.get('/guilds/:guildId/data/:dataset', guildAccess, async (req, res) => {
     try {
       res.json(await actions.dataset(req.params.dataset, { guild: req.guild, query: req.query }));
@@ -2081,7 +2125,7 @@ function createApp() {
   const pub = path.join(__dirname, 'public');
   // Lo que es igual para todos se queda guardado en la red de Vercel hasta la próxima publicación: así cada visita no
   // vuelve a encender la función (el plan gratis tiene un límite al mes). Sin Set-Cookie y solo si ha salido bien.
-  const SHARED = /^\/(?:(?:fonts|art|img|sec-banner|banner|icons|i18n)\/|(?:app|logo3d|graficas|iconos|i18n|comprobar)\.js$|styles\.css$|logo\.png$|lockdown-cierre\.jpg$|brand-logo(?:-gold)?$)/;
+  const SHARED = /^\/(?:(?:fonts|art|img|sec-banner|banner|icons|i18n)\/|(?:app|logo3d|graficas|mando|inteligencia|iconos|i18n|comprobar)\.js$|styles\.css$|logo\.png$|lockdown-cierre\.jpg$|brand-logo(?:-gold)?$)/;
   app.use((req, res, next) => {
     if (!['GET', 'HEAD'].includes(req.method) || !SHARED.test(req.path)) return next();
     const { writeHead } = res;
@@ -2174,7 +2218,7 @@ function createApp() {
   });
   // Versión del diseño: cambia con cada cambio de styles.css / app.js, así el navegador nunca usa uno viejo
   const assetVersion = crypto.createHash('sha256')
-    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js'))).update(fs.readFileSync(path.join(pub, 'graficas.js'))).update(fs.readFileSync(path.join(pub, 'dinero.js'))).update(fs.readFileSync(path.join(pub, 'comandos.js'))).update(fs.readFileSync(path.join(pub, 'notas.js'))).update(fs.readFileSync(path.join(pub, 'mando.js'))).update(fs.readFileSync(path.join(pub, 'finder.js'))).update(fs.readFileSync(path.join(pub, 'iconos.js')))
+    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js'))).update(fs.readFileSync(path.join(pub, 'graficas.js'))).update(fs.readFileSync(path.join(pub, 'dinero.js'))).update(fs.readFileSync(path.join(pub, 'comandos.js'))).update(fs.readFileSync(path.join(pub, 'notas.js'))).update(fs.readFileSync(path.join(pub, 'mando.js'))).update(fs.readFileSync(path.join(pub, 'finder.js'))).update(fs.readFileSync(path.join(pub, 'inteligencia.js'))).update(fs.readFileSync(path.join(pub, 'iconos.js')))
     .update(fs.readFileSync(path.join(pub, 'comprobar.js'))).update(fs.readFileSync(path.join(pub, 'i18n.js'))).update(fs.readFileSync(path.join(pub, 'i18n', 'en.json')))
     .digest('hex').slice(0, 10);
   const indexHtml = fs.readFileSync(path.join(pub, 'index.html'), 'utf8')
@@ -2186,6 +2230,7 @@ function createApp() {
     .replace('src="/comandos.js"', `src="/comandos.js?v=${assetVersion}"`)
     .replace('src="/notas.js"', `src="/notas.js?v=${assetVersion}"`)
     .replace('src="/finder.js"', `src="/finder.js?v=${assetVersion}"`)
+    .replace('src="/inteligencia.js"', `src="/inteligencia.js?v=${assetVersion}"`)
     .replace('src="/iconos.js"', `src="/iconos.js?v=${assetVersion}"`)
     .replace('src="/app.js"', `src="/app.js?v=${assetVersion}"`)
     .replace('src="/i18n.js"', `src="/i18n.js?v=${assetVersion}"`);

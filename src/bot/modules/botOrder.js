@@ -99,4 +99,4 @@ async function blocked(client, gid, n) {
   return null;
 }
 
-module.exports = { look, view, text, ensure, blocked, _reset() { memo.clear(); spent.clear(); } };
+module.exports = { botsOf, look, view, text, ensure, blocked, _reset() { memo.clear(); spent.clear(); } };

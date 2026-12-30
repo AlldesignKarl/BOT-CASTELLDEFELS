@@ -213,7 +213,7 @@
     documents: '56,189,248', economy: '255,176,32', pda: '56,189,248', erlc: '56,189,248',
     'd-sanctions': '255,176,32', 'd-blacklist': '244,63,94', 'd-tickets': '56,189,248', 'd-documents': '56,189,248', 'd-economy': '255,176,32', 'd-ratings': '255,176,32',
     'd-promotions': '168,85,247', 'd-inactivity': '148,163,184', 'd-giveaways': '236,72,153', 'd-donors': '56,189,248', 'd-requests': '148,163,184', 'd-roleRequests': '168,85,247', 'd-forms': '255,176,32', 'd-exams': '255,176,32',
-    'lista-negra': '244,63,94', cmdlist: '59,130,246', team: '168,85,247', creator: '255,176,32', mando: '168,127,255', gana: '255,176,32', finder: '96,165,250',
+    'lista-negra': '244,63,94', cmdlist: '59,130,246', team: '168,85,247', creator: '255,176,32', mando: '168,127,255', gana: '255,176,32', finder: '96,165,250', botIntel: '168,127,255',
   };
   /** Cabecera de una página del panel, con el logo de ASTRIX a la derecha (el usuario no quiere objetos 3D aquí). */
   const heroBox = (key, title, text, tools = null, pill = null) => {
@@ -349,6 +349,7 @@
         }
       }
       state.page = parts[2] || 'overview';
+      state.sub = parts[3] || '';
       localStorage.setItem('castell:lastGuild', parts[1]);
       // Vuelta de «Dar acceso a todos los canales»: se dice si ha funcionado de verdad
       const qs = new URLSearchParams(location.search);
@@ -1060,8 +1061,12 @@
     if (state.page.startsWith('d-')) return renderData(main, state.page.slice(2));
     const mod = G.schema.find((m) => m.key === state.page);
     if (!mod) return renderOverview(main);
+    if (mod.key === 'botIntel' && state.sub) return window.AstrixIntel.sheet(main, intelCtx(), state.sub);
     return renderModule(main, mod);
   }
+
+  /** Lo que usa la página de Bot Intelligence (inteligencia.js). */
+  const intelCtx = () => ({ h, api, toast, busy, tile, imgOr, crumbs, fmtNum, fmtWait, fmtDate, sectionNav, go, state, G: state.guild });
 
   // ───────── Elegir un emoji ─────────
   const EMOJIS = {
@@ -2711,6 +2716,7 @@
       mod.key === 'security' ? levelBox(G, (cfg) => { G.config.security = cfg; main.replaceChildren(); renderModule(main, mod); }) : null,
       mod.key === 'security' && G.viewer?.canEditSecurity ? backupBox(G.guild.id) : null,
       mod.key === 'ai' ? aiBox(G.guild.id) : null,
+      mod.key === 'botIntel' ? window.AstrixIntel.home(intelCtx()) : null,
       mod.key === 'exams' ? window.AstrixNotas({ h, api, toast, busy, tile, imgOr, G, go, exams: G.config.exams, reload: () => { main.replaceChildren(); renderModule(main, mod); } }) : null,
     ]);
     if (mod.preview) {

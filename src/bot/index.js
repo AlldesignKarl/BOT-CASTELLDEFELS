@@ -56,7 +56,7 @@ function startScheduler(client) {
     process.once(sig, async () => {
       if (stopping) return;
       stopping = true;
-      await Promise.all([link.beat(info(), { stop: true }), Promise.race([require('./modules/history').flush(client, { force: true }).catch(() => {}), new Promise((r) => { setTimeout(r, 3000); })])]);
+      await Promise.all([link.beat(info(), { stop: true }), Promise.race([Promise.all([require('./modules/history').flush(client, { force: true }).catch(() => {}), require('./modules/botIntel').flush({ force: true }).catch(() => {})]), new Promise((r) => { setTimeout(r, 3000); })])]);
       process.exit(0);
     });
   }
@@ -69,6 +69,7 @@ function startScheduler(client) {
     tasksAt = Date.now();
     await core.runScheduledTasks(client).catch((err) => console.error('[tareas]', err?.message || err));
     await require('./modules/history').flush(client).catch((err) => console.error('[resumen]', err?.message || err));
+    await require('./modules/botIntel').flush().catch((err) => console.error('[bot intelligence]', err?.message || err));
     db.forgetUse(before);
   };
   setInterval(tick, 30_000);
@@ -189,6 +190,9 @@ async function startBot() {
       await welcome.onMemberLeave(m);
       await logs.onLeave(client, m.guild.id, { id: m.user.id, username: m.user.username, global_name: m.user.globalName, avatar: m.user.avatar }, m.joinedAt?.toISOString() || null);
     }));
+    // Bot Intelligence: ficha de los bots que entran
+    on(Events.GuildMemberAdd, (m) => require('./modules/botIntel').joined(client, m));
+    on(Events.GuildMemberRemove, (m) => require('./modules/botIntel').left(m));
     on(Events.GuildMemberUpdate, (o, n) => {
       withConfig(n.guild.id, 'roles', () => staff.onMemberRolesChanged(o, n));
       if (n.id === client.user?.id) selfGuard.check(client, n.guild);
