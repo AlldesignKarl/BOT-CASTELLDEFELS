@@ -170,6 +170,23 @@ const ACTIONS = {
     const { made, config } = await require('../bot/modules/forms').createChannels(guild).catch((e) => { throw new Error(e?.code === 50013 ? 'El bot no tiene permiso para crear canales (necesita «Gestionar canales»).' : e.message); });
     return { message: made.length ? `Creado: ${made.join(' y ')}. Revisa las preguntas, guarda y pulsa «Publicar formularios».` : 'Los dos canales ya existen. Pulsa «Publicar formularios».', config };
   },
+  'create-exams-channel': async ({ guild }) => {
+    const { made, config } = await require('../bot/modules/exams').createChannel(guild).catch((e) => { throw new Error(e?.code === 50013 ? 'El bot no tiene permiso para crear canales (necesita «Gestionar canales»).' : e.message); });
+    return { message: made ? `Creado: ${made}. Todos lo leen y solo escribe el bot.` : 'El canal ya existe.', config };
+  },
+  'publish-exams': async ({ guild, userId, body }) => {
+    const r = await require('../bot/modules/exams').publish(guild, { key: String(body.exam || ''), people: body.people, call: body.call, mode: body.mode, by: userId });
+    const n = r.rows.length;
+    return { message: r.hidden === n ? 'Guardado. No sale en el canal porque nadie ha aprobado y así lo tienes puesto.' : `${n === 1 ? 'Nota publicada' : `${n} notas publicadas`} en #${r.channel.name}.${r.hidden ? ` ${r.hidden === 1 ? 'Una no sale' : `${r.hidden} no salen`} porque no ha aprobado.` : ''}`, warnings: r.warnings };
+  },
+  'fix-exam': async ({ guild, userId, body }) => {
+    const r = await require('../bot/modules/exams').correct(guild, body.number, { grade: body.grade, comment: body.comment, by: userId });
+    return { message: 'Nota corregida.', warnings: r.warnings };
+  },
+  'delete-exam': async ({ guild, body }) => {
+    const r = await require('../bot/modules/exams').annul(guild, body.number);
+    return { message: 'Nota anulada.', warnings: r.warnings };
+  },
   'erlc-test': async ({ guild }) => {
     if (!(await require('../bot/modules/premium').isPremium(guild.id))) throw new Error('ER:LC en directo es de ⭐ ASTRIX Premium. Actívalo en la página Premium.');
     return { message: await require('../bot/modules/erlc').test(guild) };
@@ -315,6 +332,7 @@ const DATASETS = {
     const rows = (await db.all('SELECT * FROM form_answers WHERE guild_id = ? ORDER BY id DESC LIMIT 300', guild.id)).map((r) => ({ ...r, answers: JSON.parse(r.answers) }));
     return withUsers(guild, rows, ['user_id', 'reviewed_by']);
   },
+  exams: async ({ guild }) => withUsers(guild, (await db.all('SELECT * FROM exam_results WHERE guild_id = ? ORDER BY id DESC LIMIT 300', guild.id)), ['user_id', 'by_id']),
   roleRequests: async ({ guild }) => {
     const rows = (await db.all('SELECT * FROM role_requests WHERE guild_id = ? ORDER BY id DESC LIMIT 300', guild.id))
       .map((r) => ({ ...r, role_name: guild.roles.cache.get(r.role_id)?.name || r.role_id }));

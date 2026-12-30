@@ -160,8 +160,11 @@ async function startBot() {
       console.log(`➕ Añadido a ${guild.name}`);
       await core.registerCommands(client, guild.id, { force: true }).catch((e) => console.error('[comandos]', e.message));
       selfGuard.remember(guild);
+      require('./modules/creator').moved(client, guild, 'in').catch((e) => console.error('[creador]', e?.message));
       await guild.members.fetch().catch(() => {});
     });
+    // Solo cuando sale de verdad: si Discord tiene una avería, avisa con otro evento (GuildUnavailable)
+    client.on(Events.GuildDelete, (guild) => { require('./modules/creator').moved(client, guild, 'out').catch((e) => console.error('[creador]', e?.message)); });
 
     // Si en el portal de Discord NO hay "Interactions Endpoint URL", los comandos llegan por aquí
     client.on(Events.InteractionCreate, (interaction) => core.dispatch(interaction));

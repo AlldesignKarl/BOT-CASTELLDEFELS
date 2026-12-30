@@ -69,7 +69,7 @@
     '📜': 'rules', '⚖': 'scale', '⛔': 'bans', '🚫': 'bans', '📢': 'announcements', '📣': 'announcements', '🧠': 'brain', '🗑': 'trash', '💣': 'antinuke', '🤖': 'automod', '🌐': 'web', '🌍': 'web', '🎨': 'channelLook', '⌨': 'keyboard',
     '🚚': 'truck', '👁': 'eye', '🎯': 'target', '⚡': 'zap', '🔥': 'flame', '🧾': 'receipt', '🍯': 'honeypot', '✏': 'pencil', '🔊': 'voice', '📡': 'signal', '📋': 'clipboard', '🗂': 'folder', '🙈': 'eyeOff', '🤬': 'angry', '🔗': 'link',
     '⭐': 'staffRatings', '🎖': 'staffTeams', '📈': 'promotions', '💤': 'inactivity', '🎫': 'tickets', '👥': 'members', '📱': 'phone', '🔌': 'plug', '📤': 'upload', '🎮': 'erlc', '🔑': 'perms', '📊': 'polls', '🔄': 'reload', '♻': 'reload', '↻': 'reload',
-    '⏱': 'shifts', '🚓': 'car', '💡': 'suggestions', '📝': 'forms', '💰': 'economy', '🎉': 'party', '🖥': 'monitor', '💎': 'donations', '🚨': 'reports', '🕒': 'schedule', '➕': 'plus', '＋': 'plus', '🔎': 'search', '🔍': 'search', '👑': 'premium',
+    '⏱': 'shifts', '🚓': 'car', '💡': 'suggestions', '📝': 'forms', '🎓': 'exams', '💰': 'economy', '🎉': 'party', '🖥': 'monitor', '💎': 'donations', '🚨': 'reports', '🕒': 'schedule', '➕': 'plus', '＋': 'plus', '🔎': 'search', '🔍': 'search', '👑': 'premium',
     '🏆': 'd-giveaways', '🚀': 'rocket', '💳': 'card', '🎟': 'coupon', '🏰': 'castle', '📚': 'library', '🧩': 'puzzle', '✅': 'check', '▶': 'play', '🛒': 'cart', '🚩': 'flag', '⚠': 'warn', '💼': 'briefcase', '⚔': 'swords', '🎬': 'film', '✨': 'ai',
     '🔔': 'bell', '🤝': 'handshake', '🔨': 'hammer', '🏗': 'build', '🖼': 'image', '🧹': 'eraser', 'ℹ': 'info', '⏳': 'schedule', '⏸': 'pause', '🛠': 'wrench', '🛑': 'stop', '👉': 'info', '❌': 'close', '💾': 'save', '🧪': 'flask', '✕': 'close', '🩺': 'scanHeart', '✋': 'hand', '👢': 'out',
   };
@@ -207,11 +207,11 @@
     welcome: ['rocket', '59,130,246'], goodbye: ['closed', '244,63,94'], birthdays: ['cake', '236,72,153'], verification: ['verify', '34,197,94'], rules: ['rules', '255,176,32'],
     sanctions: ['scales', '255,176,32'], bans: ['ban', '244,63,94'], blacklist: ['ban', '244,63,94'], automod: ['robot', '56,189,248'], logs: ['scan', '34,197,94'], voice: ['voice', '34,197,94'], security: ['verify', '34,197,94'],
     ai: ['robot', '168,85,247'], reports: ['siren', '244,63,94'], roleRequests: ['mask', '168,85,247'], tickets: ['tickets', '56,189,248'], donations: ['donations', '56,189,248'], requests: ['gear', '148,163,184'],
-    server: ['open', '34,197,94'], schedule: ['schedule', '56,189,248'], shield: ['threat', '244,63,94'], honeypot: ['trap', '255,176,32'], polls: ['poll', '168,85,247'], announcements: ['announce', '59,130,246'], suggestions: ['suggestions', '255,176,32'], forms: ['rules', '255,176,32'], giveaways: ['giveaway', '236,72,153'],
+    server: ['open', '34,197,94'], schedule: ['schedule', '56,189,248'], shield: ['threat', '244,63,94'], honeypot: ['trap', '255,176,32'], polls: ['poll', '168,85,247'], announcements: ['announce', '59,130,246'], suggestions: ['suggestions', '255,176,32'], forms: ['rules', '255,176,32'], exams: ['trophy', '255,176,32'], giveaways: ['giveaway', '236,72,153'],
     staffTeams: ['staff', '168,85,247'], staffRatings: ['star', '255,176,32'], promotions: ['staff', '168,85,247'], inactivity: ['hourglass', '148,163,184'], shifts: ['shifts', '56,189,248'],
     documents: ['idcard', '56,189,248'], economy: ['coins', '255,176,32'], pda: ['idcard', '56,189,248'], erlc: ['siren', '56,189,248'],
     'd-sanctions': ['scales', '255,176,32'], 'd-blacklist': ['ban', '244,63,94'], 'd-tickets': ['tickets', '56,189,248'], 'd-documents': ['idcard', '56,189,248'], 'd-economy': ['coins', '255,176,32'], 'd-ratings': ['star', '255,176,32'],
-    'd-promotions': ['staff', '168,85,247'], 'd-inactivity': ['hourglass', '148,163,184'], 'd-giveaways': ['giveaway', '236,72,153'], 'd-donors': ['donations', '56,189,248'], 'd-requests': ['gear', '148,163,184'], 'd-roleRequests': ['mask', '168,85,247'], 'd-forms': ['rules', '255,176,32'],
+    'd-promotions': ['staff', '168,85,247'], 'd-inactivity': ['hourglass', '148,163,184'], 'd-giveaways': ['giveaway', '236,72,153'], 'd-donors': ['donations', '56,189,248'], 'd-requests': ['gear', '148,163,184'], 'd-roleRequests': ['mask', '168,85,247'], 'd-forms': ['rules', '255,176,32'], 'd-exams': ['trophy', '255,176,32'],
     'lista-negra': ['ban', '244,63,94'], cmdlist: ['help', '59,130,246'], team: ['staff', '168,85,247'], creator: ['trophy', '255,176,32'], mando: ['rocket', '168,127,255'], gana: ['giveaway', '255,176,32'], finder: ['scan', '96,165,250'],
   };
   /** Cabecera de una página del panel, con su objeto 3D a la derecha. */
@@ -925,6 +925,7 @@
     { key: 'd-requests', icon: '🎨', name: 'Accesorios y texturas' },
     { key: 'd-roleRequests', icon: '🎭', name: 'Solicitudes de rol' },
     { key: 'd-forms', icon: '📝', name: 'Respuestas de formularios' },
+    { key: 'd-exams', icon: '🎓', name: 'Notas publicadas' },
   ];
 
   function renderGuild() {
@@ -1106,6 +1107,7 @@
     };
     el.sync = sync;
     draw();
+    queueMicrotask(sync); // en cuanto la ventana está puesta, antes de que se vea: el botón nunca nace encendido
     setTimeout(sync);
     return el;
   }
@@ -2708,6 +2710,7 @@
       mod.key === 'security' ? levelBox(G, (cfg) => { G.config.security = cfg; main.replaceChildren(); renderModule(main, mod); }) : null,
       mod.key === 'security' && G.viewer?.canEditSecurity ? backupBox(G.guild.id) : null,
       mod.key === 'ai' ? aiBox(G.guild.id) : null,
+      mod.key === 'exams' ? window.AstrixNotas({ h, api, toast, busy, tile, imgOr, G, go, exams: G.config.exams, reload: () => { main.replaceChildren(); renderModule(main, mod); } }) : null,
     ]);
     if (mod.preview) {
       preview = h('div.dc');
@@ -3678,6 +3681,7 @@
       '{prize}': 'Premio',
       '{winners}': '1',
       '{age}': '18',
+      '{oposicion}': esc(G.config.exams?.exams?.[0]?.name || 'Policía Nacional'), '{nota}': '8,5', '{maximo}': '10', '{minimo}': '5', '{convocatoria}': 'Enero',
     };
   }
 
@@ -3855,6 +3859,18 @@
           h('div.pf-h', 'Acerca de mí'),
           h('div.pf-bio', { html: md(String(c.bio || '').trim() || 'Descripción normal del bot (la de todos los servidores).') }),
           h('div.pf-note', `Así se ve en ${G.guild.name}. En los demás servidores el bot sigue igual.`))));
+      return;
+    }
+    // Notas de oposiciones: la tarjeta de quien ha aprobado, con quien está mirando de ejemplo
+    if (p.exams) {
+      const ex = c.exams?.[0] || { name: 'Oposición', max: 10, pass: 5 };
+      const pic = c.image === false ? null : h('img.img', { src: `/api/guilds/${G.guild.id}/exam-image.png?${new URLSearchParams({ grade: c.showGrade === false ? '0' : '1', bg: c.cardBackground || '' })}`, alt: 'Imagen de la nota' });
+      pic?.addEventListener('error', () => pic.remove());
+      box.replaceChildren(h('div.dc-msg', imgOr(botLook().avatar, '🤖'), h('div', { style: 'min-width:0;flex:1' },
+        h('div', h('span.dc-name', botLook().name), h('span.dc-tag', 'APP'), h('span.dc-time', 'hoy a las 20:00')),
+        c.mention === false ? null : h('div', { html: md('{user}') }),
+        h('div.dc-embed', { style: 'border-left-color:#22c55e' }, h('div.t', { translate: 'no' }, `✅ APTO · ${ex.name}`), h('div.d', { html: md(c.passText || '') }),
+          c.showGrade === false ? null : h('div.d', { html: md(`**📝 Nota:** ${String(Math.round(ex.max * 8.5) / 10).replace('.', ',')} / ${ex.max}   **🎯 Para aprobar:** ${ex.pass}`) }), pic, h('div.f', 'Nota n.º 1')))));
       return;
     }
     // Avisos de voz: el mensaje como llegará, con quien está mirando de ejemplo y un canal de voz de verdad
@@ -4190,6 +4206,23 @@
           r.answers.map((x) => h('div', h('b', x.q), h('p', x.a || '—'))), r.review_note ? h('div', h('b', 'Mensaje del equipo'), h('p', r.review_note)) : null), { okText: 'Cerrar', info: true }) }, 'Ver')],
       ],
     },
+    exams: {
+      title: 'Notas publicadas', icon: '🎓', search: ['user_id', 'user_name', 'exam_name', 'call', 'number'],
+      toolbar: () => h('button.btn.primary', { type: 'button', onclick: () => go(`#/g/${state.guild.guild.id}/exams`) }, '🎓 Poner notas'),
+      columns: [
+        ['ID', (r) => `#${r.number}`],
+        ['Persona', (r, u) => (u[r.user_id]?.name ? user(u, r.user_id) : h('span', { translate: 'no' }, r.user_name))],
+        ['Oposición', (r) => h('div', h('b', { translate: 'no' }, r.exam_name), r.call ? h('div.muted', { translate: 'no' }, r.call) : null)],
+        ['Resultado', (r) => h('div', h('b', { translate: 'no' }, `${String(r.grade).replace('.', ',')} / ${r.max} `), badge(r.passed ? 'APTO' : 'NO APTO', r.passed ? 'ok' : 'bad'))],
+        ['Evalúa', (r, u) => user(u, r.by_id)],
+        ['Fecha', (r) => fmtDate(r.created_at)],
+        ['', (r, u, load) => h('div.row', h('button.btn.small', { type: 'button', onclick: () => fixExam(r, load) }, 'Corregir'),
+          h('button.btn.small.danger', { type: 'button', onclick: async () => {
+            if (!(await modal('¿Anular esta nota?', h('p', 'Se borra, desaparece del canal y, si había aprobado, se le quita el rol.'), { okText: 'Anular', danger: true }))) return;
+            await examAct('delete-exam', { number: r.number }).then(load, (e) => toast(e.message, 'error'));
+          } }, 'Anular'))],
+      ],
+    },
     roleRequests: {
       title: 'Solicitudes de rol', icon: '🎭', search: ['user_id', 'role_name', 'status'],
       columns: [
@@ -4215,6 +4248,23 @@
       if (err.data?.access) accessDiagnosis(err.data.access, err.message);
       throw err;
     }
+  }
+
+  /** Como `act`, y si algo no ha salido del todo (rol, privado…) lo enseña. */
+  async function examAct(action, body) {
+    const r = await act(action, body);
+    if (r.warnings?.length) await modal('Hecho, pero…', h('ul', r.warnings.map((w) => h('li', w))), { okText: 'Vale', info: true });
+    return r;
+  }
+  async function fixExam(r, load) {
+    const grade = h('input.input', { type: 'text', inputmode: 'decimal', maxlength: 8, value: String(r.grade).replace('.', ','), 'aria-label': 'Nota' });
+    const note = h('textarea.input', { rows: 3, maxlength: 600, 'aria-label': 'Comentario' }, r.comment || '');
+    let done = null;
+    const ok = await modal(`Corregir la nota #${r.number}`, h('div', h('div.field', h('label', `Nota (sobre ${r.max}, se aprueba con ${r.pass})`), grade), h('div.field', h('label', 'Comentario (opcional)'), note),
+      h('div.help', 'El mensaje del canal se cambia solo y a la persona le llega la nota corregida.')), { okText: 'Guardar', onOk: async () => { done = await act('fix-exam', { number: r.number, grade: grade.value, comment: note.value }); } });
+    if (!ok) return;
+    await load();
+    if (done.warnings?.length) await modal('Hecho, pero…', h('ul', done.warnings.map((w) => h('li', w))), { okText: 'Vale', info: true });
   }
 
   async function renderData(main, key) {

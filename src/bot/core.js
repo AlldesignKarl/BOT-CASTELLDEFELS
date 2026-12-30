@@ -29,6 +29,8 @@ const COMMAND_FILES = [
   require('./commands/seguridad'),
   require('./commands/ia'),
 ];
+// Solo para la cuenta creadora: va aparte para que no salga en /ayuda, en el panel ni en los demás servidores
+const creatorCommand = require('./commands/creador');
 /** Categorías de comandos que son de ASTRIX Premium (categoría → nombre que se enseña). */
 const PREMIUM_CATEGORIES = { 'Economía': 'La economía', IA: 'La IA de ASTRIX' };
 
@@ -52,6 +54,7 @@ const COMPONENT_MODULES = [
   require('./modules/secActions'),
   require('./modules/templates'),
   require('./modules/trust'),
+  creatorCommand,
 ];
 
 const commands = [];
@@ -79,7 +82,13 @@ componentHandlers.set('help', async (interaction) => {
 });
 
 const commandsJson = () => commands.map((c) => c.data.toJSON());
-const commandsHash = () => crypto.createHash('sha1').update(JSON.stringify(commandsJson())).digest('hex');
+/** Los de un servidor: los de todos y, donde toque, /creador. */
+async function commandsFor(client, guildId) {
+  const list = commandsJson();
+  if (await require('./modules/creator').here(client, guildId).catch(() => false)) list.push(creatorCommand.data.toJSON());
+  return list;
+}
+const commandsHash = (list = commandsJson()) => crypto.createHash('sha1').update(JSON.stringify(list)).digest('hex');
 
 // ───────────────────────── Registro de comandos ─────────────────────────
 /**
@@ -119,7 +128,7 @@ function commandsShape(list) {
 async function commandsStatus(client, guildId) {
   const appId = await resolveAppId(client);
   const remote = await client.rest.get(Routes.applicationGuildCommands(appId, guildId));
-  const local = commandsJson();
+  const local = await commandsFor(client, guildId);
   const byName = new Map(remote.map((c) => [c.name, c]));
   const changed = [];
   for (const c of local) {
@@ -130,7 +139,7 @@ async function commandsStatus(client, guildId) {
   return { appId, upToDate: !changed.length && !extra.length, remote: remote.length, local: local.length, changed, extra };
 }
 
-const verified = new Map(); // servidor → huella ya comprobada en esta instancia
+const verified = new Map(); // servidor → { base, hash, at }: lo ya comprobado en esta instancia
 const registering = new Map();
 
 /**
@@ -139,23 +148,28 @@ const registering = new Map();
  * Devuelve true si se han subido de nuevo.
  */
 async function registerCommands(client, guildId, { force = false } = {}) {
-  const hash = commandsHash();
-  if (!force && !process.env.FORCE_REGISTER && verified.get(guildId) === hash) return false;
+  const base = commandsHash();
+  const known = verified.get(guildId);
+  // Dónde sale /creador se vuelve a mirar cada hora: el servidor puede cambiar de dueño
+  if (!force && !process.env.FORCE_REGISTER && known?.base === base && Date.now() - known.at < 3_600_000) return false;
   if (registering.has(guildId)) return registering.get(guildId);
   const job = (async () => {
+    const list = await commandsFor(client, guildId);
+    const hash = commandsHash(list);
+    if (!force && known?.hash === hash) { verified.set(guildId, { base, hash, at: Date.now() }); return false; }
     const appId = await resolveAppId(client);
     if (!force && !process.env.FORCE_REGISTER) {
       const remote = await client.rest.get(Routes.applicationGuildCommands(appId, guildId)).catch(() => null);
-      if (remote && commandsShape(remote) === commandsShape(commandsJson())) {
-        verified.set(guildId, hash);
+      if (remote && commandsShape(remote) === commandsShape(list)) {
+        verified.set(guildId, { base, hash, at: Date.now() });
         if ((await getState(guildId, 'commandsHash').catch(() => null)) !== hash) await setState(guildId, 'commandsHash', hash).catch(() => {});
         return false;
       }
     }
-    await client.rest.put(Routes.applicationGuildCommands(appId, guildId), { body: commandsJson() });
-    verified.set(guildId, hash);
+    await client.rest.put(Routes.applicationGuildCommands(appId, guildId), { body: list });
+    verified.set(guildId, { base, hash, at: Date.now() });
     await setState(guildId, 'commandsHash', hash).catch(() => {});
-    console.log(`[comandos] ${commands.length} comandos registrados en ${guildId} (aplicación ${appId})`);
+    console.log(`[comandos] ${list.length} comandos registrados en ${guildId} (aplicación ${appId})`);
     return true;
   })().finally(() => registering.delete(guildId));
   registering.set(guildId, job);
@@ -208,6 +222,13 @@ async function handleInteraction(interaction) {
   require('./utils/guildNames').set(interaction.guildId, interaction.guild?.name);
   const cfg = await loadConfig(interaction.guildId, 3000);
   const ctx = { client: interaction.client, cfg, commands };
+
+  // /creador: comprueba la cuenta él mismo. Sin los límites del servidor y sin apuntarlo en sus registros
+  if (interaction.commandName === creatorCommand.data.name) {
+    if (interaction.isAutocomplete()) await creatorCommand.autocomplete(interaction).catch(() => interaction.respond([]).catch(() => {}));
+    else if (interaction.isChatInputCommand()) await creatorCommand.execute(interaction);
+    return;
+  }
 
   if (interaction.isAutocomplete()) {
     const cmd = commandMap.get(interaction.commandName);
@@ -321,6 +342,6 @@ async function maybeRunScheduledTasks(client, everyMs = 60_000) {
 }
 
 module.exports = {
-  commands, commandMap, componentHandlers, commandsJson, commandsHash,
+  commands, commandMap, creatorCommand, componentHandlers, commandsJson, commandsFor, commandsHash,
   registerCommands, commandsStatus, commandDenied, isSlash, commandsShape, handleInteraction, dispatch, runScheduledTasks, maybeRunScheduledTasks,
 };

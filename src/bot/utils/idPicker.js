@@ -16,6 +16,7 @@ const SOURCES = {
   pollOpen: ['SELECT id, question AS t, created_at FROM polls WHERE guild_id = ? AND ended = 0 ORDER BY id DESC LIMIT 100', (r) => `#${r.id} · ${r.t}`],
   sanctionActive: ['SELECT id, type_name, reason AS t, created_at FROM sanctions WHERE guild_id = ? AND active = 1 ORDER BY id DESC LIMIT 200', (r) => `#${r.id} · ${r.type_name} · ${when(r.created_at)} · ${r.t}`],
   sanctionAll: ['SELECT id, type_name, reason AS t, created_at FROM sanctions WHERE guild_id = ? ORDER BY id DESC LIMIT 200', (r) => `#${r.id} · ${r.type_name} · ${when(r.created_at)} · ${r.t}`],
+  exam: ['SELECT number AS id, user_name, exam_name, grade, created_at FROM exam_results WHERE guild_id = ? ORDER BY id DESC LIMIT 200', (r) => `#${r.id} · ${r.user_name} · ${r.exam_name} · ${String(r.grade).replace('.', ',')} · ${when(r.created_at)}`],
   suggestion: ["SELECT number AS id, title AS t, created_at FROM suggestions WHERE guild_id = ? ORDER BY CASE WHEN status = 'pendiente' THEN 0 ELSE 1 END, number DESC LIMIT 100", (r) => `#${r.id} · ${r.t}`],
 };
 

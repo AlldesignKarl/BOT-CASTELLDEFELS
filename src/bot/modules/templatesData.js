@@ -35,6 +35,7 @@ const USE = {
   'logs.channel': '🗂️ registros', 'security.alertChannel': '🚨 alertas-seguridad', 'welcome.channel': '🛬 bienvenidas', 'goodbye.channel': '🛫 despedidas',
   'suggestions.channel': '💡 sugerencias', 'tickets.panelChannel': '🎫✨ abrir-ticket', 'rules.channel': '📜 normas', 'verification.channel': '✅ verificación',
   'logs.modChannel': '🔨 registro-moderación', 'logs.memberChannel': '🚪 entradas-y-salidas', 'tickets.logChannel': '🎫 registro-tickets', 'voice.channel': '🔊 registro-voz',
+  'exams.channel': '📊 notas-oposiciones',
   'honeypot.channel': '🚫 no-escribir', // canal trampa: se enciende solo al acabar de montar
 };
 
@@ -143,7 +144,7 @@ const TEMPLATES = [
       { since: 2, name: '🌆 ESCENAS', ch: Array.from({ length: 8 }, (_, i) => `~🌆 Escena ${i + 1}`) },
       { since: 7, name: '🎭 CANALES DE VOZ {IC}', see: [...TEAM.mod, ...TEAM.sop, 'equipo'], ch: ['!📠 avisos-sts||equipo,mod', '^🎤 STS', '^🧨 Equipo Administrativo', '^☎️ Llamadas Mod'] },
       { since: 2, name: '🌙 ZONA CHILL', ch: ['#👾 chat-chill|Para hablar tranquilos, sin prisas', '~👾 Chill 1', '~👾 Chill 2', '~👾 Chill 3', '~👾 Chill 4'] },
-      { since: 3, name: '🚨 CORPORACIONES', ch: ['!📣 anuncios-corporaciones||encLegal,eqLegal', '#🏛️ asuntos-internos|Quejas sobre la actuación de una corporación', '!👮 policía-nacional||j_cnp', '!🛡️ guardia-civil||j_gc', '!🚨 policía-municipal||j_pmm', '!🚑 summa-112||j_summa', '!👩‍🚒 bomberos||j_bomb', '!🦺 protección-civil||j_pc', '!🛣️ conservación-de-carreteras||j_cons', '!🪖 fae||j_fae'] },
+      { since: 3, name: '🚨 CORPORACIONES', ch: ['!📣 anuncios-corporaciones||encLegal,eqLegal', '#🏛️ asuntos-internos|Quejas sobre la actuación de una corporación', '!👮 policía-nacional||j_cnp', '!🛡️ guardia-civil||j_gc', '!🚨 policía-municipal||j_pmm', '!🚑 summa-112||j_summa', '!👩‍🚒 bomberos||j_bomb', '!🦺 protección-civil||j_pc', '!🛣️ conservación-de-carreteras||j_cons', '!🪖 fae||j_fae'], add: { since: 8, ch: ['!📊 notas-oposiciones|Aquí salen las notas de las oposiciones|encLegal,eqLegal'] } },
       { since: 3, name: '📻 RADIOS', see: ['policia', 'sheriff', 'bomberos', 'ems', 'obras', 'jefe', ...corps(...CORPS.map((c) => c[0])), 'encLegal', 'eqLegal'], ch: ['~🚨 Radio conjunta', '~🚓 Radio CNP', '~🚓 Radio GC', '~🚓 Radio PMM', '~👩‍🚒 Radio bomberos', '~🚑 Radio SUMMA', '~🛻 Radio conservación'] },
       { name: '🚓 POLICÍA', see: ['policia', 'jefe', ...corps('cnp', 'pmm', 'gc')], ch: ['!📌 órdenes-policía', '#👮 chat-policía', '#🗃️ informes', '#🔎 búsqueda-y-captura', '~📻 Radio patrulla', '~🚁 Radio operativo'] },
       { since: 6, name: '🙋 Guardia civil', see: ['sheriff', 'jefe', ...corps('gc')], ch: ['!⭐ órdenes-guardia-civil||j_gc', '#🙋 guardia-civil', '~📻 Radio Guardia civil'] },
@@ -285,7 +286,7 @@ const TEMPLATES = [
 const SEPS = ['┃', '・', '│', '»', '-', '', '┊〔{}〕'];
 const FRAMES = ['━━ {} ━━', '╭・{}', '【 {} 】', '▬▬ {} ▬▬', '{}', '{e}═══『{}』═══{e}'];
 /** Sube al añadir categorías o canales a las plantillas (con `since`): así se ofrecen a quien ya había personalizado la suya. */
-const VERSION = 7;
+const VERSION = 8;
 const STYLE = { sep: '┃', frame: '━━ {} ━━' };
 /** Con `{}` en el separador, el emoji va dentro; con `{e}` en el marco, el emoji va a los lados. */
 const join = (x, sep) => (!x.emoji ? x.label : sep.includes('{}') ? sep.replace('{}', () => x.emoji) + x.label : `${x.emoji}${sep}${x.label}`);

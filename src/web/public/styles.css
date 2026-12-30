@@ -2086,3 +2086,19 @@ h1, h2, h3 { color: #fff; }
 .mc-form input[type="date"] { color-scheme: dark; }
 @media (max-width: 1100px) { .din-sum { grid-template-columns: repeat(3, 1fr); } .din-left { grid-column: 1 / -1; } }
 @media (max-width: 760px) { .din, .din-sum { grid-template-columns: minmax(0, 1fr); } .din-btns { width: 100%; } .din-btns .btn { flex: 1; justify-content: center; } .din-full .card-head { flex-wrap: wrap; } .din-list li { flex-wrap: wrap; } .din-list .mc-who { flex: 1 1 55%; } .din-n { margin-left: 50px; margin-right: auto; text-align: left; } }
+
+/* Centro de mando · tus comandos */
+.cmd2 { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; } .cmd2 > .card { margin: 0; min-width: 0; } .cmd2 > .card:only-child { grid-column: 1 / -1; }
+.cmd2-list { list-style: none; margin: 0; padding: 0; } .cmd2-list li { display: grid; grid-template-columns: minmax(0, 210px) minmax(0, 1fr); gap: 14px; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--line-2); font-size: 13.5px; color: #b9b9c3; }
+.cmd2-list code { color: #fff; font-size: 13px; background: none; padding: 0; } .cmd2-on { display: grid; gap: 8px; margin-bottom: 12px; } .cmd2 hr { border: 0; border-top: 1px solid var(--line-2); margin: 16px 0; }
+@media (max-width: 900px) { .cmd2 { grid-template-columns: minmax(0, 1fr); } .cmd2-list li { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
+
+/* Notas de oposiciones: poner notas */
+.nt { margin-bottom: 18px; } .nt-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; } .nt-rows { display: grid; gap: 8px; margin-top: 12px; }
+.nt-row { display: grid; grid-template-columns: minmax(0, 1.1fr) 88px 92px minmax(0, 1.4fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 14px; background: rgba(255, 255, 255, .02); }
+.nt-row .badge { justify-self: start; white-space: nowrap; } .nt-grade { text-align: center; font-weight: 700; }
+.nt-who { display: flex; align-items: center; gap: 10px; min-width: 0; } .nt-who > div:last-child { min-width: 0; } .nt-who b, .nt-who small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .nt-who small { color: #9c9ca6; font-size: 12px; } .nt-who .avatar { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 50%; font-weight: 700; font-size: 14px; }
+.nt-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 16px; } .nt-modes { display: inline-flex; padding: 4px; gap: 4px; border-radius: 999px; border: 1px solid var(--line-2); margin-right: auto; }
+.nt-mode { font: inherit; font-size: 13px; font-weight: 600; padding: 7px 14px; border: 0; border-radius: 999px; background: none; color: #b9b9c3; cursor: pointer; } .nt-mode.on { background: #fff; color: #0a0a0c; } .nt-mode:disabled { opacity: .4; cursor: not-allowed; }
+@media (max-width: 760px) { .nt-two { grid-template-columns: minmax(0, 1fr); gap: 0; } .nt-row { grid-template-columns: minmax(0, 1fr) auto; } .nt-who { grid-column: 1; } .nt-row > .btn { grid-column: 2; grid-row: 1; justify-self: end; } .nt-row .badge { justify-self: end; } .nt-note { grid-column: 1 / -1; } .nt-modes { width: 100%; } .nt-mode { flex: 1; padding: 9px 6px; } .nt-foot .btn { width: 100%; justify-content: center; } }
+.cmd2 .help { color: #9c9ca6; font-size: 13px; line-height: 1.5; } .cmd2 .lbl { font-weight: 600; }

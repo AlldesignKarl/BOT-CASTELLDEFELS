@@ -363,6 +363,30 @@ CREATE TABLE IF NOT EXISTS form_answers (
   updated_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS form_answers_user ON form_answers (guild_id, user_id, form_key);
+CREATE TABLE IF NOT EXISTS exam_results (
+  id BIGSERIAL PRIMARY KEY,
+  guild_id TEXT NOT NULL,
+  number BIGINT NOT NULL,
+  batch TEXT NOT NULL,
+  layout TEXT NOT NULL,
+  exam_key TEXT NOT NULL,
+  exam_name TEXT NOT NULL,
+  exam_emoji TEXT,
+  call TEXT,
+  user_id TEXT NOT NULL,
+  user_name TEXT NOT NULL,
+  grade DOUBLE PRECISION NOT NULL,
+  max BIGINT NOT NULL,
+  pass BIGINT NOT NULL,
+  passed BIGINT NOT NULL,
+  comment TEXT,
+  by_id TEXT NOT NULL,
+  channel_id TEXT,
+  message_id TEXT,
+  created_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS exam_results_guild ON exam_results (guild_id, user_id);
 CREATE TABLE IF NOT EXISTS birthdays (
   guild_id TEXT NOT NULL,
   user_id TEXT NOT NULL,

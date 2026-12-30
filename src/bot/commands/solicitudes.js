@@ -3,6 +3,7 @@ const { reply, makeEmbed } = require('../utils/embeds');
 const { canUse, outranks, memberCanAssignRole } = require('../utils/permissions');
 const { ts } = require('../utils/time');
 const req = require('../modules/requests');
+const exams = require('../modules/exams');
 
 const TEXT_CHANNELS = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
 
@@ -130,4 +131,67 @@ module.exports = [
       return interaction.showModal(req.requestModal(type));
     },
   })),
+
+  // ───────────────────────── /nota ─────────────────────────
+  {
+    category: 'Solicitudes',
+    data: new SlashCommandBuilder().setName('nota').setDescription('Notas de las oposiciones')
+      .addSubcommand((s) => s.setName('ver').setDescription('Mira tus notas')
+        .addUserOption((o) => o.setName('persona').setDescription('Ver las de otra persona (equipo)')))
+      .addSubcommand((s) => s.setName('poner').setDescription('Pon una nota y publícala (equipo)')
+        .addStringOption((o) => o.setName('oposicion').setDescription('Qué oposición').setRequired(true).setAutocomplete(true))
+        .addUserOption((o) => o.setName('persona').setDescription('A quién').setRequired(true))
+        .addStringOption((o) => o.setName('nota').setDescription('Ej: 8 u 8,5').setRequired(true).setMaxLength(10))
+        .addStringOption((o) => o.setName('comentario').setDescription('Lo que quieras decirle').setMaxLength(600))
+        .addStringOption((o) => o.setName('convocatoria').setDescription('Ej: Enero, 1.ª convocatoria…').setMaxLength(60)))
+      .addSubcommand((s) => s.setName('corregir').setDescription('Cambia una nota ya publicada (equipo)')
+        .addIntegerOption((o) => o.setName('numero').setDescription('Qué nota').setRequired(true).setAutocomplete(true).setMinValue(1))
+        .addStringOption((o) => o.setName('nota').setDescription('La nota buena').setRequired(true).setMaxLength(10))
+        .addStringOption((o) => o.setName('comentario').setDescription('Vacío = se queda el que tenía').setMaxLength(600)))
+      .addSubcommand((s) => s.setName('anular').setDescription('Borra una nota y la quita del canal (equipo)')
+        .addIntegerOption((o) => o.setName('numero').setDescription('Qué nota').setRequired(true).setAutocomplete(true).setMinValue(1))),
+    async autocomplete(interaction, { cfg }) {
+      if (!exams.canGrade(interaction.member, cfg)) return interaction.respond([]);
+      if (interaction.options.getFocused(true).name === 'numero') return require('../utils/idPicker').suggestIds(interaction, 'exam');
+      const q = String(interaction.options.getFocused()).toLowerCase();
+      return interaction.respond(exams.examsOf(cfg).filter((e) => !q || e.name.toLowerCase().includes(q)).slice(0, 25).map((e) => ({ name: e.name.slice(0, 100), value: e.key })));
+    },
+    async execute(interaction, { cfg }) {
+      const { options, guild, user } = interaction;
+      const sub = options.getSubcommand();
+      const can = exams.canGrade(interaction.member, cfg);
+      if (!cfg.exams.enabled) return reply.info(interaction, 'Las notas de oposiciones están desactivadas en este servidor.');
+      if (sub === 'ver') {
+        const who = options.getUser('persona') || user;
+        if (who.id !== user.id && !can) return reply.error(interaction, 'Solo el equipo puede ver las notas de otra persona.');
+        const rows = await exams.ofUser(guild.id, who.id);
+        if (!rows.length) return reply.info(interaction, who.id === user.id ? 'Todavía no tienes ninguna nota.' : `${who} no tiene ninguna nota.`);
+        return interaction.reply({
+          embeds: [makeEmbed(cfg, {
+            title: who.id === user.id ? '🎓 Tus notas' : `🎓 Notas de ${rows[0].user_name}`, color: cfg.exams.color,
+            description: rows.map((r) => `${r.passed ? '✅' : '❌'} **${r.exam_name}**${cfg.exams.showGrade === false && !can ? ` · ${r.passed ? 'APTO' : 'NO APTO'}` : ` · **${exams.show(r.grade)}** / ${exams.show(r.max)}`}\n-# N.º ${r.number}${r.call ? ` · ${r.call}` : ''} · ${ts(r.created_at, 'D')}`).join('\n'),
+          })],
+          flags: MessageFlags.Ephemeral,
+        });
+      }
+      if (!can) return reply.error(interaction, 'Solo el equipo puede poner notas.');
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const tail = (w) => (w.length ? `\n⚠️ ${w.join('\n⚠️ ')}` : '');
+      try {
+        if (sub === 'poner') {
+          const who = options.getUser('persona');
+          if (who.id === user.id && !exams.isAdmin(interaction.member, cfg)) throw new Error('No puedes ponerte nota a ti mismo.');
+          const r = await exams.publish(guild, { key: options.getString('oposicion'), call: options.getString('convocatoria') || '', by: user.id, people: [{ id: who.id, name: who.username, grade: options.getString('nota'), comment: options.getString('comentario') }] });
+          return await reply.success(interaction, `${r.hidden ? 'Guardada. No sale en el canal porque no ha aprobado y así lo tienes puesto.' : `Nota publicada en <#${r.channel.id}>.`}${tail(r.warnings)}`);
+        }
+        const number = options.getInteger('numero');
+        const cur = await exams.byNumber(guild.id, number);
+        if (cur?.user_id === user.id && !exams.isAdmin(interaction.member, cfg)) throw new Error('No puedes tocar tu propia nota.');
+        const r = sub === 'corregir' ? await exams.correct(guild, number, { grade: options.getString('nota'), comment: options.getString('comentario'), by: user.id }) : await exams.annul(guild, number);
+        return await reply.success(interaction, `${sub === 'corregir' ? `Corregida: **${r.r.user_name}** tiene un **${exams.show(r.r.grade)}** (${r.r.passed ? 'APTO' : 'NO APTO'}).` : `Nota de **${r.r.user_name}** anulada.`}${tail(r.warnings)}`);
+      } catch (err) {
+        return reply.error(interaction, err.message);
+      }
+    },
+  },
 ];

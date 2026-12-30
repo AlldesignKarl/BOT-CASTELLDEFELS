@@ -1226,6 +1226,51 @@ const modules = [
     ],
   },
 
+  // ───────────────────────── NOTAS DE OPOSICIONES ─────────────────────────
+  {
+    key: 'exams',
+    name: 'Notas de oposiciones',
+    icon: '🎓',
+    group: 'Comunidad',
+    description: 'Pon la nota de cada persona y el bot la publica en su canal. Al aprobar puede dar un rol, y a cada uno le llega su nota por privado.',
+    actions: [{ id: 'create-exams-channel', label: '📊 Crear el canal' }],
+    preview: { exams: true },
+    variables: ['{user}', '{user.name}', '{oposicion}', '{nota}', '{maximo}', '{minimo}', '{convocatoria}', '{server}'],
+    fields: [
+      { key: 'enabled', type: 'boolean', label: 'Activadas', default: true },
+      { key: 'channel', type: 'channel', label: 'Canal donde salen las notas', default: null, help: 'Puedes crearlo con el botón de arriba.' },
+      { key: 'graderRoles', type: 'roles', label: 'Roles que pueden poner notas con /nota (vacío = staff)', default: [] },
+      { key: 'showGrade', type: 'boolean', label: 'Enseñar la nota', default: true, help: 'Apagado: solo sale APTO o NO APTO.' },
+      { key: 'showFails', type: 'boolean', label: 'Publicar también a los que no aprueban', default: true, help: 'Apagado: se guardan y les llega por privado, pero no salen en el canal.' },
+      { key: 'mention', type: 'boolean', label: 'Mencionar a las personas', default: true },
+      { key: 'dm', type: 'boolean', label: 'Mandar a cada uno su nota por privado', default: true },
+      { key: 'showGrader', type: 'boolean', label: 'Poner quién ha evaluado', default: false },
+      { key: 'image', type: 'boolean', label: 'Imagen en el mensaje', default: true },
+      { key: 'cardBackground', type: 'url', label: 'Fondo de la imagen (vacío = el normal)', default: '' },
+      { key: 'color', type: 'color', label: 'Color de la lista', default: '#FFB020' },
+      { key: 'passText', type: 'text', label: 'Texto para los aptos', default: '¡Enhorabuena, {user}! Has aprobado **{oposicion}**. 🎉', max: 1000 },
+      { key: 'failText', type: 'text', label: 'Texto para los no aptos', default: 'Ánimo, {user}. Esta vez no ha podido ser en **{oposicion}**. ¡Te esperamos en la próxima!', max: 1000 },
+      {
+        key: 'exams', type: 'list', label: 'Tus oposiciones', help: 'Cambia estos ejemplos o añade las tuyas, y guarda.', max: 25, itemLabel: 'name', itemName: 'oposición',
+        itemFields: [
+          { key: 'key', type: 'slug', label: 'Identificador', default: '', hidden: true },
+          { key: 'name', type: 'string', label: 'Nombre', default: 'Nueva oposición', max: 40 },
+          { key: 'emoji', type: 'emoji', label: 'Emoji', default: '🎓' },
+          { key: 'max', type: 'number', label: 'Nota máxima', default: 10, min: 1, max: 1000 },
+          { key: 'pass', type: 'number', label: 'Nota para aprobar', default: 5, min: 0, max: 1000 },
+          { key: 'role', type: 'role', label: 'Rol que se da al aprobar', default: null },
+          { key: 'channel', type: 'channel', label: 'Canal propio para sus notas (vacío = el de arriba)', default: null },
+        ],
+        default: [
+          { key: 'policia-nacional', name: 'Policía Nacional', emoji: '👮', max: 10, pass: 5, role: null, channel: null },
+          { key: 'guardia-civil', name: 'Guardia Civil', emoji: '🛡️', max: 10, pass: 5, role: null, channel: null },
+          { key: 'summa-112', name: 'SUMMA 112', emoji: '🚑', max: 10, pass: 5, role: null, channel: null },
+          { key: 'bomberos', name: 'Bomberos', emoji: '👩‍🚒', max: 10, pass: 5, role: null, channel: null },
+        ],
+      },
+    ],
+  },
+
   // ───────────────────────── ECONOMÍA ─────────────────────────
   {
     key: 'economy',

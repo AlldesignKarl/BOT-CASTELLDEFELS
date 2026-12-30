@@ -1206,6 +1206,22 @@ function createApp() {
   api.get('/creator/money', creatorOnly, tryMoney(() => null));
   api.post('/creator/money', writeLimit, creatorOnly, tryMoney((req) => money.save(req.body || {})));
   api.delete('/creator/money/:id', writeLimit, creatorOnly, tryMoney((req) => money.remove(req.params.id)));
+  // Los comandos /creador: en qué servidores salen y si llega un privado cuando ASTRIX entra o sale
+  const creatorMod = require('../bot/modules/creator');
+  const creatorView = async () => ({ ...await creatorMod.view(discord.getRestClient(), await botGuilds()), commands: creatorSubs() });
+  const creatorSubs = () => core.creatorCommand.data.toJSON().options.flatMap((o) => (o.type === 2 ? o.options.map((x) => ({ name: `${o.name} ${x.name}`, text: x.description })) : [{ name: o.name, text: o.description }]));
+  const tryCreator = (fn) => async (req, res) => {
+    try { await fn(req); res.json(await creatorView()); } catch (err) { res.status(400).json({ error: err.message }); }
+  };
+  api.get('/creator/commands', creatorOnly, tryCreator(() => null));
+  api.post('/creator/commands', writeLimit, creatorOnly, tryCreator(async (req) => {
+    const b = req.body || {};
+    if (typeof b.notify === 'boolean') return creatorMod.setNotify(b.notify);
+    const g = (await botGuilds()).find((x) => x.id === String(b.guildId || ''));
+    if (!g || typeof b.on !== 'boolean') throw new Error('El bot no está en ese servidor.');
+    await creatorMod.setServer(g.id, b.on);
+    return core.registerCommands(discord.getRestClient(), g.id, { force: true }).catch(() => { throw new Error('Guardado, pero Discord no me ha dejado cambiar los comandos. Prueba en un momento.'); });
+  }));
   api.get('/creator/power', creatorOnly, tryPower(() => null));
   api.post('/creator/power/code', writeLimit, creatorOnly, tryPower((c, u, b) => power.sendCode(c, u, String(b.purpose || ''))));
   api.post('/creator/power/pin', writeLimit, creatorOnly, tryPower((c, u, b) => power.setPin(c, u, b)));
@@ -1977,6 +1993,22 @@ function createApp() {
   });
 
   // Vista previa de la felicitación de cumpleaños (con la foto y el nombre de quien mira el panel)
+  api.get('/guilds/:guildId/exam-image.png', guildAccess, async (req, res) => {
+    const u = req.session.user || {};
+    const viewer = { name: u.globalName || u.username || 'Tu nombre', avatarUrl: u.id && u.avatar ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=256` : null };
+    const over = { showGrade: req.query.grade !== '0', cardBackground: /^https:\/\/\S{4,500}$/.test(String(req.query.bg || '')) ? String(req.query.bg) : '' };
+    const cfg = getConfig(req.guild.id);
+    const key = JSON.stringify(['exam', req.guild.id, cfg.general?.serverName || req.guild.name, over, cfg.exams?.exams?.[0], viewer]);
+    let buf = verifyPreviewCache.get(key);
+    if (!buf) {
+      buf = await require('../bot/modules/exams').previewImage(req.guild, cfg, over, viewer).catch(() => null);
+      if (!buf) return res.status(503).json({ error: 'No se pudo generar la imagen' });
+      if (verifyPreviewCache.size > 40) verifyPreviewCache.clear();
+      verifyPreviewCache.set(key, buf);
+    }
+    res.set({ 'Content-Type': imageType(buf), 'Cache-Control': 'private, max-age=300' });
+    return res.send(buf);
+  });
   api.get('/guilds/:guildId/birthday-image.png', guildAccess, async (req, res) => {
     const q = req.query;
     const over = {
@@ -2142,7 +2174,7 @@ function createApp() {
   });
   // Versión del diseño: cambia con cada cambio de styles.css / app.js, así el navegador nunca usa uno viejo
   const assetVersion = crypto.createHash('sha256')
-    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js'))).update(fs.readFileSync(path.join(pub, 'graficas.js'))).update(fs.readFileSync(path.join(pub, 'dinero.js'))).update(fs.readFileSync(path.join(pub, 'mando.js'))).update(fs.readFileSync(path.join(pub, 'finder.js'))).update(fs.readFileSync(path.join(pub, 'iconos.js')))
+    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js'))).update(fs.readFileSync(path.join(pub, 'graficas.js'))).update(fs.readFileSync(path.join(pub, 'dinero.js'))).update(fs.readFileSync(path.join(pub, 'comandos.js'))).update(fs.readFileSync(path.join(pub, 'notas.js'))).update(fs.readFileSync(path.join(pub, 'mando.js'))).update(fs.readFileSync(path.join(pub, 'finder.js'))).update(fs.readFileSync(path.join(pub, 'iconos.js')))
     .update(fs.readFileSync(path.join(pub, 'comprobar.js'))).update(fs.readFileSync(path.join(pub, 'i18n.js'))).update(fs.readFileSync(path.join(pub, 'i18n', 'en.json')))
     .digest('hex').slice(0, 10);
   const indexHtml = fs.readFileSync(path.join(pub, 'index.html'), 'utf8')
@@ -2151,6 +2183,8 @@ function createApp() {
     .replace('src="/graficas.js"', `src="/graficas.js?v=${assetVersion}"`)
     .replace('src="/mando.js"', `src="/mando.js?v=${assetVersion}"`)
     .replace('src="/dinero.js"', `src="/dinero.js?v=${assetVersion}"`)
+    .replace('src="/comandos.js"', `src="/comandos.js?v=${assetVersion}"`)
+    .replace('src="/notas.js"', `src="/notas.js?v=${assetVersion}"`)
     .replace('src="/finder.js"', `src="/finder.js?v=${assetVersion}"`)
     .replace('src="/iconos.js"', `src="/iconos.js?v=${assetVersion}"`)
     .replace('src="/app.js"', `src="/app.js?v=${assetVersion}"`)
