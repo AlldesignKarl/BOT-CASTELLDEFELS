@@ -196,33 +196,34 @@
     return img;
   }
 
-  /** Objeto 3D (los mismos que salen en las imágenes del bot). Si no existe, no deja hueco. */
+  /** Imagen de assets/heroes. Si no existe, no deja hueco. */
   const art = (name, cls = '') => {
     const img = h('img', { src: `/art/${name}.webp`, alt: '', class: `art ${cls}`.trim(), loading: 'lazy', decoding: 'async', draggable: 'false' });
     img.addEventListener('error', () => img.remove());
     return img;
   };
-  const MOD_ART = {
-    templates: ['rocket', '56,189,248'], blacklist: ['ban', '244,63,94'], general: ['gear', '148,163,184'], botProfile: ['mask', '168,85,247'], channelLook: ['mask', '168,85,247'], commands: ['perm', '56,189,248'],
-    welcome: ['rocket', '59,130,246'], goodbye: ['closed', '244,63,94'], birthdays: ['cake', '236,72,153'], verification: ['verify', '34,197,94'], rules: ['rules', '255,176,32'],
-    sanctions: ['scales', '255,176,32'], bans: ['ban', '244,63,94'], blacklist: ['ban', '244,63,94'], automod: ['robot', '56,189,248'], logs: ['scan', '34,197,94'], voice: ['voice', '34,197,94'], security: ['verify', '34,197,94'],
-    ai: ['robot', '168,85,247'], reports: ['siren', '244,63,94'], roleRequests: ['mask', '168,85,247'], tickets: ['tickets', '56,189,248'], donations: ['donations', '56,189,248'], requests: ['gear', '148,163,184'],
-    server: ['open', '34,197,94'], schedule: ['schedule', '56,189,248'], shield: ['threat', '244,63,94'], honeypot: ['trap', '255,176,32'], polls: ['poll', '168,85,247'], announcements: ['announce', '59,130,246'], suggestions: ['suggestions', '255,176,32'], forms: ['rules', '255,176,32'], exams: ['trophy', '255,176,32'], giveaways: ['giveaway', '236,72,153'],
-    staffTeams: ['staff', '168,85,247'], staffRatings: ['star', '255,176,32'], promotions: ['staff', '168,85,247'], inactivity: ['hourglass', '148,163,184'], shifts: ['shifts', '56,189,248'],
-    documents: ['idcard', '56,189,248'], economy: ['coins', '255,176,32'], pda: ['idcard', '56,189,248'], erlc: ['siren', '56,189,248'],
-    'd-sanctions': ['scales', '255,176,32'], 'd-blacklist': ['ban', '244,63,94'], 'd-tickets': ['tickets', '56,189,248'], 'd-documents': ['idcard', '56,189,248'], 'd-economy': ['coins', '255,176,32'], 'd-ratings': ['star', '255,176,32'],
-    'd-promotions': ['staff', '168,85,247'], 'd-inactivity': ['hourglass', '148,163,184'], 'd-giveaways': ['giveaway', '236,72,153'], 'd-donors': ['donations', '56,189,248'], 'd-requests': ['gear', '148,163,184'], 'd-roleRequests': ['mask', '168,85,247'], 'd-forms': ['rules', '255,176,32'], 'd-exams': ['trophy', '255,176,32'],
-    'lista-negra': ['ban', '244,63,94'], cmdlist: ['help', '59,130,246'], team: ['staff', '168,85,247'], creator: ['trophy', '255,176,32'], mando: ['rocket', '168,127,255'], gana: ['giveaway', '255,176,32'], finder: ['scan', '96,165,250'],
+  /** Color de cada página. */
+  const MOD_COLOR = {
+    templates: '56,189,248', general: '148,163,184', botProfile: '168,85,247', channelLook: '168,85,247', commands: '56,189,248',
+    welcome: '59,130,246', goodbye: '244,63,94', birthdays: '236,72,153', verification: '34,197,94', rules: '255,176,32',
+    sanctions: '255,176,32', bans: '244,63,94', blacklist: '244,63,94', automod: '56,189,248', logs: '34,197,94', voice: '34,197,94', security: '34,197,94',
+    ai: '168,85,247', reports: '244,63,94', roleRequests: '168,85,247', tickets: '56,189,248', donations: '56,189,248', requests: '148,163,184',
+    server: '34,197,94', schedule: '56,189,248', shield: '244,63,94', honeypot: '255,176,32', polls: '168,85,247', announcements: '59,130,246', suggestions: '255,176,32', forms: '255,176,32', exams: '255,176,32', giveaways: '236,72,153',
+    staffTeams: '168,85,247', staffRatings: '255,176,32', promotions: '168,85,247', inactivity: '148,163,184', shifts: '56,189,248',
+    documents: '56,189,248', economy: '255,176,32', pda: '56,189,248', erlc: '56,189,248',
+    'd-sanctions': '255,176,32', 'd-blacklist': '244,63,94', 'd-tickets': '56,189,248', 'd-documents': '56,189,248', 'd-economy': '255,176,32', 'd-ratings': '255,176,32',
+    'd-promotions': '168,85,247', 'd-inactivity': '148,163,184', 'd-giveaways': '236,72,153', 'd-donors': '56,189,248', 'd-requests': '148,163,184', 'd-roleRequests': '168,85,247', 'd-forms': '255,176,32', 'd-exams': '255,176,32',
+    'lista-negra': '244,63,94', cmdlist: '59,130,246', team: '168,85,247', creator: '255,176,32', mando: '168,127,255', gana: '255,176,32', finder: '96,165,250',
   };
-  /** Cabecera de una página del panel, con su objeto 3D a la derecha. */
+  /** Cabecera de una página del panel, con el logo de ASTRIX a la derecha (el usuario no quiere objetos 3D aquí). */
   const heroBox = (key, title, text, tools = null, pill = null) => {
-    const [name, color] = MOD_ART[key] || ['gear', '148,163,184'];
+    const color = MOD_COLOR[key] || '148,163,184';
     const list = [tools].flat().filter(Boolean);
     document.documentElement.style.setProperty('--page', color); // los iconos de la página van en su color
     return h('div.mod-hero.has-art', { style: `--hc:${color}` },
       h('div.hero-ico', window.AstrixIcon(key)),
       h('div.grow', pill, h('h2', title), text ? h('p', text) : null, list.length ? h('div.hero-tools', list) : null),
-      h('div.hero-art', { 'aria-hidden': 'true' }, h('i.hero-ring'), art(name)));
+      h('div.hero-art', { 'aria-hidden': 'true' }, h('i.hero-ring'), art('astrix')));
   };
 
 
@@ -845,7 +846,7 @@
       bot ? h('div.bot-strip',
         imgOr(bot.avatar, (bot.name || 'B')[0]),
         h('div.grow', h('b', bot.name), h('small', h('span.live-dot'), withBot.length ? `En línea · en ${withBot.length} de tus servidores` : locked.length ? `En línea · ya está en ${locked.length === 1 ? locked[0].name : `${locked.length} de tus servidores`}` : 'En línea · todavía no está en ninguno de tus servidores')),
-        art('rocket', 'strip-art'),
+        art('astrix', 'strip-art'),
         h('a.btn.small', { href: '/invite' }, '➕ Añadir a otro servidor')) : null,
       added ? h('div.callout.ok',
         h('div.callout-icon', '✅'),
