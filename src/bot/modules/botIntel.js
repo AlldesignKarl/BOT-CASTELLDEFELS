@@ -25,6 +25,7 @@ const big = (v) => { try { return BigInt(v || 0); } catch { return 0n; } };
 const js = (s, d) => { try { return JSON.parse(s) ?? d; } catch { return d; } };
 const clean = (s, max = 60) => String(s ?? '').replace(/[`*_~|<>\\]/g, '').replace(/[\u200b-\u200f\u202a-\u202e\u2060]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
 const guildKey = (gid) => `intel:g:${gid}`;
+const reportKey = (gid) => `intel:rep:${gid}`; // último informe publicado en los registros
 const today = (t = Date.now()) => new Date(t).toISOString().slice(0, 10);
 const fail = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const avatarUrl = (id, hash) => (hash ? `https://cdn.discordapp.com/avatars/${id}/${hash}.${hash.startsWith('a_') ? 'gif' : 'png'}?size=256` : `https://cdn.discordapp.com/embed/avatars/${Number((BigInt(id) >> 22n) % 6n)}.png`);
@@ -301,17 +302,26 @@ async function processDue(client, { budget = 15_000, now = Date.now(), guilds = 
   const { listBotGuilds } = require('../../discord/client');
   const list = (guilds || (client.guilds?.cache?.size ? [...client.guilds.cache.keys()] : (await listBotGuilds()).map((g) => g.id)));
   const at = new Map((await db.all("SELECT k, v FROM kv WHERE k LIKE 'intel:g:%'")).map((r) => [r.k.slice(8), js(r.v, {}).at || 0]));
+  const told = new Set((await db.all("SELECT k FROM kv WHERE k LIKE 'intel:rep:%'")).map((r) => r.k.slice(10)));
   const due = list.filter((id) => now - (at.get(id) || 0) > EVERY).sort((a, b) => (at.get(a) || 0) - (at.get(b) || 0));
   const end = Date.now() + budget; let done = 0;
   for (const gid of due) {
     if (done && Date.now() > end - 5_000) { lookAt = now; break; } // el resto, en la siguiente vuelta
     const cfg = await require('../../config').loadConfig(gid).catch(() => null);
     if (!cfg?.botIntel?.enabled) continue;
-    await scan(client, gid, { cfg, budget: Math.max(5_000, end - Date.now()) }).then(() => { done += 1; }, async (e) => {
+    await scan(client, gid, { cfg, budget: Math.max(5_000, end - Date.now()) }).then(async () => {
+      done += 1; told.add(gid);
+      await report(client, gid, { cfg }).catch((e) => console.error('[bot intelligence] informe', gid, e?.message || e));
+    }, async (e) => {
       if (e?.status === 429) return;
       console.error('[bot intelligence]', gid, e?.message || e);
       await db.kvSet(guildKey(gid), { ...((await db.kvGet(guildKey(gid))) || {}), at: now - EVERY + 3_600_000 }).catch(() => {}); // se prueba otra vez en una hora
     });
+  }
+  // Servidores ya revisados que nunca han tenido su informe: no hace falta esperar a la siguiente revisión
+  for (const gid of list.filter((id) => at.get(id) && !told.has(id))) {
+    if (Date.now() > end - 3_000) { lookAt = now; break; }
+    await report(client, gid).catch((e) => console.error('[bot intelligence] informe', gid, e?.message || e));
   }
   if (now > cleanAt) {
     cleanAt = now + 6 * 3_600_000;
@@ -327,7 +337,7 @@ async function forget(gid) {
   const ids = (await db.all('SELECT bot_id FROM intel_seen WHERE guild_id = ?', gid)).map((r) => r.bot_id);
   await db.run('DELETE FROM intel_seen WHERE guild_id = ?', gid);
   await db.run('DELETE FROM intel_events WHERE guild_id = ?', gid);
-  await db.kvDel(guildKey(gid));
+  await db.kvDel(guildKey(gid)); await db.kvDel(reportKey(gid));
   for (const id of ids) await db.run('UPDATE intel_bots SET servers = (SELECT COUNT(*) FROM intel_seen WHERE bot_id = ? AND left_at IS NULL) WHERE bot_id = ?', id, id);
   views.clear();
 }
@@ -340,6 +350,55 @@ async function tell(client, gid, { news, problems, cfg = null }) {
   const cardsOut = require('./intelCards');
   if (s.notifyNew) for (const b of news.slice(0, 5)) await cardsOut.sendNew(client, c, gid, b);
   if (s.notifyRisk) for (const b of problems.slice(0, 5)) await cardsOut.sendRisk(client, c, gid, b);
+}
+
+/** Dónde va el informe: el canal elegido o el de registros. `chosen`: lo eligió el servidor a propósito para esto. */
+function reportChannel(cfg) {
+  if (cfg.botIntel?.reportChannel) return { id: cfg.botIntel.reportChannel, chosen: true };
+  return { id: cfg.logs?.channel || cfg.general?.logChannel || cfg.botIntel?.channel || require('./guard').alertChannel(cfg), chosen: false };
+}
+/** ¿Lo ve todo el mundo? Enseñar ahí los puntos débiles ayudaría a quien quiera atacar. */
+async function openToAll(client, gid, ch) {
+  const [c, roles] = await Promise.all([client.rest.get(Routes.channel(ch)), client.rest.get(Routes.guildRoles(gid))]);
+  if (c.guild_id && c.guild_id !== gid) throw Object.assign(new Error('otro servidor'), { status: 404 });
+  const VIEW = 1n << 10n; const o = (c.permission_overwrites || []).find((x) => x.id === gid);
+  if (o && big(o.allow) & VIEW) return true;
+  if (o && big(o.deny) & VIEW) return false;
+  return !!(big(roles.find((r) => r.id === gid)?.permissions) & VIEW);
+}
+const REPORT_WHY = {
+  nochannel: 'No hay ningún canal de registros. Elige uno en los ajustes.',
+  open: 'El canal de registros lo puede ver todo el mundo. Elige a propósito el canal del informe en los ajustes.',
+  denied: 'ASTRIX no puede escribir en ese canal o ya no existe.',
+  empty: 'Todavía no hay ningún bot analizado en tu servidor.',
+};
+/**
+ * Publica en los registros del servidor los problemas de SUS bots, con su prueba. Lo de otros servidores no sale.
+ * Solo (`by` vacío): si algo ha cambiado desde el último. A mano (`by`): siempre. `only`: el informe de un bot.
+ */
+async function report(client, gid, { cfg = null, by = null, only = null } = {}) {
+  const c = cfg || await require('../../config').loadConfig(gid);
+  if (!c.botIntel?.enabled || (!by && !c.botIntel.report)) return { sent: false, why: 'off' };
+  const now = Date.now(); const prev = await db.kvGet(reportKey(gid));
+  const rows = await db.all(`SELECT s.bot_id, s.score, s.conf, s.findings, s.analyzed_at, b.name, b.avatar, b.flags FROM intel_seen s JOIN intel_bots b ON b.bot_id = s.bot_id
+    WHERE s.guild_id = ? AND s.left_at IS NULL AND s.score IS NOT NULL ORDER BY s.score, b.name`, gid);
+  const bots = rows.filter((r) => !only || r.bot_id === only).map((r) => ({
+    id: r.bot_id, name: r.name, avatar: r.avatar, score: Number(r.score), at: Number(r.analyzed_at), found: js(r.findings, []).filter((f) => f.weight && !f.ok && f.state !== 'unverifiable'),
+  }));
+  const sig = JSON.stringify(bots.filter((b) => b.found.length).map((b) => `${b.id}:${b.found.map((f) => `${f.id}.${f.state[0]}`).sort()}`).sort());
+  const out = async (why) => { if (!only) await db.kvSet(reportKey(gid), { ...(prev || {}), at: now, why, ...(why ? {} : { sent: now, sig }) }); return { sent: !why, why: why || null }; };
+  if (!bots.length) return out('empty');
+  if (!by && prev?.sent && (prev.sig === sig || now - prev.sent < 20 * 3_600_000)) return { sent: false, why: 'same' };
+  const ch = reportChannel(c);
+  if (!ch.id) return out('nochannel');
+  try {
+    if (!ch.chosen && await openToAll(client, gid, ch.id)) return await out('open');
+    await require('./intelCards').sendReport(client, c, gid, ch.id, bots, { by, only });
+  } catch (e) {
+    if ([401, 403, 404].includes(e?.status)) return out('denied');
+    throw e;
+  }
+  return out(null);
 }
 
 // ───────── Lo que se enseña (panel y /botscan) ─────────
@@ -448,8 +507,8 @@ async function overview(gid) {
     };
   });
   const mine = await db.all('SELECT score FROM intel_seen WHERE guild_id = ? AND left_at IS NULL', gid);
-  const st = await db.kvGet(guildKey(gid));
-  return { ...base, here: { bots: mine.length, bad: mine.filter((r) => Number(r.score) < 60).length, at: st?.first ? st.at : null, can: st?.can || null } };
+  const st = await db.kvGet(guildKey(gid)); const rep = await db.kvGet(reportKey(gid));
+  return { ...base, here: { bots: mine.length, bad: mine.filter((r) => Number(r.score) < 60).length, at: st?.first ? st.at : null, can: st?.can || null, report: rep ? { sent: rep.sent || null, why: REPORT_WHY[rep.why] || null } : null } };
 }
 
 /** El servidor da por bueno un problema (o lo quita). No cambia la nota que ven los demás. */
@@ -467,6 +526,6 @@ async function justify(gid, id, rule, { on = true, by = null } = {}) {
 }
 
 module.exports = {
-  SETTLE_MS, note, flush, scan, joined, left, gone, forget, processDue, list, card, outside, overview, justify, isId, avatarUrl,
+  SETTLE_MS, note, flush, scan, joined, left, gone, forget, processDue, report, REPORT_WHY, list, card, outside, overview, justify, isId, avatarUrl,
   _reset() { live.clear(); views.clear(); waiting.clear(); lookAt = 0; cleanAt = 0; flushedAt = Date.now(); }, _live: live,
 };

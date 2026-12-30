@@ -602,6 +602,8 @@ const modules = [
       { key: 'channel', type: 'channel', label: 'Canal de avisos', default: null, help: 'Si no eliges ninguno, se usa el de alertas de seguridad.' },
       { key: 'notifyNew', type: 'boolean', label: 'Avisar cuando entre un bot nuevo', default: true },
       { key: 'notifyRisk', type: 'boolean', label: 'Avisar de problemas graves confirmados', default: true, help: 'Solo avisa si se ha visto tal cual y siempre enseña la prueba. Nunca por una sospecha.' },
+      { key: 'report', type: 'boolean', label: 'Publicar el informe de vulnerabilidades en los registros', default: true, help: 'Un mensaje con los problemas de los bots de tu servidor. Sale la primera vez y cuando algo cambia, como mucho uno al día.' },
+      { key: 'reportChannel', type: 'channel', label: 'Canal del informe', default: null, help: 'Si no eliges ninguno, se usa el canal de registros, siempre que no lo pueda ver todo el mundo.' },
       { key: 'roles', type: 'roles', label: 'Roles que pueden usar /botscan (vacío = staff)', default: [] },
     ],
   },

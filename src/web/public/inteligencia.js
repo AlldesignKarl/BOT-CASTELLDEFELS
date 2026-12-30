@@ -44,9 +44,16 @@
       });
     });
 
+    const pubBtn = h('button.btn', { type: 'button' }, icon('announcements'), 'Publicar informe');
+    pubBtn.addEventListener('click', () => {
+      if (!k.on()) { toast('Enciende Bot Intelligence y guarda antes de publicar.', 'error'); return; }
+      busy(pubBtn, async () => { try { await api('POST', `${k.url}/report`, {}); toast('Informe publicado en el canal de registros', 'ok'); d.here.report = { sent: Date.now(), why: null }; drawNote(); } catch (e) { toast(e.message, 'error'); } });
+    });
+
     function drawNote() {
       const c = d.here.can; const miss = c ? [c.audit === false ? 'Ver el registro de auditoría' : null, c.hooks === false ? 'Gestionar webhooks' : null].filter(Boolean) : [];
       note.replaceChildren(h('p.bf-note', icon(d.here.at ? 'schedule' : 'info'), d.here.at ? h('span', `Último análisis: ${ago(d.here.at).toLowerCase()}. Se repite solo una vez al día.`) : h('span', 'Tu servidor aún no se ha analizado. Se hará solo a lo largo del día, o pulsa «Analizar ahora».')),
+        ...(d.here.report?.why ? [h('p.bf-note', icon('warn'), h('span', h('span', 'El último informe no se ha podido publicar.'), ' ', h('span', d.here.report.why)))] : d.here.report?.sent ? [h('p.bf-note', icon('announcements'), h('span', `Último informe en los registros: ${ago(d.here.report.sent).toLowerCase()}.`))] : []),
         ...(miss.length ? [h('p.bf-note', icon('warn'), h('span', h('span', 'Para un análisis más fiable, dale a ASTRIX estos permisos: '), ...miss.map((m, i) => h('b', i ? `, ${m}` : m))))] : []));
     }
     function draw() {
@@ -99,7 +106,7 @@
       pager.replaceChildren(...(r.pages > 1 ? [step('Anterior', r.page - 1, !r.page), h('span', `Página ${r.page + 1} de ${r.pages}`), step('Siguiente', r.page + 1, r.page >= r.pages - 1)] : []));
     }
     find.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { q.q = find.value.trim(); q.page = 0; load(); }, 350); });
-    const work = h('div.card.bf-work', head('🔎', 'Moderación', 'Bots', 'El de más riesgo, primero. Pulsa uno para ver su ficha', scanBtn), h('div.bi-filter', find, where, level), grid, pager, note);
+    const work = h('div.card.bf-work', head('🔎', 'Moderación', 'Bots', 'El de más riesgo, primero. Pulsa uno para ver su ficha', h('div.bi-tools', pubBtn, scanBtn)), h('div.bi-filter', find, where, level), grid, pager, note);
 
     (async () => {
       try { d = await api('GET', k.url); } catch (e) { root.replaceChildren(h('div.callout.danger', h('div.callout-icon', '⚠️'), h('div', e.message))); return; }

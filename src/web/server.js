@@ -2103,6 +2103,16 @@ function createApp() {
     await intel.scan(client, req.guild.id, { only: id, by: req.session.user.username, cfg: getConfig(req.guild.id) });
     return id ? intelCard(req, intel, id) : intel.overview(req.guild.id);
   }));
+  api.post('/guilds/:guildId/intel/report', writeLimit, guildAccess, intelTry(async (req, intel) => {
+    const id = req.body?.bot ? String(req.body.bot) : null;
+    if (id && !intel.isId(id)) throw intelStop(400, 'Ese ID no es válido.');
+    if (!getConfig(req.guild.id).botIntel?.enabled) throw intelStop(400, 'Bot Intelligence está apagado en este servidor. Enciéndelo y guarda.');
+    if (!(await db.lock(`intel:pub:${req.guild.id}:${id || 'all'}`, 60_000))) throw intelStop(429, 'Se acaba de publicar. Espera un poco para repetirlo.');
+    await discord.ensureUser();
+    const r = await intel.report(discord.getRestClient(), req.guild.id, { cfg: getConfig(req.guild.id), by: req.session.user.username, only: id });
+    if (!r.sent) throw intelStop(400, intel.REPORT_WHY[r.why] || 'Discord no ha dejado publicarlo. Prueba en un momento.');
+    return { ok: true };
+  }));
   api.post('/guilds/:guildId/intel/justify', writeLimit, guildAccess, intelTry(async (req, intel) => {
     if (!guard.canEditSecurity(getConfig(req.guild.id), req.session.user.id, req.guild.ownerId)) throw intelStop(403, 'Solo el dueño del servidor y las personas de confianza pueden dar algo por bueno.');
     const id = String(req.body?.bot || '');

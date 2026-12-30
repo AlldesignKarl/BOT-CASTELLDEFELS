@@ -97,7 +97,7 @@ async function sheet(client, cfg, gid, id, { tab = 'r', page = 0, note = null } 
   emojis.swap(embed);
   const components = [{ type: 1, components: Object.entries(TABS).map(([k, [e, n]]) => btn(`bi:view:${id}:${k}:0`, n, e, { style: k === tab ? 1 : 2, disabled: k === tab })) }];
   if (pages > 1) components.push({ type: 1, components: [btn(`bi:view:${id}:${tab}:${page - 1}:b`, 'Anterior', '◀️', { disabled: !page }), btn(`bi:view:${id}:${tab}:${page + 1}:n`, 'Siguiente', '▶️', { disabled: page >= pages - 1 })] });
-  components.push({ type: 1, components: [btn('bi:list:here:0', 'Todos los bots', '📚'), ...(c.here ? [btn(`bi:again:${id}`, 'Analizar otra vez', '🔄')] : []), ...panelRow(gid, id)] });
+  components.push({ type: 1, components: [btn('bi:list:here:0', 'Todos los bots', '📚'), ...(c.here ? [btn(`bi:again:${id}`, 'Analizar otra vez', '🔄'), btn(`bi:pub:${id}`, 'Publicar en registros', '📢')] : []), ...panelRow(gid, id)] });
   return { embeds: [embed], components, files, attachments: [] };
 }
 
@@ -130,6 +130,7 @@ async function index(client, cfg, gid, { where = 'here', page = 0 } = {}) {
   components.push({ type: 1, components: [
     btn(`bi:list:${where}:${l.page - 1}:b`, 'Anterior', '◀️', { disabled: !l.page }), btn(`bi:list:${where}:${l.page + 1}:n`, 'Siguiente', '▶️', { disabled: l.page >= l.pages - 1 }),
     where === 'here' ? btn('bi:list:all:0', 'Todos', '🌍') : btn('bi:list:here:0', 'Este servidor', '🏠'), btn('bi:all', 'Analizar ahora', '🔄', { style: 1 }), ...panelRow(gid)] });
+  if (where === 'here' && l.bots.length) components.push({ type: 1, components: [btn('bi:pub:all', 'Publicar informe en registros', '📢')] });
   return { embeds: [embed], components, files: [], attachments: [] };
 }
 
@@ -146,6 +147,12 @@ const components = {
     if (action === 'list') return interaction.editReply(await index(client, cfg, gid, { where: args[0] === 'all' ? 'all' : 'here', page: Number(args[1]) || 0 }));
     if (action === 'pick') return interaction.editReply(await sheet(client, cfg, gid, interaction.values[0]));
     if (action === 'view') return interaction.editReply(await sheet(client, cfg, gid, args[0], { tab: args[1], page: Math.max(0, Number(args[2]) || 0) }));
+    if (action === 'pub') {
+      const only = args[0] && args[0] !== 'all' ? args[0] : null;
+      if (!(await db.lock(`intel:pub:${gid}:${only || 'all'}`, 60_000))) return say('⏳ Se acaba de publicar. Espera un poco para repetirlo.');
+      const r = await intel().report(client, gid, { cfg, by: interaction.user.username, only }).catch((e) => { console.error('[botscan] informe', e?.message || e); return { why: 'error' }; });
+      return say(r.sent ? '📢 Informe publicado en el canal de registros.' : `❌ ${intel().REPORT_WHY[r.why] || 'Discord no me ha dejado publicarlo. Prueba en un momento.'}`);
+    }
     if (action === 'again' || action === 'all') {
       const id = action === 'again' ? args[0] : null;
       if (!(await db.lock(`intel:ask:${gid}:${id || 'all'}`, id ? 60_000 : 3 * 60_000))) return say('⏳ Se acaba de analizar. Espera un poco para repetirlo.');
@@ -194,4 +201,37 @@ function sendRisk(client, cfg, gid, b) {
   ]), { kind: 'scan', id: b.id, title: `Revisar ${b.name}: ${b.found[0].title}`, level: 'medium', opts: { accent: COLOR[risk], title: 'REVISA ESTE BOT', sub: `${b.name.slice(0, 34)} · ${b.score}/100`, pills: [['CONFIRMADO', COLOR[risk]], ['BOT INTELLIGENCE']] } });
 }
 
-module.exports = { sheet, index, may, components, sendNew, sendRisk, COLOR };
+/** El informe que se publica en los registros: los bots de ese servidor con problemas, los peores primero. */
+async function sendReport(client, cfg, gid, ch, bots, { by = null, only = null } = {}) {
+  const bad = bots.filter((b) => b.found.length); const fine = bots.filter((b) => !b.found.length);
+  const total = bad.reduce((a, b) => a + b.found.length, 0); const sure = bad.reduce((a, b) => a + b.found.filter((f) => f.state === 'confirmed').length, 0);
+  const mean = Math.round(bots.reduce((a, b) => a + b.score, 0) / bots.length); const worst = R.riskOf(bots[0].score);
+  const parts = []; let room = 3000; let left = 0; const per = only ? 10 : 3;
+  for (const b of bad) {
+    const text = [`${DOT[R.riskOf(b.score)]} **${b.name}** · ${b.score}/100 · ${R.RISK_NAME[R.riskOf(b.score)]}`,
+      ...b.found.slice(0, per).map((f) => `> ${SEV_DOT[f.sev]} **${f.title}** · ${R.STATE_NAME[f.state].toLowerCase()}${f.proof?.length ? `\n> 🔎 ${f.proof.join(' · ').slice(0, 160)}` : ''}${f.fix ? `\n> 🛠️ ${f.fix.slice(0, 200)}` : ''}`),
+      b.found.length > per ? `> … y ${b.found.length - per} más en su ficha` : null].filter(Boolean).join('\n');
+    if (text.length > room) { left += 1; continue; }
+    room -= text.length + 2; parts.push(text);
+  }
+  const embed = {
+    author: { name: 'ASTRIX BOT INTELLIGENCE' }, title: only ? `📋 Informe de ${bots[0].name}` : '📋 Informe de vulnerabilidades de los bots', color: hex(worst), timestamp: new Date().toISOString(), footer: { text: FOOT },
+    ...(only ? { thumbnail: { url: intel().avatarUrl(bots[0].id, bots[0].avatar) } } : {}),
+    description: [
+      terminal([['cian', only ? '▌ ANÁLISIS DEL BOT' : `▌ ${plural(bots.length, 'BOT ANALIZADO', 'BOTS ANALIZADOS')}`], [mean >= 80 ? 'verde' : mean >= 60 ? 'amarillo' : 'rojo', `▌ ${only ? 'NOTA' : 'NOTA MEDIA'} ${mean}/100 [${bar(mean)}]`],
+        ['gris', `▌ ${plural(total, 'PROBLEMA', 'PROBLEMAS')} · ${plural(sure, 'CONFIRMADO', 'CONFIRMADOS')}`]]),
+      ...parts.map((x) => `${x}\n`),
+      left ? `… y ${plural(left, 'bot más', 'bots más')} con problemas. Míralos con \`/botscan\`.\n` : null,
+      fine.length ? `✅ **Sin problemas a la vista:** ${fine.slice(0, 15).map((b) => b.name).join(', ')}${fine.length > 15 ? ` y ${fine.length - 15} más` : ''}\n` : null,
+      '-# **Confirmado:** se ha visto tal cual. **Potencial:** puede tener explicación, no quiere decir que el bot sea malo.', by ? `-# Lo ha publicado ${String(by).replace(/[`*_~|<>\\]/g, '')}` : null,
+    ].filter(Boolean).join('\n').slice(0, 4000),
+  };
+  const banner = await securityAttachment('scan', { accent: COLOR[worst], title: only ? `NOTA ${mean}/100` : 'INFORME DE BOTS', sub: only ? bots[0].name.slice(0, 34) : `${plural(bots.length, 'bot analizado', 'bots analizados')} · nota media ${mean}/100`, pills: [[plural(total, 'PROBLEMA', 'PROBLEMAS'), COLOR[worst]], ['BOT INTELLIGENCE']] }).catch(() => null);
+  const files = dress(cfg, embed, banner);
+  await emojis.ensure(client); emojis.swap(embed);
+  const pick = only ? [] : [{ type: 1, components: [{ type: 3, custom_id: 'bi:pick', placeholder: 'Elige un bot para ver su ficha', options: bots.slice(0, 25).map((b) => ({ label: b.name.slice(0, 90), value: b.id, description: `${b.score}/100 · ${R.RISK_NAME[R.riskOf(b.score)]}`, emoji: { name: DOT[R.riskOf(b.score)] } })) }] }];
+  const last = [...(only ? [btn(`bi:view:${only}:r:0`, 'Ver su ficha', '🔍', { style: 1 })] : []), ...panelRow(gid, only)];
+  await client.rest.post(Routes.channelMessages(ch), { body: { embeds: [embed], components: [...pick, ...(last.length ? [{ type: 1, components: last }] : [])], allowed_mentions: { parse: [] } }, files });
+}
+
+module.exports = { sheet, index, may, components, sendNew, sendRisk, sendReport, COLOR };
