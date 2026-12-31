@@ -374,7 +374,7 @@
       const top = h('div.mc-top', stage, powerCard); const cards = widgets();
       const charts = h('div.gx.mc-charts', usersCard(), sizesCard(), serversCard(), movesCard(), activityCard(), modulesCard()); const list = listCard();
       seen = null;
-      body.replaceChildren(heroBox('mando', 'Centro de mando', 'Todos los servidores con ASTRIX de un vistazo, y el interruptor general. Esta página solo la ves tú.', [again],
+      body.replaceChildren(heroBox('mando', 'Centro de mando', 'Todos los servidores con ASTRIX de un vistazo, y el interruptor general. Esta página solo la ves tú.', [h('a.btn', { href: '#/lista-negra' }, '⛔ Añadir bots a la lista negra'), again],
           d.accounts ? h('span.hero-pill', window.AstrixIcon('security'), d.accounts === 1 ? 'Privado · solo entra tu cuenta' : `Privado · pueden entrar ${d.accounts} cuentas`) : null),
         sectionNav([['⚡', 'Interruptor', top], ['💰', 'Dinero', cash], ['📊', 'En cifras', cards], ['📈', 'Gráficas', charts], ['🏰', 'Servidores', list], ['⌨️', 'Tus comandos', cmds]]), top, cash, cards, charts, list, cmds);
       paint();

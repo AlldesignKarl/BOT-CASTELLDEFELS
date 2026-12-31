@@ -1287,6 +1287,18 @@ html.i18n-wait #app { visibility: hidden; }
 .bl-row { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 14px; background: #080809; border-left: 3px solid #f43f5e; }
 .bl-row .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .bl-row small, .bl-admin small { display: block; color: var(--muted); margin-top: 3px; }
+.bl-row.new { animation: bl-new 2.4s ease-out; }
+@keyframes bl-new { from { background: rgba(244, 63, 94, .32); } }
+.bl-add .input { width: 100%; }
+.bl-add textarea { resize: vertical; }
+.bl-res { display: grid; gap: 8px; }
+.bl-res:not(:empty) { margin-top: 14px; }
+.bl-one { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-radius: 14px; background: #080809; border: 1px solid var(--line); border-left: 3px solid var(--muted-2); }
+.bl-one .grow { flex: 1; min-width: 180px; overflow-wrap: anywhere; }
+.bl-one small { display: block; margin-top: 3px; color: var(--muted); }
+.bl-one.ok { border-left-color: #22c55e; }
+.bl-one.warn { border-left-color: #ffb020; }
+.bl-one.bad { border-left-color: #f43f5e; }
 .bl-row time { flex: none; color: var(--muted-2); font-size: 12px; }
 .bl-ev, .bl-how { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
 .bl-ev li, .bl-how li { margin: 4px 0; overflow-wrap: anywhere; }

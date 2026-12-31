@@ -1294,6 +1294,7 @@ function createApp() {
     const e = await bl.add(blClient(), { id: req.body?.id, reason: req.body?.reason });
     return { bans: e.bans.length, left: (e.todo || []).length };
   }));
+  api.post('/creator/blacklist/bots', writeLimit, creatorOnly, donTry(async (req) => ({ rows: await bl.addBots(blClient(), { ids: String(req.body?.ids || '').slice(0, 8000), reason: req.body?.reason, force: req.body?.force === true }) })));
   api.post('/creator/blacklist/mode', writeLimit, creatorOnly, donTry(async (req) => { await bl.setMode(req.body?.mode); return {}; }));
   api.delete('/creator/blacklist/:id', writeLimit, creatorOnly, donTry(async (req) => ({ undone: (await bl.clear(blClient(), blId(req.params.id))).undone })));
   api.post('/creator/blacklist/:id/reject', writeLimit, creatorOnly, donTry(async (req) => { await bl.rejectAppeal(blClient(), blId(req.params.id), req.body?.why); return {}; }));

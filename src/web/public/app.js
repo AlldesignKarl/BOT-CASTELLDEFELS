@@ -1610,12 +1610,21 @@
       { okText: 'Enviar reporte', onOk: () => api('POST', `/guilds/${gid}/blacklist/report`, { id: id.value, reason: why.value }) })
         .then((ok) => { if (ok) { toast('Reporte enviado. ¡Gracias!', 'ok'); reload(); } });
     };
+    const stats = () => h('div.stats',
+      h('div.stat.g-moderacion', h('div.n', fmtNum(d.total)), h('div.l', 'En la lista')),
+      h('div.stat.g-staff', h('div.n', fmtNum(d.bots)), h('div.l', 'Son bots')),
+      h('div.stat.g-comunidad', h('div.n', d.here.on ? 'Activa' : 'Apagada'), h('div.l', 'En este servidor'), h('div.s', d.here.on ? ACT[d.here.action] : 'Actívala en Seguridad')));
+    let top = stats(); let mine = d.creator ? blAdmin(d, reload) : null;
+    /** Al añadir, la lista y los números cambian sin recargar la página. */
+    const added = async (ids) => {
+      d = await api('GET', `/guilds/${gid}/blacklist`);
+      const t = stats(); const m = blAdmin(d, reload, ids);
+      top.replaceWith(t); mine.replaceWith(m); top = t; mine = m;
+    };
     main.lastChild.replaceWith(h('div.bl',
       heroBox('lista-negra', 'Lista negra global', 'Quien ataca un servidor con ASTRIX no puede entrar en los demás.'),
-      h('div.stats',
-        h('div.stat.g-moderacion', h('div.n', fmtNum(d.total)), h('div.l', 'En la lista')),
-        h('div.stat.g-staff', h('div.n', fmtNum(d.bots)), h('div.l', 'Son bots')),
-        h('div.stat.g-comunidad', h('div.n', d.here.on ? 'Activa' : 'Apagada'), h('div.l', 'En este servidor'), h('div.s', d.here.on ? ACT[d.here.action] : 'Actívala en Seguridad'))),
+      top,
+      d.creator ? blAdd(added) : null,
       h('div.bl-actions',
         h('button.btn.primary', { onclick: (ev) => busy(ev.currentTarget, async () => {
           try {
@@ -1625,7 +1634,7 @@
         }) }, '🔎 Revisar mi servidor'),
         h('button.btn', { onclick: report }, '🚩 Reportar a alguien'),
         h('button.btn.ghost', { onclick: () => go(`#/g/${gid}/security`) }, '⚙️ Ajustes')),
-      d.creator ? blAdmin(d, reload) : null,
+      mine,
       h('div.card', h('div.card-head', tile('🔎', 'Moderación', 'sm'), h('div.grow', h('h3', 'Buscar'), h('p', 'Mira si una cuenta o un bot está en la lista'))), blSearch(() => h('a', { href: '#/apelar' }, 'Apelar'))),
       d.creator ? null : h('div.card', h('div.card-head', tile('📜', 'Moderación', 'sm'), h('div.grow', h('h3', 'Últimos baneos globales'), h('p', 'Los 100 más recientes'))),
         d.list.length ? h('div.bl-list', d.list.map((e) => h('div.bl-row', h('div.grow', h('div.bl-who', blWho(e)), h('small', e.reason)), h('time', blDate(e.at)))))
@@ -1637,8 +1646,44 @@
         h('li', 'Cualquiera puede apelar. Si se acepta, se quitan los baneos que puso la lista.')))));
   }
 
-  /** Lo que solo ve el creador: revisar ataques, apelaciones, añadir y quitar. */
-  function blAdmin(d, reload) {
+  /** Solo el creador: pegar uno o varios ID de bots maliciosos. `done(ids)`: los que han entrado. */
+  function blAdd(done) {
+    const ids = h('textarea.input', { rows: 3, maxlength: 8000, spellcheck: 'false', placeholder: 'Uno o varios ID. También vale el enlace de invitación del bot', 'aria-label': 'ID de los bots', translate: 'no' });
+    const why = h('input.input', { maxlength: 160, value: 'Bot malicioso', 'aria-label': 'Motivo' });
+    const out = h('div.bl-res', { 'aria-live': 'polite' });
+    const SAY = {
+      ok: (r) => ['ok', `En la lista. Echado de ${r.bans} servidor(es).${r.more ? ' El resto sigue solo.' : ''}`], already: () => ['', 'Ya estaba en la lista'],
+      verified: () => ['warn', 'Verificado por Discord: suele ser un bot conocido. ¿Seguro?'], person: () => ['bad', 'Es una persona, no un bot. Usa «Añadir a una persona»'],
+      gone: () => ['bad', 'Discord no encuentra ningún bot con ese ID'], bad: () => ['bad', 'No es un ID válido'], own: () => ['bad', 'Es de ASTRIX: no se puede añadir'], fail: () => ['bad', 'Discord no ha contestado. Prueba otra vez'],
+    };
+    const send = async (b) => {
+      const { rows } = await api('POST', '/creator/blacklist/bots', { ...b, reason: why.value });
+      const ok = rows.filter((r) => r.state === 'ok').map((r) => r.id);
+      if (ok.length) await done(ok).catch(() => {});
+      return rows;
+    };
+    const line = (r) => {
+      const [tone, text] = SAY[r.state](r);
+      const el = h(`div.bl-one${tone ? `.${tone}` : ''}`, h('div.grow', h('div.bl-who', r.name ? h('b', { translate: 'no' }, r.name) : null, h('code', { translate: 'no' }, r.id)), h('small', text)),
+        r.state === 'verified' ? h('button.btn.small.danger', { type: 'button', onclick: (ev) => busy(ev.currentTarget, async () => { try { el.replaceWith(line((await send({ ids: r.id, force: true }))[0])); } catch (e) { toast(e.message, 'error'); } }) }, 'Añadir igualmente') : null);
+      return el;
+    };
+    return h('div.card.bl-add',
+      h('div.card-head', tile('⛔', 'Moderación', 'sm'), h('div.grow', h('h3', 'Añadir bots maliciosos'), h('p', 'Se les banea en todos los servidores con ASTRIX que usen la lista. Esto solo lo ves tú'))),
+      h('div.field', h('label', 'ID de los bots'), ids),
+      h('div.field', h('label', 'Motivo'), why, h('div.help', 'Lo ven todos los servidores: no pongas datos de nadie.')),
+      h('button.btn.danger', { type: 'button', onclick: (ev) => busy(ev.currentTarget, async () => {
+        try {
+          const rows = await send({ ids: ids.value });
+          out.replaceChildren(...rows.map(line));
+          // Se quedan escritos solo los que se pueden volver a intentar
+          ids.value = rows.filter((r) => ['bad', 'gone', 'fail'].includes(r.state)).map((r) => r.id).join('\n');
+        } catch (e) { toast(e.message, 'error'); }
+      }) }, 'Añadir a la lista negra'), out);
+  }
+
+  /** Lo que solo ve el creador: revisar ataques, apelaciones, añadir y quitar. `fresh`: los que acaban de entrar. */
+  function blAdmin(d, reload, fresh = []) {
     const a = d.admin;
     const call = (m, u, b, msg) => async () => { const r = await api(m, u, b && b()); toast(typeof msg === 'function' ? msg(r) : msg, 'ok'); };
     const put = (e) => {
@@ -1667,7 +1712,7 @@
     mode.addEventListener('change', () => call('POST', '/creator/blacklist/mode', () => ({ mode: mode.value }), 'Guardado')().catch((e) => { mode.value = a.mode; toast(e.message, 'error'); }));
     const appeals = a.on.filter((e) => e.appeal);
     return h('div.card.bl-admin',
-      h('div.card-head', tile('👑', 'Configuración', 'sm'), h('div.grow', h('h3', 'Zona de creador'), h('p', 'Esto solo lo ves tú')), h('button.btn.danger', { onclick: () => put() }, '⛔ Añadir')),
+      h('div.card-head', tile('👑', 'Configuración', 'sm'), h('div.grow', h('h3', 'Zona de creador'), h('p', 'Esto solo lo ves tú')), h('button.btn', { onclick: () => put() }, 'Añadir a una persona')),
       h('div.field', h('label', 'Banear en todos sin esperarme'), mode, h('div.help', 'Solo vale para bots. Los bots verificados por Discord y las personas los decides siempre tú.')),
       appeals.length ? [h('div.section-label', 'Apelaciones', h('span', String(appeals.length))), appeals.map((e) => h('div.don-claim', h('div.grow', h('div.bl-who', blWho(e)), h('small', h('b', 'Motivo:'), ' ', h('span', e.reason)), h('p', { translate: 'no' }, `«${e.appeal.text}»`), h('small', { translate: 'no' }, `${e.appeal.name} · ${e.appeal.uid}`)),
         h('div.don-claim-b', h('button.btn.small.primary', { onclick: () => clear(e) }, 'Aceptar'), h('button.btn.small', { onclick: () => reject(e) }, 'Rechazar'))))] : null,
@@ -1675,7 +1720,7 @@
       a.wait.length ? a.wait.map((e) => h('div.don-claim', h('div.grow', h('div.bl-who', blWho(e), e.verified ? h('span.badge.ok', 'Verificado por Discord') : null, e.wasSafe ? h('span.badge', 'Ya lo diste por bueno') : null), evs(e)),
         h('div.don-claim-b', h('button.btn.small.danger', { onclick: () => put(e) }, 'Banear en todos'), h('button.btn.small', { onclick: () => clear(e, true) }, 'Está bien')))) : h('p.muted', 'Nada por revisar.'),
       h('div.section-label', 'En la lista', h('span', String(a.on.length))),
-      a.on.length ? h('div.bl-list', a.on.map((e) => h('div.bl-row', h('div.grow', h('div.bl-who', blWho(e)), h('small', e.reason), h('small', `${blDate(e.at)} · ${e.by === 'auto' ? 'Automático' : 'Añadido por ti'} · Echado de ${e.bans} servidor(es)`), e.ev.length ? evs(e) : null), h('button.btn.small', { onclick: () => clear(e) }, 'Quitar')))) : h('p.muted', 'Todavía no hay nadie en la lista.'));
+      a.on.length ? h('div.bl-list', a.on.map((e) => h(`div.bl-row${fresh.includes(e.id) ? '.new' : ''}`, h('div.grow', h('div.bl-who', blWho(e)), h('small', e.reason), h('small', `${blDate(e.at)} · ${e.by === 'auto' ? 'Automático' : 'Añadido por ti'} · Echado de ${e.bans} servidor(es)`), e.ev.length ? evs(e) : null), h('button.btn.small', { onclick: () => clear(e) }, 'Quitar')))) : h('p.muted', 'Todavía no hay nadie en la lista.'));
   }
 
   // ───────── Donaciones a ASTRIX ─────────

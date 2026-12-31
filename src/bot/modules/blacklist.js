@@ -60,7 +60,7 @@ async function edit(id, fn) {
 
 async function whoIs(client, id) {
   const u = await client.rest.get(Routes.user(id)).catch((err) => { if (err?.status === 404) return { gone: true }; return null; });
-  return { gone: !!u?.gone, name: clean(u?.global_name || u?.username, 60) || 'Cuenta', bot: !!u?.bot, verified: !!((u?.public_flags || 0) & VERIFIED_BOT) };
+  return { gone: !!u?.gone, down: !u, name: clean(u?.global_name || u?.username, 60) || 'Cuenta', bot: !!u?.bot, verified: !!((u?.public_flags || 0) & VERIFIED_BOT) };
 }
 
 /** Nadie de la casa entra en la lista: ni ASTRIX ni su creador. */
@@ -231,8 +231,13 @@ async function fill(client) {
 /** Sigue los repartos que se quedaron a medias (lo llama el bot 24 h y el cron). */
 async function resume(client, { ms = 10_000 } = {}) {
   await fill(client).catch((err) => console.error('[lista negra] origen', err?.message || err));
-  const e = [...(await all()).values()].find((x) => x.status === 'on' && (x.todo === null || x.todo?.length));
-  return e ? spread(client, e.id, { ms }) : null;
+  const end = Date.now() + ms;
+  let last = null;
+  for (const e of [...(await all()).values()].filter((x) => x.status === 'on' && (x.todo === null || x.todo?.length))) {
+    if (Date.now() >= end) break;
+    last = await spread(client, e.id, { ms: end - Date.now() });
+  }
+  return last;
 }
 
 /** Alguien entra: si está en la lista, fuera. Devuelve los ID que ya no están. */
@@ -268,6 +273,54 @@ async function scan(client, gid, cfg, ownerId) {
 }
 
 // ───── Lo que decide el creador ─────
+const enter = (uid, u, why) => edit(uid, (old) => {
+  if (old?.status === 'on') throw new Error('Ya está en la lista negra.');
+  return { ...(old || {}), id: uid, name: u.name, bot: u.bot, verified: u.verified, ev: old?.ev || [], at: old?.at || Date.now(), status: 'on', onAt: Date.now(), by: 'creador', reason: why, bans: [], todo: null, appeal: null };
+});
+
+const MANY = 25;
+/** Lo que se pega → ID. Vale el número, una mención o el enlace de invitación del bot. */
+const pick = (word) => word.match(/client_id=(\d{16,21})(?!\d)/)?.[1] || word.match(/(?<!\d)\d{16,21}(?!\d)/)?.[0] || null;
+/**
+ * Varios bots de una vez. Cada uno lleva su resultado y un fallo no para a los demás. No entran personas, y los
+ * verificados por Discord solo con `force`: suelen ser bots conocidos y se echarían de todos los servidores.
+ */
+async function addBots(client, { ids, reason, force = false }, { ms = 15_000 } = {}) {
+  const words = String(ids || '').split(/[\s,;]+/).filter((w) => /\d/.test(w));
+  const seen = new Set();
+  const rows = words.map((w) => { const id = pick(w); return id ? { id } : { id: clean(w, 40), state: 'bad' }; }).filter((x) => !seen.has(x.id) && seen.add(x.id));
+  if (!rows.length) throw new Error('Pega al menos un ID. Son solo números (17 a 20).');
+  if (rows.length > MANY) throw new Error(`Como mucho ${MANY} de una vez.`);
+  const why = clean(reason, 160);
+  if (why.length < 4) throw new Error('Escribe el motivo: lo verán los servidores.');
+  const end = Date.now() + ms;
+  const left = rows.filter((x) => !x.state);
+  const work = async () => {
+    for (let r = left.shift(); r; r = left.shift()) {
+      try {
+        if (await untouchable(client, r.id)) { r.state = 'own'; continue; }
+        const old = await get(r.id);
+        if (old?.status === 'on') { Object.assign(r, { state: 'already', name: old.name }); continue; }
+        const u = await whoIs(client, r.id);
+        if (u.gone || u.down) { r.state = u.gone ? 'gone' : 'fail'; continue; }
+        r.name = u.name;
+        if (!u.bot) { r.state = 'person'; continue; }
+        if (u.verified && !force) { r.state = 'verified'; continue; }
+        await enter(r.id, u, why);
+        r.state = 'ok';
+      } catch (err) { r.state = 'fail'; console.error('[lista negra] añadir', r.id, err?.message || err); }
+    }
+  };
+  await Promise.all([work(), work(), work(), work()]);
+  // Ya están todos apuntados; si no da tiempo a recorrer los servidores, el bot 24 h sigue (`resume`)
+  for (const r of rows.filter((x) => x.state === 'ok')) {
+    if (Date.now() < end) await spread(client, r.id, { ms: end - Date.now() }).catch((err) => console.error('[lista negra]', r.id, err?.message || err));
+    const e = await get(r.id);
+    Object.assign(r, { bans: e?.bans?.length || 0, more: e?.todo === null || !!e?.todo?.length });
+  }
+  return rows;
+}
+
 async function add(client, { id, reason }) {
   const uid = String(id || '').trim();
   if (!isId(uid)) throw new Error('Ese ID no es válido. Son solo números (17 a 20).');
@@ -276,10 +329,7 @@ async function add(client, { id, reason }) {
   if (await untouchable(client, uid)) throw new Error('Esa cuenta es de ASTRIX: no se puede añadir.');
   const u = await whoIs(client, uid);
   if (u.gone) throw new Error('Discord no encuentra ninguna cuenta con ese ID.');
-  const e = await edit(uid, (old) => {
-    if (old?.status === 'on') throw new Error('Ya está en la lista negra.');
-    return { ...(old || {}), id: uid, name: u.name, bot: u.bot, verified: u.verified, ev: old?.ev || [], at: old?.at || Date.now(), status: 'on', onAt: Date.now(), by: 'creador', reason: why, bans: [], todo: null, appeal: null };
-  });
+  const e = await enter(uid, u, why);
   if (!e.bot) {
     const url = appealUrl();
     await sendDm(client, uid, { color: 0xEF4444, title: '⛔ Estás en la lista negra de ASTRIX', description: `No puedes entrar en los servidores que la usan.\n\n**Motivo:** ${why}\n\nSi crees que es un error, puedes apelar.`, ...image() }, linkRow('Apelar', url)).catch(() => {});
@@ -380,4 +430,4 @@ async function view(cfg, { creator = false } = {}) {
   return out;
 }
 
-module.exports = { all, whoIs, evidence, weigh, onJoins, scan, spread, resume, add, clear, report, lookup, appeal, rejectAppeal, view, setMode, mode, active, get, REASON, fill, _reset() { memo = null; looked.clear(); } };
+module.exports = { all, whoIs, evidence, weigh, onJoins, scan, spread, resume, add, addBots, clear, report, lookup, appeal, rejectAppeal, view, setMode, mode, active, get, REASON, fill, _reset() { memo = null; looked.clear(); } };
