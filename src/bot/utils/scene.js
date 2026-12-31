@@ -16,7 +16,7 @@ const SCENES = {
   verify: '#22C55E', rules: '#FFB020', tickets: '#38BDF8', open: '#22FF7A', closed: '#FF2B4E', restart: '#FFB020', maintenance: '#60A5FA',
   vote: '#A855F7', sanctions: '#FF2B4E', staff: '#A855F7', donations: '#EC4899', schedule: '#38BDF8', giveaway: '#EC4899', poll: '#A855F7',
   suggestions: '#FFB020', shifts: '#2F6BFF', announce: '#FF6A1F', event: '#FF6A1F', help: '#FF6A1F', locked: '#FF2B4E', unlocked: '#22C55E',
-  ban: '#FF1F3D', scales: '#FFB020', robot: '#FF2B4E', siren: '#FF1F3D', bomb: '#FF2B4E', scan: '#22C55E', threat: '#FF2B4E', trap: '#FFC400',
+  ban: '#FF1F3D', scales: '#FFB020', robot: '#FF2B4E', siren: '#FF1F3D', bomb: '#FF2B4E', scan: '#22C55E', mind: '#A855F7', threat: '#FF2B4E', trap: '#FFC400',
   mask: '#A855F7', hourglass: '#FFB020', trophy: '#FFB020', coins: '#FFB020', idcard: '#3B82F6', gear: '#FF6A1F', perm: '#FF6A1F',
   stage: '#FFFFFF', cake: '#EC4899', tree: '#22C55E', rocket: '#38BDF8', star: '#FFB020', heart: '#EC4899', voice: '#22C55E',
 };

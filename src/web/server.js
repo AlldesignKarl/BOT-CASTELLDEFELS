@@ -388,6 +388,7 @@ function createApp() {
       if (!sameSecret(bearer, secret) && !sameSecret(key, secret)) return res.status(401).json({ error: 'No autorizado' });
     }
     // El cron diario de Vercel comprueba que la tarea de cada minuto siga encendida
+    await require('./seo').announce().catch(() => {}); // una vez por versión de las páginas públicas
     if (/vercel-cron/i.test(req.get('user-agent') || '') && mainOrigin()) await require('../bot/modules/cronJob').selfCheck(`${mainOrigin()}/api/cron`).catch(() => {});
     const started = Date.now();
     app.locals.cronAt = started;
@@ -1239,6 +1240,16 @@ function createApp() {
   api.post('/creator/power/keep', writeLimit, creatorOnly, tryPower(async () => { await power.keepPin(); }));
   api.post('/creator/power/off', writeLimit, creatorOnly, tryPower((c, u, b) => power.shutdown(c, u, b)));
   api.post('/creator/power/on', writeLimit, creatorOnly, tryPower((c, u, b) => power.powerOn(c, u, b)));
+
+  // ───── Dar a conocer ASTRIX: textos, archivos, buscadores y perfil del bot (solo el creador) ─────
+  const promo = require('../bot/modules/promo');
+  const tryPromo = (fn) => async (req, res) => {
+    try { await fn(req.body || {}); res.json(await promo.view(discord.getRestClient())); } catch (err) { res.status(400).json({ error: err.message }); }
+  };
+  api.get('/creator/promo', creatorOnly, tryPromo(() => null));
+  api.post('/creator/promo/mark', writeLimit, creatorOnly, tryPromo((b) => promo.mark(String(b.id || ''), b.on === true)));
+  api.post('/creator/promo/seo', writeLimit, creatorOnly, tryPromo((b) => require('./seo').save(b)));
+  api.post('/creator/promo/app', writeLimit, creatorOnly, tryPromo((b) => promo.setApp(discord.getRestClient(), { about: b.about, tags: b.tags === true, banner: b.banner === true })));
 
   // ───── Bot Finder: gente que busca un bot (solo el creador; nunca escribe a nadie) ─────
   const finder = require('../bot/modules/finder');
@@ -2236,7 +2247,7 @@ function createApp() {
   const pub = path.join(__dirname, 'public');
   // Lo que es igual para todos se queda guardado en la red de Vercel hasta la próxima publicación: así cada visita no
   // vuelve a encender la función (el plan gratis tiene un límite al mes). Sin Set-Cookie y solo si ha salido bien.
-  const SHARED = /^\/(?:(?:fonts|art|img|sec-banner|banner|icons|i18n)\/|(?:app|logo3d|graficas|mando|inteligencia|simulacro|mente|iconos|i18n|comprobar)\.js$|styles\.css$|logo\.png$|lockdown-cierre\.jpg$|brand-logo(?:-gold)?$)/;
+  const SHARED = /^\/(?:(?:fonts|art|img|sec-banner|banner|promo|icons|i18n)\/|(?:app|logo3d|graficas|mando|inteligencia|simulacro|mente|darconocer|iconos|i18n|comprobar)\.js$|(?:styles|paginas)\.css$|logo\.png$|lockdown-cierre\.jpg$|brand-logo(?:-gold)?$)/;
   app.use((req, res, next) => {
     if (!['GET', 'HEAD'].includes(req.method) || !SHARED.test(req.path)) return next();
     const { writeHead } = res;
@@ -2269,7 +2280,7 @@ function createApp() {
   // Banners de ASTRIX Security (los mismos que salen en Discord) para la portada
   const PUBLIC_BANNERS = {
     abierto: ['unlocked', { title: 'SERVIDOR ABIERTO', sub: 'Ya podéis volver a escribir con normalidad' }],
-    trap: ['trap'], raid: ['raid'], amenaza: ['threatHigh'], suplantacion: ['impostor'], antinuke: ['nuke'], trampa: ['trapHit'],
+    trap: ['trap'], raid: ['raid'], amenaza: ['threatHigh'], suplantacion: ['impostor'], antinuke: ['nuke'], trampa: ['trapHit'], mente: ['mind'],
     escaner: ['scan', { title: 'NOTA 96/100 · A', sub: 'Escáner de seguridad · servidor blindado', pills: [['0 CRÍTICOS', '#22C55E'], ['0 RIESGOS', '#22C55E'], ['14 BIEN', '#22C55E']] }],
   };
   app.get('/sec-banner/:kind.jpg', async (req, res) => {
@@ -2329,7 +2340,7 @@ function createApp() {
   });
   // Versión del diseño: cambia con cada cambio de styles.css / app.js, así el navegador nunca usa uno viejo
   const assetVersion = crypto.createHash('sha256')
-    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js'))).update(fs.readFileSync(path.join(pub, 'graficas.js'))).update(fs.readFileSync(path.join(pub, 'mente.js'))).update(fs.readFileSync(path.join(pub, 'dinero.js'))).update(fs.readFileSync(path.join(pub, 'comandos.js'))).update(fs.readFileSync(path.join(pub, 'notas.js'))).update(fs.readFileSync(path.join(pub, 'rolnombres.js'))).update(fs.readFileSync(path.join(pub, 'mando.js'))).update(fs.readFileSync(path.join(pub, 'finder.js'))).update(fs.readFileSync(path.join(pub, 'inteligencia.js'))).update(fs.readFileSync(path.join(pub, 'simulacro.js'))).update(fs.readFileSync(path.join(pub, 'iconos.js')))
+    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js'))).update(fs.readFileSync(path.join(pub, 'graficas.js'))).update(fs.readFileSync(path.join(pub, 'mente.js'))).update(fs.readFileSync(path.join(pub, 'darconocer.js'))).update(fs.readFileSync(path.join(pub, 'dinero.js'))).update(fs.readFileSync(path.join(pub, 'comandos.js'))).update(fs.readFileSync(path.join(pub, 'notas.js'))).update(fs.readFileSync(path.join(pub, 'rolnombres.js'))).update(fs.readFileSync(path.join(pub, 'mando.js'))).update(fs.readFileSync(path.join(pub, 'finder.js'))).update(fs.readFileSync(path.join(pub, 'inteligencia.js'))).update(fs.readFileSync(path.join(pub, 'simulacro.js'))).update(fs.readFileSync(path.join(pub, 'iconos.js')))
     .update(fs.readFileSync(path.join(pub, 'comprobar.js'))).update(fs.readFileSync(path.join(pub, 'i18n.js'))).update(fs.readFileSync(path.join(pub, 'i18n', 'en.json')))
     .digest('hex').slice(0, 10);
   const indexHtml = fs.readFileSync(path.join(pub, 'index.html'), 'utf8')
@@ -2342,17 +2353,24 @@ function createApp() {
     .replace('src="/notas.js"', `src="/notas.js?v=${assetVersion}"`)
     .replace('src="/rolnombres.js"', `src="/rolnombres.js?v=${assetVersion}"`)
     .replace('src="/finder.js"', `src="/finder.js?v=${assetVersion}"`)
+    .replace('src="/darconocer.js"', `src="/darconocer.js?v=${assetVersion}"`)
     .replace('src="/inteligencia.js"', `src="/inteligencia.js?v=${assetVersion}"`)
     .replace('src="/simulacro.js"', `src="/simulacro.js?v=${assetVersion}"`)
     .replace('src="/mente.js"', `src="/mente.js?v=${assetVersion}"`)
     .replace('src="/iconos.js"', `src="/iconos.js?v=${assetVersion}"`)
     .replace('src="/app.js"', `src="/app.js?v=${assetVersion}"`)
     .replace('src="/i18n.js"', `src="/i18n.js?v=${assetVersion}"`);
+  // Páginas públicas para buscadores, robots.txt, sitemap.xml…
+  const seo = require('./seo');
+  seo.mount(app, { version: assetVersion, pub });
   const sendIndex = (req, res) => {
     res.set('Cache-Control', 'no-cache'); // la página siempre se comprueba: así carga la versión nueva al momento
+    const front = req.path === '/' || req.path === '/inicio';
+    if (!front) res.set('X-Robots-Tag', 'noindex');
     const base = require('../bot/utils/storedImages').publicBase() || '';
     // data-check: a este navegador le falta la comprobación de seguridad (la pinta app.js; Discord lee la página igual)
-    const page = human.passed(req) ? indexHtml : indexHtml.replace('<html lang="es"', `<html lang="es" data-check="${assetVersion}"`);
+    let page = human.passed(req) || (front && seo.crawler(req)) ? indexHtml : indexHtml.replace('<html lang="es"', `<html lang="es" data-check="${assetVersion}"`);
+    if (front) page = page.replace('</head>', () => `${seo.head()}</head>`).replace('<div id="app">', () => `${seo.noscript()}<div id="app">`);
     res.type('html').send(page.replace('content="/banner/astrix.gif', `content="${base}/banner/astrix.gif`));
   };
   // Animación del privado de bienvenida (vista previa del panel)

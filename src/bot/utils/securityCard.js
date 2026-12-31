@@ -28,7 +28,7 @@ const THEMES = {
   newAccount: { accent: '#EAB308', title: 'CUENTA DEMASIADO NUEVA', sub: 'Posible multicuenta o troll', pills: [['EXPULSADA', '#EAB308'], ['AUTOMÁTICO']] },
   restored: { accent: '#22C55E', title: 'SERVIDOR RECUPERADO', sub: 'Canales y roles de vuelta en su sitio', pills: [['COPIA DE SEGURIDAD', '#22C55E'], ['AUTOMÁTICO']] },
   drill: { accent: '#22C55E', title: 'SIMULACRO DE ATAQUE', sub: '12 ataques contra tu servidor', pills: [['ASTRIX SECURITY']] },
-  mind: { accent: '#A855F7', title: 'LA MENTE DE ASTRIX', sub: 'Lo ha visto, lo ha investigado y ha decidido', pills: [['PIENSA SOLA', '#A855F7'], ['SE PUEDE DESHACER']] },
+  mind: { accent: '#A855F7', title: 'LA MENTE DE ASTRIX', sub: 'Lo ve, lo investiga y decide', pills: [['PIENSA SOLA', '#A855F7'], ['SE PUEDE DESHACER']] },
   scan: { accent: '#22C55E', title: 'ESCÁNER DE SEGURIDAD', sub: 'Revisión completa del servidor', pills: [['ASTRIX SECURITY']] },
 };
 
@@ -38,7 +38,7 @@ const cache = new Map();
 const SCENE = {
   trap: 'trap', trapHit: 'siren', threatHigh: 'threat', threatMedium: 'threat', threatLow: 'trap', raid: 'locked', locked: 'locked', unlocked: 'unlocked',
   sanction: 'scales', ban: 'ban', autoSanction: 'robot', report: 'siren', reportsPanel: 'siren', nuke: 'bomb', botBlocked: 'robot', blacklist: 'ban', perm: 'perm',
-  serverGuard: 'gear', impostor: 'mask', newAccount: 'hourglass', scan: 'scan', mind: 'scan', drill: 'bomb', restored: 'unlocked',
+  serverGuard: 'gear', impostor: 'mask', newAccount: 'hourglass', scan: 'scan', mind: 'mind', drill: 'bomb', restored: 'unlocked',
 };
 
 function draw(kind, opts) {

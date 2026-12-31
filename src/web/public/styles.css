@@ -2295,3 +2295,67 @@ h1, h2, h3 { color: #fff; }
   .mind-net { height: 400px; } .mind-top { border-radius: 20px; } .mind-nums { grid-template-columns: repeat(2, 1fr); } .mind-num:nth-child(3) { border-left: 0; } .mind-num:nth-child(n+3) { border-top: 1px solid rgba(255, 255, 255, .08); }
   .mind-state { top: 12px; left: 12px; right: 12px; } .mind-pill { padding: 7px 11px; font-size: 12px; } .mind-people { grid-template-columns: minmax(0, 1fr); } .sim-real b { font-size: 42px; } .sim-dots i { width: 32px; } .mind-case { padding: 14px; } .mind-case footer .btn { flex: 1 0 auto; }
 }
+
+/* ───────── Portada: el escudo, las seis protecciones con color y la mente ───────── */
+.x-fort { position: relative; margin-bottom: 22px; border: 1px solid transparent; border-radius: 34px; overflow: hidden; background: #050506 padding-box, var(--edge) border-box; box-shadow: var(--halo); }
+.x-fort img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 8.2; object-fit: cover; object-position: 50% 45%; }
+.x-fort > div { position: absolute; inset: auto 0 0; padding: 120px 40px 34px; background: linear-gradient(transparent, rgba(5, 5, 6, .93) 62%); text-align: left; }
+.x-fort h3 { margin: 0; color: #fff; font-size: clamp(27px, 3.3vw, 42px); font-weight: 800; letter-spacing: -.035em; line-height: 1.08; }
+.x-fort p { margin: 9px 0 0; max-width: 60ch; color: #dcdce3; font-size: 17px; line-height: 1.55; }
+.x-sec6 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; }
+.x-card.guard { overflow: hidden; padding: 0 28px 30px; background: radial-gradient(90% 62% at 50% 0%, rgba(var(--c), .26), transparent 72%) padding-box, linear-gradient(180deg, #131317, #0a0a0c) padding-box, linear-gradient(180deg, rgba(var(--c), .75), rgba(255, 255, 255, .1) 55%, rgba(255, 255, 255, .15)) border-box; }
+.x-card.guard .fa { display: grid; place-items: center; height: 196px; }
+.x-card.guard .art { width: 168px; height: 168px; object-fit: contain; filter: drop-shadow(0 20px 22px rgba(0, 0, 0, .6)); transition: transform .45s var(--ease); }
+.x-card.guard:hover .art { transform: translateY(-6px) scale(1.06); }
+.landing .x-card.guard:hover { box-shadow: 0 40px 60px -34px rgba(var(--c), .8); }
+.x-pages { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 20px; max-width: 760px; }
+.x-pages a { color: #c9c9d1; font-size: 14.5px; text-decoration: none; padding: 5px 0; }
+.x-pages a:hover { color: #fff; text-decoration: underline; text-underline-offset: 4px; }
+@media (max-width: 1000px) { .x-sec6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
+  .ls-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .ls-card { min-height: 172px; padding: 22px 8px 18px; border-radius: 22px; }
+  .ls-card b { font-size: 28px; margin: auto 0 10px; }
+  .ls-card > span:last-child { font-size: 10.5px; letter-spacing: .12em; }
+  .ls-card .ls-ico { width: 46px; height: 46px; border-radius: 14px; font-size: 19px; }
+  .x-sec6 { grid-template-columns: 1fr; gap: 12px; }
+  .x-card.guard { display: grid; grid-template-columns: 92px 1fr; gap: 14px; align-items: center; padding: 16px 18px 16px 10px; border-radius: 22px; background: radial-gradient(70% 120% at 12% 50%, rgba(var(--c), .25), transparent 72%) padding-box, linear-gradient(180deg, #131317, #0a0a0c) padding-box, linear-gradient(120deg, rgba(var(--c), .7), rgba(255, 255, 255, .1) 55%) border-box; }
+  .x-card.guard .fa { height: 92px; } .x-card.guard .art { width: 92px; height: 92px; }
+  .x-card.guard b { font-size: 18px; } .x-card.guard p { margin-top: 5px; font-size: 14.5px; line-height: 1.5; }
+  .x-card.mid { display: grid; grid-template-columns: 58px 1fr; column-gap: 16px; padding: 20px; border-radius: 22px; text-align: left; }
+  .x-card.mid .x-num { display: none; }
+  .x-card.mid .x-tile { grid-row: span 2; width: 58px; height: 58px; margin: 0; border-radius: 18px; font-size: 23px; }
+  .x-card.mid b { font-size: 18px; } .x-card.mid p { margin-top: 5px; font-size: 14.5px; line-height: 1.5; }
+  .x-grid3 { gap: 12px; }
+  .x-inc .x-chips { gap: 8px; } .x-inc .x-chips > * { gap: 7px; padding: 7px 11px; border-radius: 12px; font-size: 13px; }
+  .x-fort { border-radius: 24px; } .x-fort img { aspect-ratio: 4 / 3; } .x-fort > div { position: static; padding: 4px 20px 22px; background: none; } .x-fort p { font-size: 15.5px; }
+}
+
+/* ───────── «Dar a conocer» (darconocer.js) ───────── */
+.pr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+.pr > .mod-hero, #pr-files, #pr-words { grid-column: 1 / -1; } .pr > .card { margin: 0; min-width: 0; }
+.pr-files { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-top: 16px; }
+.pr-file { display: grid; gap: 2px; padding: 9px 9px 14px; border-radius: 20px; border: 1px solid rgba(255, 255, 255, .13); background: #0c0c0f; color: #fff; text-decoration: none; transition: border-color .2s, transform .2s; }
+.pr-file:is(:hover, :focus-visible) { border-color: rgba(255, 255, 255, .6); transform: translateY(-3px); }
+.pr-thumb { height: 172px; margin-bottom: 9px; border-radius: 13px; overflow: hidden; background: #050506; } .pr-thumb :is(img, video) { width: 100%; height: 100%; object-fit: contain; display: block; }
+.pr-file b, .pr-file small { padding: 0 6px; } .pr-file small { color: #b4b4bd; font-size: 13px; } .pr-file .pr-size { color: #8f8f9a; }
+.pr-texts { display: grid; gap: 14px; margin-top: 14px; }
+.pr-th { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.pr-text pre { margin: 0; max-height: 210px; overflow: auto; padding: 15px 17px; border-radius: 16px; border: 1px solid rgba(255, 255, 255, .1); background: #08080a; color: #dcdce2; font: 400 14.5px/1.6 Outfit, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pr-count { display: flex; align-items: baseline; gap: 8px; margin: 14px 0 4px; color: #b4b4bd; } .pr-count b { color: #fff; font-size: 34px; letter-spacing: -.03em; }
+.pr-lists { list-style: none; margin: 0; padding: 0; } .pr-lists li { display: grid; grid-template-columns: 22px 1fr auto; gap: 14px; align-items: center; padding: 13px 0; border-top: 1px solid rgba(255, 255, 255, .09); }
+.pr-lists input, .pr-opt input { width: 20px; height: 20px; margin: 0; accent-color: #f472b6; } .pr-lists label { cursor: pointer; } .pr-lists b { display: block; } .pr-lists small { color: #b4b4bd; font-size: 13.5px; line-height: 1.45; }
+.pr-lists li.done b { color: #86efac; }
+.pr-links { margin-top: 12px; padding-top: 16px; border-top: 1px solid rgba(255, 255, 255, .13); } .pr-links > p { margin: 0 0 8px; font-weight: 600; } .pr-links .mw-row { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; gap: 10px; align-items: center; margin-top: 8px; } .pr-links span { color: #c4c4cc; font-size: 14px; }
+.pr-state { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0; } .pr-state > span { padding: 15px 17px; border-radius: 18px; border: 1px solid rgba(255, 255, 255, .11); background: #0a0a0c; } .pr-state b { display: block; font-size: 23px; letter-spacing: -.02em; } .pr-state small { color: #b4b4bd; font-size: 13.5px; }
+.pr-steps { margin: 0 0 18px; padding-left: 22px; color: #d2d2d8; line-height: 1.5; } .pr-steps li { padding: 5px 0 5px 4px; } .pr-steps a { color: #fff; } .pr-steps code { color: #f9a8d4; overflow-wrap: anywhere; }
+#pr-profile { grid-column: 1 / -1; } .pr-faces { display: grid; grid-template-columns: repeat(2, minmax(0, 340px)); gap: 18px; margin: 16px 0; }
+.pr-prof { position: relative; padding: 0 16px 18px; border-radius: 20px; background: #111214; border: 1px solid rgba(255, 255, 255, .13); overflow: hidden; } .pr-prof > small { position: absolute; z-index: 2; top: 10px; right: 10px; padding: 3px 11px; border-radius: 99px; background: rgba(0, 0, 0, .75); color: #fff; font-weight: 600; }
+.pr-pb { height: 120px; margin: 0 -16px; background: #26262c 50% / cover; } .pr-pa { width: 84px; height: 84px; margin: -44px 0 8px; border: 6px solid #111214; border-radius: 50%; overflow: hidden; background: #000; position: relative; } .pr-pa img { width: 100%; height: 100%; object-fit: cover; }
+.pr-prof b { font-size: 20px; } .pr-prof p { margin: 6px 0 12px; color: #dbdee1; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; } .pr-tags { display: flex; flex-wrap: wrap; gap: 6px; } .pr-tags span { padding: 3px 9px; border-radius: 6px; background: #2b2d31; font-size: 12.5px; }
+.pr-opts { display: flex; flex-wrap: wrap; gap: 10px 24px; margin: 4px 0 18px; } .pr-opt { display: flex; align-items: center; gap: 9px; cursor: pointer; }
+@media (max-width: 1100px) { .pr { grid-template-columns: minmax(0, 1fr); } .pr-files { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .pr-files { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pr-faces { grid-template-columns: minmax(0, 1fr); } .pr-links .mw-row { grid-template-columns: 1fr auto; } .pr-links .mw-row > span { grid-column: 1 / -1; margin-bottom: -6px; } }
+/* La etiqueta de «el 1 de enero» va dentro de su tarjeta, sin pisar la fila de abajo */
+.ls-soon { bottom: 9px; padding: 3px 10px; font-size: 11.5px; }
+:has(> .ls-soon) { padding-bottom: 42px; }

@@ -213,7 +213,7 @@
     documents: '56,189,248', economy: '255,176,32', pda: '56,189,248', erlc: '56,189,248',
     'd-sanctions': '255,176,32', 'd-blacklist': '244,63,94', 'd-tickets': '56,189,248', 'd-documents': '56,189,248', 'd-economy': '255,176,32', 'd-ratings': '255,176,32',
     'd-promotions': '168,85,247', 'd-inactivity': '148,163,184', 'd-giveaways': '236,72,153', 'd-donors': '56,189,248', 'd-requests': '148,163,184', 'd-roleRequests': '168,85,247', 'd-forms': '255,176,32', 'd-exams': '255,176,32',
-    'lista-negra': '244,63,94', cmdlist: '59,130,246', team: '168,85,247', creator: '255,176,32', mando: '168,127,255', gana: '255,176,32', finder: '96,165,250', simulacro: '244,63,94', mente: '168,85,247', botIntel: '168,127,255',
+    'lista-negra': '244,63,94', cmdlist: '59,130,246', team: '168,85,247', creator: '255,176,32', mando: '168,127,255', gana: '255,176,32', finder: '96,165,250', promo: '236,72,153', simulacro: '244,63,94', mente: '168,85,247', botIntel: '168,127,255',
   };
   /** Cabecera de una página del panel, con el logo de ASTRIX a la derecha (el usuario no quiere objetos 3D aquí). */
   const heroBox = (key, title, text, tools = null, pill = null) => {
@@ -595,12 +595,12 @@
           h('div.f', '🛡️ ASTRIX Security · Canal trampa')))));
 
     const SEC = [
-      ['bolt', 'Antinuke', 'Si alguien empieza a borrar canales, roles o a banear a todos, el bot le quita los permisos en segundos, deshace sus baneos y recupera lo que ha borrado.'],
-      ['door', 'Antirraid', 'Entradas masivas de cuentas → fuera al momento y el servidor se cierra solo hasta que pase el raid.'],
-      ['shield', 'Escudo', 'Caza estafas de Nitro, phishing, IP loggers, archivos peligrosos, cuentas y webhooks hackeados.'],
-      ['trap', 'Canal trampa', 'Un canal en el que nadie debe escribir: los bots de spam caen al primer mensaje.'],
-      ['mask', 'Antisuplantación', 'Nadie puede hacerse pasar por el staff, el dueño o el bot, aunque use letras trucadas.'],
-      ['search', 'Escáner con nota', 'Revisa permisos, roles, bots, webhooks y ajustes, te da una nota de 0 a 100 y arregla lo básico con un botón.'],
+      ['bomb', '255,77,109', 'Antinuke', 'Si alguien empieza a borrar canales, roles o a banear a todos, el bot le quita los permisos en segundos, deshace sus baneos y recupera lo que ha borrado.'],
+      ['siren', '96,140,255', 'Antirraid', 'Entradas masivas de cuentas → fuera al momento y el servidor se cierra solo hasta que pase el raid.'],
+      ['verify', '52,211,153', 'Escudo', 'Caza estafas de Nitro, phishing, IP loggers, archivos peligrosos, cuentas y webhooks hackeados.'],
+      ['trap', '255,176,32', 'Canal trampa', 'Un canal en el que nadie debe escribir: los bots de spam caen al primer mensaje.'],
+      ['mask', '192,132,252', 'Antisuplantación', 'Nadie puede hacerse pasar por el staff, el dueño o el bot, aunque use letras trucadas.'],
+      ['scan', '74,222,128', 'Escáner con nota', 'Revisa permisos, roles, bots, webhooks y ajustes, te da una nota de 0 a 100 y arregla lo básico con un botón.'],
     ];
     const CHIPS = [['bolt', 'Antinuke'], ['door', 'Antirraid'], ['shield', 'Escudo antiestafas'], ['trap', 'Canal trampa'], ['mask', 'Antisuplantación'], ['crown', 'Permisos peligrosos'], ['gear', 'Ajustes protegidos'], ['robot', 'Bots no autorizados'], ['lock', 'Cierre de emergencia'], ['baby', 'Cuentas nuevas'], ['search', 'Escáner con nota'], ['link', 'Enlaces maliciosos'], ['ban', 'Lista negra global'], ['folder', 'Copia de seguridad']];
     const card = (cls, i, icon, t, d) => h(`div.x-card.${cls}`, h('span.x-num', { translate: 'no' }, String(i + 1).padStart(2, '0')), h('span.x-tile', xi(icon)), h('b', t), h('p', d));
@@ -608,6 +608,12 @@
     const plan = (cls, name, price, note, items, btn) => h(`div.x-card.plan${cls}`, cls ? h('span.x-ribbon', 'Sin límites') : null,
       h('small', name), h('b', price), h('p', note), h('ul', items.map((t) => h('li', xi('check'), h('span', t)))), h('p.plan-more', '…y mucho más'), btn);
 
+    // Páginas públicas (src/web/seoPages.js): enlaces de verdad, para las personas y para los buscadores
+    const en = window.astrixI18n?.lang === 'en';
+    const PAGES = {
+      es: [['/bot-seguridad-discord', 'Bot de seguridad'], ['/antiraid-discord', 'Antiraid'], ['/antinuke-discord', 'Antinuke'], ['/que-hacer-raid-discord', 'Qué hacer en un raid'], ['/proteger-servidor-discord', 'Proteger tu servidor'], ['/bot-tickets-discord', 'Tickets'], ['/bot-verificacion-discord', 'Verificación'], ['/bot-roleplay-discord', 'Roleplay y ER:LC'], ['/comandos', 'Comandos'], ['/privacidad', 'Privacidad'], ['/condiciones', 'Condiciones']],
+      en: [['/en/discord-security-bot', 'Security bot'], ['/en/discord-anti-raid-bot', 'Anti-raid'], ['/en/discord-anti-nuke-bot', 'Anti-nuke'], ['/en/what-to-do-discord-raid', 'What to do in a raid'], ['/en/how-to-protect-discord-server', 'Protect your server'], ['/en/discord-ticket-bot', 'Tickets'], ['/en/discord-verification-bot', 'Verification'], ['/en/erlc-roleplay-discord-bot', 'Roleplay & ER:LC'], ['/comandos', 'Commands'], ['/en/privacy', 'Privacy'], ['/en/terms', 'Terms']],
+    };
     const LINKS = [['cifras', 'Cifras', 'chart'], ['seguridad', 'Seguridad', 'shield'], ['simulacro', 'Simulacro', 'bolt'], ['funciones', 'Funciones', 'grid'], ['planes', 'Planes', 'gem'], ['empezar', 'Cómo empezar', 'flag']];
     const jump = (id, t, icon) => h('a', { href: `#${id}`, onclick: (e) => { e.preventDefault(); menu(false); document.getElementById(id)?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); } }, icon ? xi(icon) : null, t);
     const burger = h('button.x-burger', { type: 'button', 'aria-label': 'Menú', 'aria-expanded': 'false', onclick: () => menu(!nav.classList.contains('open')) }, xi('menu'));
@@ -636,7 +642,15 @@
       liveStats(xHead('chart', 'En directo', 'ASTRIX en cifras', 'Datos reales, sacados del bot mientras miras esta página.')),
       h('section.x-sec#seguridad',
         xHead('shield', 'Seguridad', 'Seguridad de verdad, no de adorno', 'Cada protección actúa sola, avisa al staff con todo el detalle y queda registrada.'),
-        h('div.x-grid3', SEC.map(([ic, t, d], i) => card('left', i, ic, t, d)))),
+        h('div.x-fort',
+          h('img', { src: '/promo/escudo.webp', alt: '', width: 1600, height: 900, loading: 'lazy' }),
+          h('div', h('h3', 'Lo de fuera, fuera'), h('p', 'Tus canales, tus roles y tu gente quedan dentro. Los ataques se rompen contra ASTRIX.'))),
+        h('div.x-sec6', SEC.map(([a, c, t, d]) => h('div.x-card.guard', { style: `--c:${c}` }, h('div.fa', { 'aria-hidden': 'true' }, art(a)), h('div', h('b', t), h('p', d)))))),
+      h('section.x-sec.x-split.flip#mente',
+        h('div.x-shot', h('img', { src: '/sec-banner/mente.jpg', alt: '', loading: 'lazy', width: 1400, height: 560 })),
+        h('div', h('h2', 'Piensa antes de actuar'),
+          h('p', 'Otros bots solo cuentan. ASTRIX aprende cómo trabaja tu staff, nota lo que no encaja, lo investiga y decide. Si se equivoca, lo deshaces con un botón y aprende de ti.'),
+          h('ul.x-list', ['Busca quién le dio el poder a quien ataca', 'Nunca castiga al dueño ni a su gente de confianza', 'Te explica por qué ha decidido cada cosa'].map((t) => h('li', xi('check'), h('span', t)))))),
       window.AstrixDrill ? h('section.x-sec.wide#simulacro',
         xHead('bolt', 'Simulacro en directo', 'Atácalo. A ver si puedes.', 'Lanza 12 ataques contra un servidor de muestra. Lo que ves lo decide el mismo código que protege a los de verdad.'),
         window.AstrixDrill.demo(h, { calm })) : null,
@@ -682,6 +696,7 @@
         h('p', 'Seguridad para comunidades de Discord: antirraid, antinuke, verificación, moderación y copias de seguridad.'),
         h('div.x-chips', LINKS.map(([id, t, i]) => jump(id, t, i))),
         h('a.btn.dark.x-add', { href: '/invite' }, 'Añadir a Discord'),
+        h('nav.x-pages', { 'aria-label': 'Más sobre ASTRIX', translate: 'no' }, PAGES[en ? 'en' : 'es'].map(([u, t]) => h('a', { href: u }, t))),
         h('small', `${BRAND} · Creado por Lafu`, ' · ', h('a', { href: '#/apelar', onclick: (e) => { e.preventDefault(); localStorage.setItem('castell:after', 'apelar'); location.href = '/login'; } }, 'Apelar la lista negra')),
         h('div.x-word', { 'aria-hidden': 'true', translate: 'no' }, BRAND)),
       toTop));
@@ -1016,6 +1031,7 @@
       row('premium', 'ASTRIX Premium', 'premium astrix', h(`span.side-pill${G.premium?.active ? '.on' : '.gold'}`, G.premium?.active ? 'Activo' : 'Mejorar')),
       G.viewer?.creator ? link('mando', 'Centro de mando', 'Configuración') : null,
       G.viewer?.creator ? link('finder', 'Bot Finder', 'Configuración') : null,
+      G.viewer?.creator ? link('promo', 'Dar a conocer', 'Configuración') : null,
       G.viewer?.creator ? link('creator', 'Creador · Premium', 'Configuración') : null,
       groups.map((grp) => [h('div.side-group', h('span', grp.name)), grp.items.map((m) => link(m.key, m.name, m.group, 'enabled' in G.config[m.key] ? G.config[m.key].enabled : undefined, m.premium))]),
       h('div.side-group', h('span', 'Registros')),
@@ -1033,7 +1049,7 @@
 
     const main = h('main.main');
     const openSide = () => { sidebar.classList.add('open'); overlay.classList.add('show'); };
-    const isMod = !['overview', 'cmdlist', 'premium', 'gana', 'creator', 'mando', 'finder', 'team', 'donate', 'templates', 'lista-negra', 'simulacro', 'mente'].includes(state.page) && !state.page.startsWith('d-');
+    const isMod = !['overview', 'cmdlist', 'premium', 'gana', 'creator', 'mando', 'finder', 'promo', 'team', 'donate', 'templates', 'lista-negra', 'simulacro', 'mente'].includes(state.page) && !state.page.startsWith('d-');
     const tab = (icon, label, active, onclick) => h(`button.tab${active ? '.active' : ''}`, { onclick, 'aria-label': label }, h('span.ti', ico(icon)), h('span.tl', label));
     const tabbar = h('nav.tabbar',
       tab('overview', 'Inicio', state.page === 'overview', () => go(`#/g/${G.guild.id}`)),
@@ -1063,6 +1079,7 @@
     if (state.page === 'mente') return window.AstrixMind.page(main, { h, api, toast, busy, heroBox, crumbs, fmtDate, modal, calm, go, G });
     if (state.page === 'simulacro') return window.AstrixDrill.page(main, { h, api, toast, busy, tile, heroBox, crumbs, fmtDate, calm, G });
     if (state.page === 'creator') return renderCreator(main);
+    if (state.page === 'promo' && G.viewer?.creator) return window.AstrixPromo(main, { h, api, toast, busy, tile, heroBox, crumbs, fmtDate, fmtNum });
     if (state.page === 'finder' && G.viewer?.creator) return window.AstrixFinder(main, { h, api, toast, modal, busy, tile, heroBox, crumbs, fmtNum, fmtWait, fmtDate, sectionNav });
     if (state.page === 'mando' && G.viewer?.creator) return window.AstrixMando(main, { h, api, toast, modal, busy, tile, heroBox, crumbs, guildIcon, fmtNum, fmtWait, fmtDate, sectionNav, calm, state, showPower });
     if (state.page.startsWith('d-')) return renderData(main, state.page.slice(2));
