@@ -115,6 +115,34 @@ const DANGER_EVERYONE = P.Administrator | DANGER_ROLE | P.ManageChannels | P.Ban
 const POWER = DANGER_ROLE | P.Administrator | P.ManageChannels | P.BanMembers | P.KickMembers | P.ModerateMembers | P.ManageMessages;
 const permList = (bits) => PERM_NAMES.filter(([b]) => (bits & b) === b).map(([, n]) => n);
 
+/**
+ * Lo que lleva hecho una persona (`counts`), ¿pasa algún límite? Devuelve los tipos de daño que lo pasan (vacío = no).
+ * No toca nada: lo usan el antinuke y el simulacro de ataque (drill.js), para que los dos decidan igual.
+ */
+function judge(s, counts, { canDelete = false } = {}) {
+  const limit = (k) => s[THRESHOLD_KEY[k]] || Infinity;
+  const over = Object.keys(counts).filter((k) => counts[k] >= limit(k) && !(canDelete && k === 'channelDelete' && counts[k] < (s.channelRolesMax || 30)));
+  const need = COMBO_NEED[s.nukeCombo];
+  if (over.length || !need) return over;
+  // Varios daños a la vez, cada uno por debajo de su límite: se suman
+  const parts = COMBO.filter((k) => counts[k] && !(canDelete && k === 'channelDelete'));
+  return parts.length > 1 && parts.reduce((n, k) => n + counts[k] / limit(k), 0) >= need ? parts : [];
+}
+
+/** Entradas ({ id, t }, por orden) que caen en algún tramo de `raidSeconds` con `raidJoins` o más. También lo usa el simulacro. */
+function raidWindow(kept, s) {
+  const inRaid = new Set();
+  let peak = 0;
+  for (let i = 0, j = 0; j < kept.length; j++) {
+    while (kept[j].t - kept[i].t > s.raidSeconds * 1000) i++;
+    if (j - i + 1 >= s.raidJoins) {
+      peak = Math.max(peak, j - i + 1);
+      for (let k = j; k >= i && !inRaid.has(kept[k].id); k--) inRaid.add(kept[k].id);
+    }
+  }
+  return { inRaid, peak };
+}
+
 const big = (v) => { try { return BigInt(v); } catch { return 0n; } };
 /**
  * ¿Este cambio de permisos de un canal hace daño? Solo si se lo enseña a todos, le da poder a @everyone o se lo esconde a un rol.
@@ -633,23 +661,15 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
     await db.kvSet(key, { events: all }, windowMs + 60_000).catch(() => {});
     const counts = {};
     for (const x of all) counts[x.kind] = (counts[x.kind] || 0) + x.n;
-    let over = Object.keys(counts).filter((k) => counts[k] >= (s[THRESHOLD_KEY[k]] || Infinity));
+    let over = judge(s, counts);
     // Los roles que pueden borrar canales tienen su propio límite (por si a alguien le roban la cuenta)
-    if (over.includes('channelDelete') && counts.channelDelete < (s.channelRolesMax || 30) && await canDeleteChannels(client, gid, cfg, uid)) over = over.filter((k) => k !== 'channelDelete');
-    // Varios daños a la vez, cada uno por debajo de su límite: se suman
-    if (!over.length && COMBO_NEED[s.nukeCombo]) {
-      const parts = COMBO.filter((k) => counts[k]);
-      const sum = (l) => l.reduce((a, k) => a + counts[k] / (s[THRESHOLD_KEY[k]] || Infinity), 0);
-      if (parts.length > 1 && sum(parts) >= COMBO_NEED[s.nukeCombo]) {
-        const rest = parts.includes('channelDelete') && await canDeleteChannels(client, gid, cfg, uid) ? parts.filter((k) => k !== 'channelDelete') : parts;
-        if (rest.length > 1 && sum(rest) >= COMBO_NEED[s.nukeCombo]) over = rest;
-      }
-    }
+    if (over.includes('channelDelete') && await canDeleteChannels(client, gid, cfg, uid)) over = judge(s, counts, { canDelete: true });
     if (!over.length) continue;
     // Una sola reacción por persona aunque haya dos instancias o siga haciendo cosas
     if (!(await db.lock(`guard:act:${gid}:${uid}`, 30 * 60_000))) continue;
     const summary = Object.entries(counts).map(([k, v]) => `${v} ${KIND_LABEL[k]}`).join(', ');
     const res = await neutralize(client, guild, cfg, uid, `antinuke (${summary} en ${s.nukeMinutes} min)`);
+    const acted = Date.now();
     // Si no se ha podido, se vuelve a intentar al minuto (y no a la media hora)
     if (!res.ok) await db.kvDel(`guard:act:${gid}:${uid}`).then(() => db.lock(`guard:act:${gid}:${uid}`, 60_000)).catch(() => {});
     const lines = [
@@ -676,7 +696,7 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
     if (over.includes('renames')) lines.push('✏️ Voy a devolver los nombres que ha cambiado.');
     if (counts.perms) lines.push('🔒 Voy a dejar los permisos de los canales como estaban.');
     if (counts.strip) lines.push('🎖️ Voy a devolver al staff los roles que les ha quitado.');
-    const o = { names: over.includes('renames') ? [...names.values()] : [], type: 'nuke', uid, counts, res, wrecked, messy: !!(counts.channelCreate || counts.webhooks || counts.roleCreate), undo: !!(counts.perms || counts.strip), t0: Math.min(...all.map((x) => x.t)), said: relevant.filter((e) => e.user_id === uid && e.reason).at(-1)?.reason };
+    const o = { names: over.includes('renames') ? [...names.values()] : [], type: 'nuke', uid, counts, res, wrecked, messy: !!(counts.channelCreate || counts.webhooks || counts.roleCreate), undo: !!(counts.perms || counts.strip), t0: Math.min(...all.map((x) => x.t)), hits: all.map((x) => ({ t: x.t, kind: x.kind, n: x.n })), acted, said: relevant.filter((e) => e.user_id === uid && e.reason).at(-1)?.reason };
     out.push(o);
     tell.push(async () => {
       o.bot = !!(client.users?.cache?.get(uid)?.bot ?? (await require('./blacklist').whoIs(client, uid).catch(() => null))?.bot);
@@ -696,6 +716,12 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
     });
   }
   for (const f of tell) await f();
+  // La caja negra: el ataque golpe a golpe, para volver a verlo en el panel
+  for (const o of out.filter((x) => x.hits)) {
+    const box = require('./blackbox');
+    await box.push(gid, { type: 'nuke', uid: o.uid, name: await box.nameOf(client, o.uid), bot: o.bot, events: o.hits, end: o.acted, ok: o.res.ok, done: o.res.text });
+    delete o.hits;
+  }
   for (const [uid, evs] of trustEvents) await watchTrusted(client, guild, cfg, uid, evs, now).catch((e) => console.error('[seguridad] confianza', e?.message || e));
   // Se lo cuenta al cerebro de seguridad (decide si es un ataque grave y hay que cerrar el servidor)
   const KIND = { nuke: 'nuke', bot: 'bot', 'admin-grant': 'admin', 'perm-grant': 'admin', 'admin-role': 'admin', 'perm-role': 'admin' };
@@ -1186,16 +1212,7 @@ async function raidCheck(client, gid, cfg, humans, removed, now, deadline = Date
   const kept = [...byId.values()].filter((x) => now - x.t < Math.max(windowMs, 10 * 60_000)).sort((a, b) => a.t - b.t).slice(-2000);
   if (fresh.length) await db.kvSet(key, { list: kept }, 15 * 60_000).catch(() => {});
 
-  // Todas las cuentas que caen en algún tramo de `raidSeconds` con `raidJoins` entradas o más
-  const inRaid = new Set();
-  let peak = 0;
-  for (let i = 0, j = 0; j < kept.length; j++) {
-    while (kept[j].t - kept[i].t > windowMs) i++;
-    if (j - i + 1 >= s.raidJoins) {
-      peak = Math.max(peak, j - i + 1);
-      for (let k = j; k >= i && !inRaid.has(kept[k].id); k--) inRaid.add(kept[k].id);
-    }
-  }
+  const { inRaid, peak } = raidWindow(kept, s);
   const raidGroup = inRaid.size ? kept.filter((x) => inRaid.has(x.id)) : null;
   const lockKey = `guard:lockdown:${gid}`;
   let lock = await db.kvGet(lockKey).catch(() => null);
@@ -1223,6 +1240,7 @@ async function raidCheck(client, gid, cfg, humans, removed, now, deadline = Date
   }
   // Primero unas pocas y la alerta enseguida; después, el resto
   const first = await drainRaid(client, gid, cfg, { now, deadline, max: started ? 15 : Infinity });
+  const acted = Date.now();
   if (started) {
     await require('./brain').signal(client, gid, cfg, { kind: 'raid', accounts: raidGroup.map((x) => x.id), detail: `${peak} cuentas en ${s.raidSeconds} s` }, { now })
       .catch((e) => console.error('[cerebro]', e?.message || e));
@@ -1244,6 +1262,7 @@ async function raidCheck(client, gid, cfg, humans, removed, now, deadline = Date
       ],
     });
     if (first.done) await require('./liveStats').stopped(gid);
+    await require('./blackbox').push(gid, { type: 'raid', events: raidGroup.map((x) => ({ t: x.t })), end: acted, ok: !!verb && first.done > 0, done: verb, total: raidGroup.length });
     await drainRaid(client, gid, cfg, { now, deadline });
   } else if (first.done || first.failed.length) {
     console.log(`[seguridad] cierre por raid en ${gid}: ${first.done} más`);
@@ -1347,7 +1366,7 @@ function panelAllowed(cfg, uid, ownerId) {
 }
 
 module.exports = {
-  canDeleteChannels, grantChannelRoles, neutralize, alert, head, errText, LEVELS, levelOf, extras, riskyBots, TRUST_ACTIONS, on, premiumOk, trusted, wantsAudit, wantsJoins, alertChannel, onAuditEntries, onJoins, lockdownStatus, raidOut, raidPending, movingUntil, setMoving,
+  judge, raidWindow, KIND_LABEL, POWER, STAFF_WORDS, canDeleteChannels, grantChannelRoles, neutralize, alert, head, errText, LEVELS, levelOf, extras, riskyBots, TRUST_ACTIONS, on, premiumOk, trusted, wantsAudit, wantsJoins, alertChannel, onAuditEntries, onJoins, lockdownStatus, raidOut, raidPending, movingUntil, setMoving,
   staffMembers, checkImpersonation, impersonates, normName, permList, DANGER_EVERYONE, DANGER_ROLE,
   commandAllowed, canEditSecurity, panelAllowed, _cmdHits: cmdHits,
 };

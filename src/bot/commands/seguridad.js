@@ -141,6 +141,19 @@ module.exports = [
     },
   },
 
+  // ───────────────────────── /simulacro ─────────────────────────
+  {
+    category: 'Moderación',
+    data: new SlashCommandBuilder().setName('simulacro').setDescription('Lanza 12 ataques de mentira contra tu servidor y mira cuántos aguanta (staff)')
+      .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages),
+    async execute(interaction, { cfg }) {
+      if (!isStaff(interaction.member, cfg)) return reply.error(interaction, 'Solo el staff puede hacer un simulacro.');
+      await interaction.deferReply({ flags: require('discord.js').MessageFlags.Ephemeral });
+      return require('../modules/drillCard').reply(interaction, cfg)
+        .catch((err) => interaction.editReply({ content: `❌ No he podido hacer el simulacro: ${String(err?.message || err).slice(0, 200)}` }));
+    },
+  },
+
   // ───────────────────────── Reportes ─────────────────────────
   {
     category: 'Soporte',

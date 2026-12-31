@@ -27,6 +27,7 @@ const THEMES = {
   impostor: { accent: '#A855F7', title: 'SUPLANTACIÓN', sub: 'Alguien se hace pasar por el staff', pills: [['IDENTIDAD FALSA', '#A855F7'], ['NEUTRALIZADO', '#22C55E']] },
   newAccount: { accent: '#EAB308', title: 'CUENTA DEMASIADO NUEVA', sub: 'Posible multicuenta o troll', pills: [['EXPULSADA', '#EAB308'], ['AUTOMÁTICO']] },
   restored: { accent: '#22C55E', title: 'SERVIDOR RECUPERADO', sub: 'Canales y roles de vuelta en su sitio', pills: [['COPIA DE SEGURIDAD', '#22C55E'], ['AUTOMÁTICO']] },
+  drill: { accent: '#22C55E', title: 'SIMULACRO DE ATAQUE', sub: '12 ataques contra tu servidor', pills: [['ASTRIX SECURITY']] },
   scan: { accent: '#22C55E', title: 'ESCÁNER DE SEGURIDAD', sub: 'Revisión completa del servidor', pills: [['ASTRIX SECURITY']] },
 };
 
@@ -36,7 +37,7 @@ const cache = new Map();
 const SCENE = {
   trap: 'trap', trapHit: 'siren', threatHigh: 'threat', threatMedium: 'threat', threatLow: 'trap', raid: 'locked', locked: 'locked', unlocked: 'unlocked',
   sanction: 'scales', ban: 'ban', autoSanction: 'robot', report: 'siren', reportsPanel: 'siren', nuke: 'bomb', botBlocked: 'robot', blacklist: 'ban', perm: 'perm',
-  serverGuard: 'gear', impostor: 'mask', newAccount: 'hourglass', scan: 'scan', restored: 'unlocked',
+  serverGuard: 'gear', impostor: 'mask', newAccount: 'hourglass', scan: 'scan', drill: 'bomb', restored: 'unlocked',
 };
 
 function draw(kind, opts) {

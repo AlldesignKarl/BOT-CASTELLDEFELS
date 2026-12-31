@@ -213,7 +213,7 @@
     documents: '56,189,248', economy: '255,176,32', pda: '56,189,248', erlc: '56,189,248',
     'd-sanctions': '255,176,32', 'd-blacklist': '244,63,94', 'd-tickets': '56,189,248', 'd-documents': '56,189,248', 'd-economy': '255,176,32', 'd-ratings': '255,176,32',
     'd-promotions': '168,85,247', 'd-inactivity': '148,163,184', 'd-giveaways': '236,72,153', 'd-donors': '56,189,248', 'd-requests': '148,163,184', 'd-roleRequests': '168,85,247', 'd-forms': '255,176,32', 'd-exams': '255,176,32',
-    'lista-negra': '244,63,94', cmdlist: '59,130,246', team: '168,85,247', creator: '255,176,32', mando: '168,127,255', gana: '255,176,32', finder: '96,165,250', botIntel: '168,127,255',
+    'lista-negra': '244,63,94', cmdlist: '59,130,246', team: '168,85,247', creator: '255,176,32', mando: '168,127,255', gana: '255,176,32', finder: '96,165,250', simulacro: '244,63,94', botIntel: '168,127,255',
   };
   /** Cabecera de una página del panel, con el logo de ASTRIX a la derecha (el usuario no quiere objetos 3D aquí). */
   const heroBox = (key, title, text, tools = null, pill = null) => {
@@ -444,14 +444,14 @@
   }
   // ───────────────────────── Novedades: sale una vez por navegador y deja de salir a las semanas ─────────────────────────
   const NEWS = {
-    id: '2026-12-29', until: Date.UTC(2027, 1, 15),
+    id: '2026-12-31', until: Date.UTC(2027, 1, 15),
     items: [
+      ['⚔️', 'Simulacro de ataque', 'Lanza 12 ataques contra tu servidor sin tocar nada y mira cuántos aguanta. Está en tu panel.'],
+      ['📼', 'Caja negra', 'Cada ataque que pare ASTRIX queda grabado para volver a verlo, con el tiempo que tardó.'],
       ['🎁', 'Gana Premium gratis', 'Pasa tu enlace: 7 días por cada servidor que añada ASTRIX, hasta 14. Está en tu panel, en «Gana Premium».'],
       ['💣', 'Antinuke más completo', 'También frena silenciar en masa, renombrar canales y roles, borrar emojis y quitar el AutoMod.'],
       ['🧬', 'Raids lentos', 'Caza cuentas hechas en serie aunque entren poco a poco, sin cerrar la puerta a los demás.'],
       ['🔑', 'Claves a salvo', 'Si alguien pega el token de un bot o un webhook en un chat, se borra al momento.'],
-      ['🎭', 'Enlaces disfrazados', 'Detecta los que ponen una web conocida y te llevan a otra.'],
-      ['🛡️', 'ASTRIX se vigila a sí mismo', 'Avisa si le quitan permisos o le bajan el rol.'],
     ],
   };
   function showNews() {
@@ -608,7 +608,7 @@
     const plan = (cls, name, price, note, items, btn) => h(`div.x-card.plan${cls}`, cls ? h('span.x-ribbon', 'Sin límites') : null,
       h('small', name), h('b', price), h('p', note), h('ul', items.map((t) => h('li', xi('check'), h('span', t)))), h('p.plan-more', '…y mucho más'), btn);
 
-    const LINKS = [['cifras', 'Cifras', 'chart'], ['seguridad', 'Seguridad', 'shield'], ['funciones', 'Funciones', 'grid'], ['planes', 'Planes', 'gem'], ['empezar', 'Cómo empezar', 'flag']];
+    const LINKS = [['cifras', 'Cifras', 'chart'], ['seguridad', 'Seguridad', 'shield'], ['simulacro', 'Simulacro', 'bolt'], ['funciones', 'Funciones', 'grid'], ['planes', 'Planes', 'gem'], ['empezar', 'Cómo empezar', 'flag']];
     const jump = (id, t, icon) => h('a', { href: `#${id}`, onclick: (e) => { e.preventDefault(); menu(false); document.getElementById(id)?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth' }); } }, icon ? xi(icon) : null, t);
     const burger = h('button.x-burger', { type: 'button', 'aria-label': 'Menú', 'aria-expanded': 'false', onclick: () => menu(!nav.classList.contains('open')) }, xi('menu'));
     const nav = h('nav.l-nav',
@@ -637,6 +637,9 @@
       h('section.x-sec#seguridad',
         xHead('shield', 'Seguridad', 'Seguridad de verdad, no de adorno', 'Cada protección actúa sola, avisa al staff con todo el detalle y queda registrada.'),
         h('div.x-grid3', SEC.map(([ic, t, d], i) => card('left', i, ic, t, d)))),
+      window.AstrixDrill ? h('section.x-sec.wide#simulacro',
+        xHead('bolt', 'Simulacro en directo', 'Atácalo. A ver si puedes.', 'Lanza 12 ataques contra un servidor de muestra. Lo que ves lo decide el mismo código que protege a los de verdad.'),
+        window.AstrixDrill.demo(h, { calm })) : null,
       h('section.x-sec',
         xHead('radar', 'Cómo funciona', 'Un ataque, tres pasos', 'Todo pasa en segundos y sin que el staff tenga que hacer nada.'),
         h('div.x-grid3',
@@ -1006,6 +1009,7 @@
       link('overview', 'Resumen', 'Configuración'),
       link('cmdlist', 'Lista de comandos', 'Configuración'),
       link('team', 'Equipo del panel', 'Configuración'),
+      link('simulacro', 'Simulacro de ataque', 'Moderación'),
       link('lista-negra', 'Lista negra global', 'Moderación'),
       link('templates', 'Plantillas', 'Comunidad', undefined, true),
       row('premium', 'ASTRIX Premium', 'premium astrix', h(`span.side-pill${G.premium?.active ? '.on' : '.gold'}`, G.premium?.active ? 'Activo' : 'Mejorar')),
@@ -1028,7 +1032,7 @@
 
     const main = h('main.main');
     const openSide = () => { sidebar.classList.add('open'); overlay.classList.add('show'); };
-    const isMod = !['overview', 'cmdlist', 'premium', 'gana', 'creator', 'mando', 'finder', 'team', 'donate', 'templates', 'lista-negra'].includes(state.page) && !state.page.startsWith('d-');
+    const isMod = !['overview', 'cmdlist', 'premium', 'gana', 'creator', 'mando', 'finder', 'team', 'donate', 'templates', 'lista-negra', 'simulacro'].includes(state.page) && !state.page.startsWith('d-');
     const tab = (icon, label, active, onclick) => h(`button.tab${active ? '.active' : ''}`, { onclick, 'aria-label': label }, h('span.ti', ico(icon)), h('span.tl', label));
     const tabbar = h('nav.tabbar',
       tab('overview', 'Inicio', state.page === 'overview', () => go(`#/g/${G.guild.id}`)),
@@ -1055,6 +1059,7 @@
     if (state.page === 'team') return renderTeam(main);
     if (state.page === 'templates') return renderTemplates(main);
     if (state.page === 'lista-negra') return renderBlacklist(main);
+    if (state.page === 'simulacro') return window.AstrixDrill.page(main, { h, api, toast, busy, tile, heroBox, crumbs, fmtDate, calm, G });
     if (state.page === 'creator') return renderCreator(main);
     if (state.page === 'finder' && G.viewer?.creator) return window.AstrixFinder(main, { h, api, toast, modal, busy, tile, heroBox, crumbs, fmtNum, fmtWait, fmtDate, sectionNav });
     if (state.page === 'mando' && G.viewer?.creator) return window.AstrixMando(main, { h, api, toast, modal, busy, tile, heroBox, crumbs, guildIcon, fmtNum, fmtWait, fmtDate, sectionNav, calm, state, showPower });
@@ -2534,6 +2539,7 @@
       sub.textContent = state[2];
       actions.replaceChildren(...[
         h('button.btn.hq-btn.hq-main', { type: 'button', onclick: () => goMod('security') }, ico('scan'), h('span', 'Escáner completo')),
+        h('button.btn.hq-btn', { type: 'button', onclick: () => goMod('simulacro') }, ico('simulacro'), h('span', 'Simulacro de ataque')),
         d.canEdit ? (d.lockdown.guild
           ? h('button.btn.hq-btn.hq-open', { type: 'button', onclick: () => lockdown(false) }, ico('unlock'), h('span', 'Abrir el servidor'))
           : h('button.btn.hq-btn.hq-panic', { type: 'button', onclick: () => lockdown(true) }, ico('alarm'), h('span', 'Cierre de emergencia'))) : null,

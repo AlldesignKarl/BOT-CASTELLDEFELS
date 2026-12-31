@@ -543,6 +543,8 @@ function createApp() {
     if (!s) return res.status(503).set('Cache-Control', 'no-store').json({ error: 'No disponible' });
     return res.set('Cache-Control', 'public, max-age=0, s-maxage=10').json(s);
   });
+  // Simulacro de la portada: un servidor de muestra (nada de servidores de verdad)
+  app.get('/api/drill-demo', rateLimit({ windowMs: 60_000, limit: 60 }), (req, res) => res.set('Cache-Control', 'public, max-age=300, s-maxage=3600').json(require('../bot/modules/drill').demo()));
   // Dónde está encendido el bot y si responde (bola del mundo del panel). Vercel lo guarda 20 s para todos
   app.get('/api/node', rateLimit({ windowMs: 60_000, limit: 60 }), async (req, res) => {
     res.set('Cache-Control', 'public, max-age=0, s-maxage=20').json(await require('../bot/modules/history').node());
@@ -1721,6 +1723,18 @@ function createApp() {
       res.status(400).json({ error: [50013, 50001].includes(err.code) ? 'Al bot le faltan permisos para revisar el servidor.' : err.message });
     }
   });
+  // Simulacro de ataque (solo lee) y caja negra con los ataques de verdad
+  const drill = require('../bot/modules/drill');
+  api.get('/guilds/:guildId/drill', guildAccess, rateLimit({ windowMs: 60_000, limit: 20, message: { error: 'Espera un momento antes de repetir el simulacro.' } }), safely(async (req) => {
+    const [result, box, canFix] = await Promise.all([drill.run(discord.getRestClient(), req.guild.id, getConfig(req.guild.id)), require('../bot/modules/blackbox').list(req.guild.id), canTouchSecurity(req)]);
+    return { result, box, canFix: !!canFix };
+  }));
+  api.post('/guilds/:guildId/drill/fix', writeLimit, guildAccess, onlySecurity, safely(async (req) => {
+    const r = await drill.fix(discord.getRestClient(), req.guild, req.body?.id ? String(req.body.id).slice(0, 12) : null);
+    console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) arregló lo del simulacro en ${req.guild.id}: ${r.done.join(', ') || 'nada'}`);
+    r.changed = Object.fromEntries(Object.entries(r.changed).map(([k, v]) => [k, maskModule(k, v)]));
+    return { ...r, result: await drill.run(discord.getRestClient(), req.guild.id, getConfig(req.guild.id)) };
+  }));
   api.post('/guilds/:guildId/security-scan/fix', writeLimit, guildAccess, async (req, res) => {
     if (!guard.canEditSecurity(getConfig(req.guild.id), req.session.user.id, req.guild.ownerId)
       && !(await premiumMod.isOwner(discord.getRestClient(), req.session.user.id).catch(() => false))) {
@@ -2194,7 +2208,7 @@ function createApp() {
   const pub = path.join(__dirname, 'public');
   // Lo que es igual para todos se queda guardado en la red de Vercel hasta la próxima publicación: así cada visita no
   // vuelve a encender la función (el plan gratis tiene un límite al mes). Sin Set-Cookie y solo si ha salido bien.
-  const SHARED = /^\/(?:(?:fonts|art|img|sec-banner|banner|icons|i18n)\/|(?:app|logo3d|graficas|mando|inteligencia|iconos|i18n|comprobar)\.js$|styles\.css$|logo\.png$|lockdown-cierre\.jpg$|brand-logo(?:-gold)?$)/;
+  const SHARED = /^\/(?:(?:fonts|art|img|sec-banner|banner|icons|i18n)\/|(?:app|logo3d|graficas|mando|inteligencia|simulacro|iconos|i18n|comprobar)\.js$|styles\.css$|logo\.png$|lockdown-cierre\.jpg$|brand-logo(?:-gold)?$)/;
   app.use((req, res, next) => {
     if (!['GET', 'HEAD'].includes(req.method) || !SHARED.test(req.path)) return next();
     const { writeHead } = res;
@@ -2287,7 +2301,7 @@ function createApp() {
   });
   // Versión del diseño: cambia con cada cambio de styles.css / app.js, así el navegador nunca usa uno viejo
   const assetVersion = crypto.createHash('sha256')
-    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js'))).update(fs.readFileSync(path.join(pub, 'graficas.js'))).update(fs.readFileSync(path.join(pub, 'dinero.js'))).update(fs.readFileSync(path.join(pub, 'comandos.js'))).update(fs.readFileSync(path.join(pub, 'notas.js'))).update(fs.readFileSync(path.join(pub, 'rolnombres.js'))).update(fs.readFileSync(path.join(pub, 'mando.js'))).update(fs.readFileSync(path.join(pub, 'finder.js'))).update(fs.readFileSync(path.join(pub, 'inteligencia.js'))).update(fs.readFileSync(path.join(pub, 'iconos.js')))
+    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js'))).update(fs.readFileSync(path.join(pub, 'graficas.js'))).update(fs.readFileSync(path.join(pub, 'dinero.js'))).update(fs.readFileSync(path.join(pub, 'comandos.js'))).update(fs.readFileSync(path.join(pub, 'notas.js'))).update(fs.readFileSync(path.join(pub, 'rolnombres.js'))).update(fs.readFileSync(path.join(pub, 'mando.js'))).update(fs.readFileSync(path.join(pub, 'finder.js'))).update(fs.readFileSync(path.join(pub, 'inteligencia.js'))).update(fs.readFileSync(path.join(pub, 'simulacro.js'))).update(fs.readFileSync(path.join(pub, 'iconos.js')))
     .update(fs.readFileSync(path.join(pub, 'comprobar.js'))).update(fs.readFileSync(path.join(pub, 'i18n.js'))).update(fs.readFileSync(path.join(pub, 'i18n', 'en.json')))
     .digest('hex').slice(0, 10);
   const indexHtml = fs.readFileSync(path.join(pub, 'index.html'), 'utf8')
@@ -2301,6 +2315,7 @@ function createApp() {
     .replace('src="/rolnombres.js"', `src="/rolnombres.js?v=${assetVersion}"`)
     .replace('src="/finder.js"', `src="/finder.js?v=${assetVersion}"`)
     .replace('src="/inteligencia.js"', `src="/inteligencia.js?v=${assetVersion}"`)
+    .replace('src="/simulacro.js"', `src="/simulacro.js?v=${assetVersion}"`)
     .replace('src="/iconos.js"', `src="/iconos.js?v=${assetVersion}"`)
     .replace('src="/app.js"', `src="/app.js?v=${assetVersion}"`)
     .replace('src="/i18n.js"', `src="/i18n.js?v=${assetVersion}"`);

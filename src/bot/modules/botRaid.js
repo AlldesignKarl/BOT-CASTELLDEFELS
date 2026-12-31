@@ -15,6 +15,8 @@ const COPIES = 10; // veces el mismo texto…
 const COPY_CHANNELS = 4; // …en al menos estos canales
 const EXTERNAL = 5; // mensajes de apps externas que trae una misma persona
 const STRICT = { pings: 2, copies: 5, channels: 3, external: 3 }; // «Frenar esos raids todavía antes»
+/** Cuántos mensajes hacen falta para frenarlo (también lo usa el simulacro). */
+const limits = (s) => (s.botSpamStrict ? STRICT : { pings: PINGS, copies: COPIES, channels: COPY_CHANNELS, external: EXTERNAL });
 const MUTE_MS = 24 * 60 * 60_000;
 const MOD_BITS = P.Administrator | P.ManageGuild | P.ManageMessages | P.BanMembers | P.KickMembers | P.ModerateMembers;
 
@@ -72,6 +74,7 @@ async function hookRaid(client, msg, cfg, max) {
   const guard = require('./guard');
   const res = await client.rest.delete(Routes.webhook(id), { reason: 'ASTRIX · Seguridad: webhook usado para un raid' })
     .then(() => ({ ok: true, text: '🪝 Webhook borrado: ya no puede escribir' }), (err) => (err?.status === 404 ? { ok: true, text: '🪝 El webhook ya no existía' } : { ok: false, text: `❌ No he podido borrarlo: ${guard.errText(err)}` }));
+  const ended = Date.now();
   const n = await wipe(client, list);
   if (!res.ok) acted.set(key, now + 10 * 60_000);
   const what = pings >= max.pings ? `${pings} mensajes con @everyone` : `${copies} mensajes iguales`;
@@ -87,6 +90,7 @@ async function hookRaid(client, msg, cfg, max) {
   });
   await require('./brain').signal(client, gid, cfg, { kind: 'webhook', actor: id, detail: `raid con un webhook: ${what}` }).catch((e) => console.error('[cerebro]', e?.message || e));
   if (res.ok) await require('./liveStats').stopped(gid, {});
+  await require('./blackbox').push(gid, { type: 'hook', name: msg.author?.username, events: list, end: ended, ok: res.ok, done: res.text });
   return { hook: id, res, deleted: n };
 }
 
@@ -97,7 +101,7 @@ async function onMessage(client, msg, cfg) {
   const guard = require('./guard');
   const who = { ownerId: msg.guild?.ownerId, botId: client.user?.id };
   const ext = externalUser(msg);
-  const max = s.botSpamStrict ? STRICT : { pings: PINGS, copies: COPIES, channels: COPY_CHANNELS, external: EXTERNAL };
+  const max = limits(s);
   if (!ext && msg.webhookId && !msg.interactionMetadata) return hookRaid(client, msg, cfg, max);
   // Un webhook normal no es un bot del servidor, y la respuesta a un comando de un bot de dentro es uso normal
   if (!ext && (!msg.author.bot || msg.webhookId || msg.interactionMetadata)) return null;
@@ -127,6 +131,7 @@ async function onMessage(client, msg, cfg) {
     res = await client.rest.patch(Routes.guildMember(gid, uid), { body: { communication_disabled_until: new Date(now + MUTE_MS).toISOString() }, reason: 'ASTRIX · Seguridad: spam con una app externa' })
       .then(() => ({ ok: true, text: '🔇 Aislado 24 h' }), (err) => ({ ok: false, text: `❌ No he podido aislarle: ${guard.errText(err)}` }));
   } else res = await guard.neutralize(client, msg.guild, cfg, uid, `raid con un bot (${what})`);
+  const ended = Date.now();
   const n = await wipe(client, list);
   if (!res.ok) acted.set(key, now + 10 * 60_000); // no se le ha podido echar: al menos se le sigue borrando
   const origin = ext ? null : await require('./origin').trace(client, gid, uid, { t0: list[0].t });
@@ -151,6 +156,7 @@ async function onMessage(client, msg, cfg) {
   await require('./brain').signal(client, gid, cfg, { kind: 'bot', actor: uid, banned: !ext && res.ok, detail: `raid con ${ext ? 'una app externa' : 'un bot'}: ${what}` })
     .catch((e) => console.error('[cerebro]', e?.message || e));
   if (res.ok) await require('./liveStats').stopped(gid, { botId: ext ? null : uid });
+  await require('./blackbox').push(gid, { type: 'spam', uid, name: ext ? null : msg.author.globalName || msg.author.username, bot: !ext, events: list, end: ended, ok: res.ok, done: res.text });
   if (res.ok && !ext) await require('./history').botOut(client, gid, uid, 'Raid de mensajes');
   // Solo el @everyone repetido es una señal clara: un bot normal puede mandar el mismo texto a varios canales
   require('./blacklist').evidence(client, { gid, gname: msg.guild?.name, ownerId: msg.guild?.ownerId, cfg, uid, weight: pings >= 2 ? 'strong' : 'weak', origin, what: `Raid de mensajes: ${what}` })
@@ -158,4 +164,4 @@ async function onMessage(client, msg, cfg) {
   return { uid, ext: !!ext, res, deleted: n };
 }
 
-module.exports = { onMessage, _reset() { seen.clear(); acted.clear(); } };
+module.exports = { onMessage, limits, _reset() { seen.clear(); acted.clear(); } };

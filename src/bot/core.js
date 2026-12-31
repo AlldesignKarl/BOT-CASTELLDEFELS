@@ -53,6 +53,7 @@ const COMPONENT_MODULES = [
   require('./modules/erlc'),
   require('./modules/reports'),
   require('./modules/securityScan'),
+  require('./modules/drillCard'),
   require('./modules/secActions'),
   require('./modules/templates'),
   require('./modules/trust'),
