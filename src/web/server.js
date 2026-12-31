@@ -1735,6 +1735,34 @@ function createApp() {
     r.changed = Object.fromEntries(Object.entries(r.changed).map(([k, v]) => [k, maskModule(k, v)]));
     return { ...r, result: await drill.run(discord.getRestClient(), req.guild.id, getConfig(req.guild.id)) };
   }));
+  // Prueba en directo: canales de mentira que el dueño borra a mano en Discord
+  const liveTest = require('../bot/modules/liveTest');
+  api.get('/guilds/:guildId/live-test', guildAccess, safely(async (req) => ({ test: await liveTest.status(discord.getRestClient(), req.guild.id) })));
+  api.post('/guilds/:guildId/live-test', writeLimit, guildAccess, onlySecurity, safely(async (req) => {
+    const test = await liveTest.start(discord.getRestClient(), req.guild, getConfig(req.guild.id), req.session.user.id);
+    console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) empezó una prueba en directo en ${req.guild.id}`);
+    return { test };
+  }));
+  api.delete('/guilds/:guildId/live-test', writeLimit, guildAccess, onlySecurity, safely(async (req) => { await liveTest.finish(discord.getRestClient(), req.guild.id); return { test: null }; }));
+  // La mente de ASTRIX
+  const mind = require('../bot/modules/mind');
+  const mindView = async (req) => ({ notes: getConfig(req.guild.id).security.mindNotes || '', ...(await mind.view(discord.getRestClient(), req.guild, getConfig(req.guild.id))), canTouch: !!(await canTouchSecurity(req)) });
+  api.get('/guilds/:guildId/mind', guildAccess, safely(mindView));
+  api.post('/guilds/:guildId/mind/case', writeLimit, guildAccess, onlySecurity, safely(async (req) => {
+    const r = await mind.feedback(discord.getRestClient(), req.guild, String(req.body?.id || '').slice(0, 20), req.body?.good === true, { name: req.session.user.global_name || req.session.user.username });
+    return { undone: r.undone, view: await mindView(req) };
+  }));
+  api.post('/guilds/:guildId/mind/settings', writeLimit, guildAccess, onlySecurity, safely(async (req) => {
+    const b = req.body || {}; const patch = {};
+    if (typeof b.mind === 'boolean') patch.mind = b.mind;
+    if (['avisar', 'frenar', 'total'].includes(b.mindPower)) patch.mindPower = b.mindPower;
+    if (['calm', 'normal', 'alert'].includes(b.mindSense)) patch.mindSense = b.mindSense;
+    if (typeof b.mindNotes === 'string') patch.mindNotes = b.mindNotes.slice(0, 1000);
+    const security = await setModule(req.guild.id, 'security', { ...getConfig(req.guild.id).security, ...patch });
+    console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) cambió la mente en ${req.guild.id}: ${Object.keys(patch).join(', ')}`);
+    return { security: maskModule('security', security), view: await mindView(req) };
+  }));
+  api.post('/guilds/:guildId/mind/forget', writeLimit, guildAccess, onlySecurity, safely(async (req) => { await mind.forget(req.guild.id); return mindView(req); }));
   api.post('/guilds/:guildId/security-scan/fix', writeLimit, guildAccess, async (req, res) => {
     if (!guard.canEditSecurity(getConfig(req.guild.id), req.session.user.id, req.guild.ownerId)
       && !(await premiumMod.isOwner(discord.getRestClient(), req.session.user.id).catch(() => false))) {
@@ -2208,7 +2236,7 @@ function createApp() {
   const pub = path.join(__dirname, 'public');
   // Lo que es igual para todos se queda guardado en la red de Vercel hasta la próxima publicación: así cada visita no
   // vuelve a encender la función (el plan gratis tiene un límite al mes). Sin Set-Cookie y solo si ha salido bien.
-  const SHARED = /^\/(?:(?:fonts|art|img|sec-banner|banner|icons|i18n)\/|(?:app|logo3d|graficas|mando|inteligencia|simulacro|iconos|i18n|comprobar)\.js$|styles\.css$|logo\.png$|lockdown-cierre\.jpg$|brand-logo(?:-gold)?$)/;
+  const SHARED = /^\/(?:(?:fonts|art|img|sec-banner|banner|icons|i18n)\/|(?:app|logo3d|graficas|mando|inteligencia|simulacro|mente|iconos|i18n|comprobar)\.js$|styles\.css$|logo\.png$|lockdown-cierre\.jpg$|brand-logo(?:-gold)?$)/;
   app.use((req, res, next) => {
     if (!['GET', 'HEAD'].includes(req.method) || !SHARED.test(req.path)) return next();
     const { writeHead } = res;
@@ -2301,7 +2329,7 @@ function createApp() {
   });
   // Versión del diseño: cambia con cada cambio de styles.css / app.js, así el navegador nunca usa uno viejo
   const assetVersion = crypto.createHash('sha256')
-    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js'))).update(fs.readFileSync(path.join(pub, 'graficas.js'))).update(fs.readFileSync(path.join(pub, 'dinero.js'))).update(fs.readFileSync(path.join(pub, 'comandos.js'))).update(fs.readFileSync(path.join(pub, 'notas.js'))).update(fs.readFileSync(path.join(pub, 'rolnombres.js'))).update(fs.readFileSync(path.join(pub, 'mando.js'))).update(fs.readFileSync(path.join(pub, 'finder.js'))).update(fs.readFileSync(path.join(pub, 'inteligencia.js'))).update(fs.readFileSync(path.join(pub, 'simulacro.js'))).update(fs.readFileSync(path.join(pub, 'iconos.js')))
+    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js'))).update(fs.readFileSync(path.join(pub, 'graficas.js'))).update(fs.readFileSync(path.join(pub, 'mente.js'))).update(fs.readFileSync(path.join(pub, 'dinero.js'))).update(fs.readFileSync(path.join(pub, 'comandos.js'))).update(fs.readFileSync(path.join(pub, 'notas.js'))).update(fs.readFileSync(path.join(pub, 'rolnombres.js'))).update(fs.readFileSync(path.join(pub, 'mando.js'))).update(fs.readFileSync(path.join(pub, 'finder.js'))).update(fs.readFileSync(path.join(pub, 'inteligencia.js'))).update(fs.readFileSync(path.join(pub, 'simulacro.js'))).update(fs.readFileSync(path.join(pub, 'iconos.js')))
     .update(fs.readFileSync(path.join(pub, 'comprobar.js'))).update(fs.readFileSync(path.join(pub, 'i18n.js'))).update(fs.readFileSync(path.join(pub, 'i18n', 'en.json')))
     .digest('hex').slice(0, 10);
   const indexHtml = fs.readFileSync(path.join(pub, 'index.html'), 'utf8')
@@ -2316,6 +2344,7 @@ function createApp() {
     .replace('src="/finder.js"', `src="/finder.js?v=${assetVersion}"`)
     .replace('src="/inteligencia.js"', `src="/inteligencia.js?v=${assetVersion}"`)
     .replace('src="/simulacro.js"', `src="/simulacro.js?v=${assetVersion}"`)
+    .replace('src="/mente.js"', `src="/mente.js?v=${assetVersion}"`)
     .replace('src="/iconos.js"', `src="/iconos.js?v=${assetVersion}"`)
     .replace('src="/app.js"', `src="/app.js?v=${assetVersion}"`)
     .replace('src="/i18n.js"', `src="/i18n.js?v=${assetVersion}"`);

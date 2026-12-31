@@ -240,6 +240,7 @@ async function startBot() {
     // Antinuke, bots y permisos al instante (Discord avisa de cada cambio que hace alguien en el servidor)
     on(Events.GuildAuditLogEntryCreate, (entry, guild) => {
       loadConfig(guild.id, link.cfgTtl())
+        .then((cfg) => { require('./modules/liveTest').onEntry(client, guild, entry, cfg); return cfg; })
         .then((cfg) => modWatch.onAuditEvent(client, guild, entry, cfg, { getGuild: async (id) => client.guilds.cache.get(id) || null }))
         .catch((e) => console.error('[auditoría]', e?.message || e));
     });

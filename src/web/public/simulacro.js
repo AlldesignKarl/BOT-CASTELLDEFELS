@@ -254,8 +254,38 @@
       const box = h('div.sim-after', { hidden: true });
       const th = theatre(h, { r, calm, title: 'Tu servidor, listo para la prueba', onEnd: () => { box.hidden = false; } });
       box.append(...report(r));
-      hold.replaceChildren(...(r.server.live ? [] : [h('div.callout.warn', h('div.callout-icon', '⏱️'), h('div', h('b', 'El bot 24 h está apagado ahora mismo'), h('p', 'Mientras vuelve, ASTRIX revisa cada minuto en vez de al instante.')))]), th.el, box, blackbox(data.box || [], r));
+      hold.replaceChildren(...(r.server.live ? [] : [h('div.callout.warn', h('div.callout-icon', '⏱️'), h('div', h('b', 'El bot 24 h está apagado ahora mismo'), h('p', 'Mientras vuelve, ASTRIX revisa cada minuto en vez de al instante.')))]), th.el, live(), box, blackbox(data.box || [], r));
       if (auto) th.start();
+    }
+    /** Prueba en directo: canales de mentira en su Discord, que borra a mano. El resultado lo mide el bot 24 h. */
+    function live() {
+      const url = `/guilds/${gid}/live-test`; const body = h('div'); let timer = 0;
+      const el = h('div.card.sim-live', h('div.card-head', h('span.sim-ic', icon('flask')), h('div.grow', h('h3', '¿No te fías? Pruébalo de verdad'), h('p', 'El simulacro lo calcula. Aquí lo haces tú en tu Discord y ASTRIX responde de verdad.'))), body);
+      const call = (btn, method) => busy(btn, () => api(method, url, method === 'POST' ? {} : undefined)).then((x) => show(x.test)).catch((e) => toast(e.message, 'error'));
+      const poll = () => { clearTimeout(timer); timer = setTimeout(async () => { if (!el.isConnected) return; if (document.hidden) return poll(); try { show((await api('GET', url)).test); } catch { poll(); } }, 2000); };
+      const step = (n, t) => h('li', h('em', { translate: 'no' }, String(n)), h('span', t));
+      function show(t) {
+        clearTimeout(timer);
+        const end = (label) => (data.canFix ? h('button.btn', { type: 'button', onclick: (e) => call(e.currentTarget, 'DELETE') }, label) : null);
+        if (!t) {
+          return body.replaceChildren(h('ol.sim-steps', step(1, 'ASTRIX crea unos canales de prueba que solo ven los administradores.'), step(2, 'Tú los borras a toda prisa desde Discord, como si fueras el atacante.'), step(3, 'ASTRIX salta, los recupera y te dice cuánto ha tardado.')),
+            data.canFix ? h('button.btn.primary', { type: 'button', onclick: (e) => call(e.currentTarget, 'POST') }, icon('play'), 'Empezar la prueba') : h('p.sim-none', 'Solo pueden hacerla el dueño del servidor y las personas de confianza.'),
+            h('small.mind-hint', 'A ti no te hace nada y no se toca ningún otro canal.'));
+        }
+        const dots = h('div.sim-dots', { 'aria-hidden': 'true' }, Array.from({ length: t.total }, (_, i) => h(`i${i < t.back ? '.back' : i < t.gone ? '.gone' : ''}`)));
+        if (t.state === 'ready') {
+          body.replaceChildren(h('p.sim-do', 'Abre Discord, baja hasta la categoría «🧪 PRUEBA DE ASTRIX» y borra los canales uno tras otro.'), dots,
+            h('p.sim-none', t.gone ? `${t.gone} de ${t.need} borrados. Sigue.` : `ASTRIX salta cuando borres ${t.need}.`), end('Cancelar la prueba'));
+          return poll();
+        }
+        body.replaceChildren(dots, h('div.sim-real', h('b', { translate: 'no' }, t.ms < 10 ? '< 0,01 s' : t.ms < 60_000 ? `${(t.ms / 1000).toFixed(2).replace('.', ',')} s` : secs(t.ms)), h('span', 'es lo que ha tardado en saltar desde el último canal borrado')),
+          h('p.sim-none', t.state === 'caught' ? 'Recuperando los canales…' : t.failed ? h('span', 'No ha podido recuperarlos: ', t.failed) : `Ha recuperado ${t.back} de ${t.gone} canales.`),
+          t.real ? h('p.sim-none', 'Quien los borró no es de confianza: ASTRIX le ha frenado de verdad.') : h('p.sim-none', h('span', 'A ti no te ha hecho nada. A otra persona: '), h('strong', t.would), '.'),
+          t.state === 'done' ? end('Terminar y borrar los canales de prueba') : null);
+        if (t.state === 'caught') poll();
+      }
+      show(null); api('GET', url).then((x) => x.test && show(x.test)).catch(() => {});
+      return el;
     }
     function report(r) {
       const broken = r.list.filter((x) => x.state !== 'ok'); const full = !broken.length;

@@ -515,6 +515,17 @@ const modules = [
       { key: 'brainPauseInvites', type: 'boolean', label: 'Al cerrar: pausar las invitaciones y los mensajes privados del servidor 2 horas', default: true, section: '🧠 Cerebro de seguridad', help: 'Así no pueden entrar más cuentas del raid ni mandar privados a los miembros.' },
       { key: 'brainWebhooks', type: 'boolean', label: 'Al cerrar: borrar los webhooks que hayan creado los atacantes', default: true, section: '🧠 Cerebro de seguridad' },
       { key: 'brainReopen', type: 'number', label: 'Reabrir solo tras estos minutos sin ataques (0 = lo abre el staff)', default: 0, min: 0, max: 240, section: '🧠 Cerebro de seguridad' },
+      { key: 'mind', type: 'boolean', label: 'Mente de ASTRIX: aprende, investiga y decide por su cuenta', default: true, section: '💭 Mente de ASTRIX', help: 'Aprende cómo trabaja tu staff y se da cuenta de lo que no encaja aunque no llegue a los límites del antinuke. Lo que piensa se ve en «Mente de ASTRIX», en el menú.' },
+      {
+        key: 'mindPower', type: 'select', label: 'Hasta dónde puede llegar sola', default: 'frenar', section: '💭 Mente de ASTRIX',
+        options: [{ value: 'avisar', label: 'Solo avisar' }, { value: 'frenar', label: 'Frenar: quitar el poder o aislar (se puede deshacer)' }, { value: 'total', label: 'Total: también expulsar y banear si hay daños contados' }],
+        help: 'Nunca toca al dueño ni a las personas de confianza. Cada decisión lleva un botón para deshacerla.',
+      },
+      {
+        key: 'mindSense', type: 'select', label: 'Lo desconfiada que es', default: 'normal', section: '💭 Mente de ASTRIX',
+        options: [{ value: 'calm', label: 'Tranquila: solo lo muy raro' }, { value: 'normal', label: 'Normal (recomendada)' }, { value: 'alert', label: 'Muy atenta: avisa antes' }],
+      },
+      { key: 'mindNotes', type: 'text', label: 'Lo que tiene que saber de tu servidor', default: '', max: 1000, section: '💭 Mente de ASTRIX', help: 'Escríbeselo como a una persona. Ejemplo: «Marc reorganiza los canales los domingos» o «de madrugada no trabaja nadie». Lo usa la IA al investigar.' },
       { key: 'trustedUsers', type: 'users', label: 'Personas de confianza', default: [], max: 25, section: '⚙️ General', help: 'El dueño del servidor siempre es de confianza. Estas personas entran al panel aunque no sean administradoras, no activan las protecciones, pueden cambiar esta sección y eliminar todos los canales. Pon su ID de Discord (clic derecho en el usuario → Copiar ID).' },
       { key: 'channelRoles', type: 'roles', label: 'Roles que pueden borrar canales', default: [], section: '🗑️ Borrar canales', help: 'Tus roles altos de confianza. Pueden usar «Eliminar todos los canales» (en Plantillas) si entran al panel, y el antinuke no los frena por borrarlos a mano, pero sí por lo demás (banear en masa, borrar roles…). Si en Discord no tienen el permiso, guarda y pulsa «Dar permiso para borrar canales», arriba.' },
       { key: 'channelRolesMax', type: 'number', label: 'Cuántos canales seguidos, como mucho', default: 30, min: 5, max: 500, section: '🗑️ Borrar canales', help: 'Borrando a mano en Discord, por si a alguien le roban la cuenta: si llega a este número en pocos minutos, el bot lo frena y recupera los canales. El dueño y las personas de confianza no tienen límite.' },

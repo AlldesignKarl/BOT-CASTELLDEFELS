@@ -141,6 +141,19 @@ module.exports = [
     },
   },
 
+  // ───────────────────────── /mente ─────────────────────────
+  {
+    category: 'Moderación',
+    data: new SlashCommandBuilder().setName('mente').setDescription('Mira en qué está pensando ASTRIX: lo que ha visto raro y lo que ha decidido (staff)')
+      .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages),
+    async execute(interaction, { cfg }) {
+      if (!isStaff(interaction.member, cfg)) return reply.error(interaction, 'Solo el staff puede mirar la mente de ASTRIX.');
+      await interaction.deferReply({ flags: require('discord.js').MessageFlags.Ephemeral });
+      return require('../modules/mind').replyTo(interaction, cfg)
+        .catch((err) => interaction.editReply({ content: `❌ No he podido mirarlo: ${String(err?.message || err).slice(0, 200)}` }));
+    },
+  },
+
   // ───────────────────────── /simulacro ─────────────────────────
   {
     category: 'Moderación',

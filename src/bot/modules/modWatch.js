@@ -145,6 +145,9 @@ async function pollAudit(client, gid, cfg, st, { getGuild, now }) {
   }
   // Seguridad (antinuke, bots, administrador): antes que nada, para frenar cuanto antes
   const guarded = guard.wantsAudit(cfg) ? await guard.onAuditEntries(client, gid, cfg, claimed, { getGuild, now }).catch((e) => { console.error('[seguridad]', gid, e?.message || e); return []; }) : [];
+  // La mente: mira lo que queda por debajo de los límites. Investigar puede tardar unos segundos: no retrasa lo demás
+  const mind = require('./mind').observe(client, gid, cfg, claimed, { getGuild, now, users, guarded }).catch((e) => console.error('[mente]', gid, e?.message || e));
+  if (process.env.VERCEL) await mind;
   await freeze.onEntries(client, gid, cfg, claimed, { getGuild }).catch((e) => console.error('[congelado]', gid, e?.message || e));
   const sent = items.length ? await logs.send(client, gid, items, cfg) : 0;
   const punished = merged.length ? await automod.addStrikes(client, gid, merged, { getGuild }) : [];

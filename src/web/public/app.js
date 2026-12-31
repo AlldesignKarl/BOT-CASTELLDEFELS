@@ -213,7 +213,7 @@
     documents: '56,189,248', economy: '255,176,32', pda: '56,189,248', erlc: '56,189,248',
     'd-sanctions': '255,176,32', 'd-blacklist': '244,63,94', 'd-tickets': '56,189,248', 'd-documents': '56,189,248', 'd-economy': '255,176,32', 'd-ratings': '255,176,32',
     'd-promotions': '168,85,247', 'd-inactivity': '148,163,184', 'd-giveaways': '236,72,153', 'd-donors': '56,189,248', 'd-requests': '148,163,184', 'd-roleRequests': '168,85,247', 'd-forms': '255,176,32', 'd-exams': '255,176,32',
-    'lista-negra': '244,63,94', cmdlist: '59,130,246', team: '168,85,247', creator: '255,176,32', mando: '168,127,255', gana: '255,176,32', finder: '96,165,250', simulacro: '244,63,94', botIntel: '168,127,255',
+    'lista-negra': '244,63,94', cmdlist: '59,130,246', team: '168,85,247', creator: '255,176,32', mando: '168,127,255', gana: '255,176,32', finder: '96,165,250', simulacro: '244,63,94', mente: '168,85,247', botIntel: '168,127,255',
   };
   /** Cabecera de una página del panel, con el logo de ASTRIX a la derecha (el usuario no quiere objetos 3D aquí). */
   const heroBox = (key, title, text, tools = null, pill = null) => {
@@ -444,14 +444,14 @@
   }
   // ───────────────────────── Novedades: sale una vez por navegador y deja de salir a las semanas ─────────────────────────
   const NEWS = {
-    id: '2026-12-31', until: Date.UTC(2027, 1, 15),
+    id: '2026-12-31b', until: Date.UTC(2027, 1, 15),
     items: [
+      ['🧠', 'La mente de ASTRIX', 'Aprende cómo trabaja tu staff, se da cuenta de lo raro, lo investiga y decide sola. Y aprende de ti.'],
+      ['🧪', 'Prueba de verdad', 'Borra unos canales de prueba en tu Discord y mira cuánto tarda ASTRIX en frenarlo.'],
       ['⚔️', 'Simulacro de ataque', 'Lanza 12 ataques contra tu servidor sin tocar nada y mira cuántos aguanta. Está en tu panel.'],
       ['📼', 'Caja negra', 'Cada ataque que pare ASTRIX queda grabado para volver a verlo, con el tiempo que tardó.'],
       ['🎁', 'Gana Premium gratis', 'Pasa tu enlace: 7 días por cada servidor que añada ASTRIX, hasta 14. Está en tu panel, en «Gana Premium».'],
       ['💣', 'Antinuke más completo', 'También frena silenciar en masa, renombrar canales y roles, borrar emojis y quitar el AutoMod.'],
-      ['🧬', 'Raids lentos', 'Caza cuentas hechas en serie aunque entren poco a poco, sin cerrar la puerta a los demás.'],
-      ['🔑', 'Claves a salvo', 'Si alguien pega el token de un bot o un webhook en un chat, se borra al momento.'],
     ],
   };
   function showNews() {
@@ -1009,6 +1009,7 @@
       link('overview', 'Resumen', 'Configuración'),
       link('cmdlist', 'Lista de comandos', 'Configuración'),
       link('team', 'Equipo del panel', 'Configuración'),
+      link('mente', 'Mente de ASTRIX', 'Moderación'),
       link('simulacro', 'Simulacro de ataque', 'Moderación'),
       link('lista-negra', 'Lista negra global', 'Moderación'),
       link('templates', 'Plantillas', 'Comunidad', undefined, true),
@@ -1032,7 +1033,7 @@
 
     const main = h('main.main');
     const openSide = () => { sidebar.classList.add('open'); overlay.classList.add('show'); };
-    const isMod = !['overview', 'cmdlist', 'premium', 'gana', 'creator', 'mando', 'finder', 'team', 'donate', 'templates', 'lista-negra', 'simulacro'].includes(state.page) && !state.page.startsWith('d-');
+    const isMod = !['overview', 'cmdlist', 'premium', 'gana', 'creator', 'mando', 'finder', 'team', 'donate', 'templates', 'lista-negra', 'simulacro', 'mente'].includes(state.page) && !state.page.startsWith('d-');
     const tab = (icon, label, active, onclick) => h(`button.tab${active ? '.active' : ''}`, { onclick, 'aria-label': label }, h('span.ti', ico(icon)), h('span.tl', label));
     const tabbar = h('nav.tabbar',
       tab('overview', 'Inicio', state.page === 'overview', () => go(`#/g/${G.guild.id}`)),
@@ -1059,6 +1060,7 @@
     if (state.page === 'team') return renderTeam(main);
     if (state.page === 'templates') return renderTemplates(main);
     if (state.page === 'lista-negra') return renderBlacklist(main);
+    if (state.page === 'mente') return window.AstrixMind.page(main, { h, api, toast, busy, heroBox, crumbs, fmtDate, modal, calm, go, G });
     if (state.page === 'simulacro') return window.AstrixDrill.page(main, { h, api, toast, busy, tile, heroBox, crumbs, fmtDate, calm, G });
     if (state.page === 'creator') return renderCreator(main);
     if (state.page === 'finder' && G.viewer?.creator) return window.AstrixFinder(main, { h, api, toast, modal, busy, tile, heroBox, crumbs, fmtNum, fmtWait, fmtDate, sectionNav });

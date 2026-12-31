@@ -49,6 +49,9 @@ function evaluate(list, sensitivity = 'normal') {
  * Devuelve la evaluación (y lo que se ha hecho si ha cerrado el servidor).
  */
 async function signal(client, gid, cfg, sig, { now = Date.now() } = {}) {
+  // Si es alguien del staff, la mente lo mira aparte: puede ser una cuenta robada (no retrasa la respuesta)
+  const job = require('./mind').signal(client, gid, cfg, sig, { now }).catch((e) => console.error('[mente]', e?.message || e));
+  if (process.env.VERCEL) await job;
   if (!cfg?.security?.enabled || cfg.security.brain === false || !WEIGHT[sig.kind]) return null;
   const prev = (await db.kvGet(sigKey(gid)).catch(() => null))?.list || [];
   const list = [...prev.filter((x) => now - x.t < WINDOW), { kind: sig.kind, actor: sig.actor || null, banned: !!sig.banned, accounts: (sig.accounts || []).slice(0, 50), detail: String(sig.detail || '').slice(0, 200), t: now }].slice(-150);
@@ -214,4 +217,7 @@ async function maybeReopen(client, gid, cfg, { now = Date.now() } = {}) {
   return { reopened: !r?.error };
 }
 
-module.exports = { signal, evaluate, maybeReopen, WEIGHT, LABEL };
+/** El servidor, de la memoria del bot 24 h o pedido a Discord. */
+const guildOf = async (client, gid) => client.guilds?.cache?.get?.(gid) || require('../../discord/client').hydrateGuild(gid).catch(() => null);
+
+module.exports = { guildOf, signal, evaluate, maybeReopen, WEIGHT, LABEL };

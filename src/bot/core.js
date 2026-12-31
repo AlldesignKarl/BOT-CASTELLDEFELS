@@ -55,6 +55,7 @@ const COMPONENT_MODULES = [
   require('./modules/securityScan'),
   require('./modules/drillCard'),
   require('./modules/secActions'),
+  require('./modules/mind'),
   require('./modules/templates'),
   require('./modules/trust'),
   creatorCommand,

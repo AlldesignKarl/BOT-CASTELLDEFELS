@@ -230,7 +230,7 @@ function alertChannel(cfg) {
  * Aviso en el canal de alertas, con el estilo de ASTRIX Security: barra negra, cabecera de terminal,
  * emojis 3D y un banner (`kind`, de securityCard) abajo.
  */
-async function alert(client, cfg, { gid = null, title, lines, fields, kind = null, head = null, thumb = null, uid = null, acts = null }) {
+async function alert(client, cfg, { gid = null, title, lines, fields, kind = null, head = null, thumb = null, uid = null, acts = null, rows = null }) {
   if (gid) await require('./secEvents').push(gid, { title, kind });
   const ch = alertChannel(cfg);
   if (!ch) return false;
@@ -250,7 +250,7 @@ async function alert(client, cfg, { gid = null, title, lines, fields, kind = nul
       body: {
         content: roles.length ? roles.map((r) => `<@&${r}>`).join(' ') : undefined,
         embeds: [embed],
-        components: secActions.buttons(cfg, uid, acts),
+        components: rows || secActions.buttons(cfg, uid, acts),
         allowed_mentions: { parse: [], roles },
       },
       files,
@@ -494,6 +494,8 @@ async function onAuditEntries(client, gid, cfg, entries, { getGuild, now = Date.
 
   for (const e of relevant) {
     const uid = e.user_id;
+    // El dueño borrando los canales de la prueba en directo: de eso se ocupa liveTest.js
+    if (e.action_type === 12 && require('./liveTest').isTest(e) && trusted(cfg, uid, who)) continue;
     // 🎭 Apodo que suplanta al staff: da igual quién lo ponga (salvo alguien de confianza)
     const nickEdit = e.action_type === 24 && s.impersonation && (e.changes || []).some((c) => c.key === 'nick' && c.new_value);
     if (nickEdit) {
@@ -1366,7 +1368,7 @@ function panelAllowed(cfg, uid, ownerId) {
 }
 
 module.exports = {
-  judge, raidWindow, KIND_LABEL, POWER, STAFF_WORDS, canDeleteChannels, grantChannelRoles, neutralize, alert, head, errText, LEVELS, levelOf, extras, riskyBots, TRUST_ACTIONS, on, premiumOk, trusted, wantsAudit, wantsJoins, alertChannel, onAuditEntries, onJoins, lockdownStatus, raidOut, raidPending, movingUntil, setMoving,
+  judge, raidWindow, kindOf, KIND_LABEL, POWER, STAFF_WORDS, canDeleteChannels, grantChannelRoles, neutralize, alert, head, errText, LEVELS, levelOf, extras, riskyBots, TRUST_ACTIONS, on, premiumOk, trusted, wantsAudit, wantsJoins, alertChannel, onAuditEntries, onJoins, lockdownStatus, raidOut, raidPending, movingUntil, setMoving,
   staffMembers, checkImpersonation, impersonates, normName, permList, DANGER_EVERYONE, DANGER_ROLE,
   commandAllowed, canEditSecurity, panelAllowed, _cmdHits: cmdHits,
 };
