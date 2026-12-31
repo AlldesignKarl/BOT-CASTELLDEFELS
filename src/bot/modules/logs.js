@@ -130,6 +130,7 @@ function describe(entry, ctx) {
       }
       const nick = change(entry, 'nick');
       if (nick.has) {
+        if (by === ctx.botId && entry.reason === require('./roleNames').REASON) return null; // serían cientos
         const self = by === target;
         return make('members', COLORS.nick, '✏️ Apodo cambiado', [
           self ? `${user(target)} se cambió el apodo.` : `${user(by)} cambió el apodo de ${user(target)}.`,

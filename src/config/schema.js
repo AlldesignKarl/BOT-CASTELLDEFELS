@@ -87,6 +87,29 @@ const modules = [
     ],
   },
 
+  // ───────────────────────── EMOJI DEL ROL EN EL APODO ─────────────────────────
+  {
+    key: 'roleNames',
+    name: 'Emojis de rol',
+    icon: '🏷️',
+    group: 'Comunidad',
+    description: 'Pone en el apodo de cada persona el emoji de su rol más alto. Si le cambias el rol, el emoji cambia solo.',
+    fields: [
+      { key: 'enabled', type: 'boolean', label: 'Activado', default: false },
+      { key: 'style', type: 'select', label: 'Cómo se ve el nombre', default: 'bar', options: [{ value: 'bar', label: '👑 | Marc' }, { value: 'dot', label: '👑・Marc' }, { value: 'brackets', label: '[👑] Marc' }, { value: 'space', label: '👑 Marc' }] },
+      {
+        key: 'roles', type: 'list', view: 'roleNames', label: 'Tus roles', max: 250, itemLabel: 'role', default: [],
+        help: 'Del más alto al más bajo. Si alguien tiene varios, sale el emoji del que esté más arriba.',
+        itemFields: [
+          { key: 'role', type: 'role', label: 'Rol', default: null },
+          { key: 'emoji', type: 'emoji', label: 'Emoji', default: '' },
+          { key: 'color', type: 'color', label: 'Color', default: '', optional: true },
+        ],
+      },
+      { key: 'past', type: 'tags', label: 'Emojis usados', default: [], max: 150, hidden: true },
+    ],
+  },
+
   // ───────────────────────── CANALES DE COMANDOS ─────────────────────────
   {
     key: 'commands',

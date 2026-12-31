@@ -167,6 +167,7 @@ async function startBot() {
         await guild.members.fetch().catch((e) => console.warn(`[miembros] ${guild.name}: ${e.message} (¿activaste el intent SERVER MEMBERS?)`));
       }
       startScheduler(c);
+      require('./modules/roleNames').start(c);
       ownAiReview(c).catch((e) => console.error('[verificacion]', e?.message || e));
     });
 
@@ -196,6 +197,7 @@ async function startBot() {
         const kicked = await guard.onJoins(client, m.guild.id, cfg, [raw], { ownerId: m.guild.ownerId, allMembers }).catch(() => new Set());
         if (kicked.has(m.user.id)) return;
       }
+      require('./modules/roleNames').check(m);
       await welcome.onMemberJoin(m);
       await logs.onJoin(client, m.guild.id, { user: m.user.toJSON ? { ...m.user.toJSON(), global_name: m.user.globalName } : m.user, joined_at: m.joinedAt?.toISOString() });
     }).catch((e) => console.error('[entrada]', e?.message || e)));
@@ -207,11 +209,15 @@ async function startBot() {
     on(Events.GuildMemberAdd, (m) => require('./modules/botIntel').joined(client, m));
     on(Events.GuildMemberRemove, (m) => require('./modules/botIntel').left(m));
     on(Events.GuildMemberUpdate, (o, n) => {
-      withConfig(n.guild.id, 'roles', () => staff.onMemberRolesChanged(o, n));
+      withConfig(n.guild.id, 'roles', () => { require('./modules/roleNames').check(n); return staff.onMemberRolesChanged(o, n); });
       if (n.id === client.user?.id) selfGuard.check(client, n.guild);
     });
     // ¿Sigue ASTRIX pudiendo proteger el servidor? (su rol y sus permisos)
-    on(Events.GuildRoleUpdate, (_o, r) => selfGuard.check(client, r.guild));
+    on(Events.GuildRoleUpdate, (o, r) => {
+      selfGuard.check(client, r.guild);
+      if (o.rawPosition !== r.rawPosition) require('./modules/roleNames').stale(r.guild.id, { force: true, ms: 20_000 });
+    });
+    on(Events.GuildRoleDelete, (r) => require('./modules/roleNames').stale(r.guild.id, { force: true, ms: 20_000 }));
     on(Events.GuildRoleCreate, (r) => selfGuard.check(client, r.guild));
     on(Events.VoiceStateUpdate, (o, n) => require('./modules/voiceWatch').onVoiceState(client, o, n).catch((e) => console.error('[voz]', e?.message || e)));
     on(Events.ChannelDelete, (ch) => {

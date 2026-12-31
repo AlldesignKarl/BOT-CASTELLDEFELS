@@ -59,6 +59,7 @@ function sanitizeField(field, value, ctx = {}) {
       return value.replace(/[\s\u0000-\u001f]+/g, '').slice(0, field.max || 200);
     }
     case 'color':
+      if (field.optional && !value) return '';
       return typeof value === 'string' && HEX.test(value.trim()) ? value.trim().toUpperCase() : def;
     case 'number': {
       const n = Number(value);
@@ -284,6 +285,7 @@ async function setModule(guildId, moduleKey, data) {
   const cfg = build(stored);
   cache.set(guildId, { cfg, at: Date.now() });
   await require('../bot/modules/link').changed(guildId).catch(() => {}); // el bot 24 h lo recarga
+  if (moduleKey === 'roleNames') require('../bot/modules/roleNames').stale(guildId); // bot y web en el mismo proceso
   // Aspecto del bot por canal: se actualiza el índice canal → nombre/logo
   if (moduleKey === 'channelLook' || moduleKey === 'honeypot') await require('../bot/modules/channelLook').reindex(guildId, cfg).catch((e) => console.error('[aspecto]', e?.message));
   return cfg[moduleKey];

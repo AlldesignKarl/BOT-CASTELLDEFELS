@@ -103,6 +103,7 @@ const onLocal = (fn) => { wake = fn; };
 function apply(gid) {
   require('../../config').invalidate(gid);
   require('./premium').drop(gid);
+  require('./roleNames').stale(gid);
 }
 const panel = () => { if (near) return near; const u = String(process.env.DASHBOARD_URL || '').replace(/\/+$/, ''); return /^https:\/\//.test(u) || process.env.ASTRIX_TEST_PANEL ? u : null; };
 

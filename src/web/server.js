@@ -118,7 +118,7 @@ async function refreshUserGuilds(session, force) {
 const BOT_PERMISSIONS = new PermissionsBitField([
   'ViewChannel', 'SendMessages', 'EmbedLinks', 'AttachFiles', 'ReadMessageHistory', 'AddReactions', 'UseExternalEmojis',
   'ManageMessages', 'ManageChannels', 'ManageRoles', 'KickMembers', 'BanMembers', 'ModerateMembers', 'MentionEveryone',
-  'ManageThreads', 'SendMessagesInThreads', 'ViewAuditLog', 'ManageGuild', 'ManageWebhooks',
+  'ManageThreads', 'SendMessagesInThreads', 'ViewAuditLog', 'ManageGuild', 'ManageWebhooks', 'ManageNicknames',
 ]).bitfield.toString();
 
 /** URL pública del panel (para el inicio de sesión con Discord). */
@@ -962,6 +962,7 @@ function createApp() {
     });
   });
 
+  const roleNames = require('../bot/modules/roleNames');
   api.put('/guilds/:guildId/config/:module', writeLimit, guildAccess, async (req, res) => {
     if (!modules.some((m) => m.key === req.params.module)) return res.status(404).json({ error: 'Módulo desconocido' });
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) return res.status(400).json({ error: 'Datos no válidos' });
@@ -985,7 +986,9 @@ function createApp() {
       if (touches && !(await isPanelAdmin(req))) return res.status(403).json({ error: 'Solo el dueño, los administradores y las personas de confianza pueden cambiar quién entra al panel.' });
     }
     try {
-      const body = keepSecrets(req.params.module, req.body, getConfig(req.guild.id)[req.params.module]);
+      const before = getConfig(req.guild.id)[req.params.module];
+      let body = keepSecrets(req.params.module, req.body, before);
+      if (req.params.module === 'roleNames') body = roleNames.prepare(body, before);
       const saved = await setModule(req.guild.id, req.params.module, body);
       console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) guardó ${req.params.module} en ${req.guild.id}`);
       if (req.params.module === 'staffTeams') keepAlive(require('../bot/modules/staff').refreshStaffTeams(req.guild).catch(() => {}));
@@ -1017,6 +1020,12 @@ function createApp() {
           const active = sync.rules.filter((r) => r.active).map((r) => r.label);
           notice = { type: 'ok', text: active.length ? `Reglas activas en Discord: ${active.join(', ')}` : 'Reglas de Discord quitadas' };
         }
+      }
+      if (req.params.module === 'roleNames') {
+        const applying = roleNames.saved(req.guild, saved, before);
+        keepAlive(applying.catch(() => {}));
+        notice = await Promise.race([applying, new Promise((ok) => { setTimeout(() => ok({ type: 'warn', text: 'Discord está tardando: los colores se terminarán de poner en unos segundos.' }), 12_000); })])
+          .catch((e) => ({ type: 'warn', text: e.message }));
       }
       return res.json({ ok: true, config: maskModule(req.params.module, saved), notice });
     } catch (err) {
@@ -2228,7 +2237,7 @@ function createApp() {
   });
   // Versión del diseño: cambia con cada cambio de styles.css / app.js, así el navegador nunca usa uno viejo
   const assetVersion = crypto.createHash('sha256')
-    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js'))).update(fs.readFileSync(path.join(pub, 'graficas.js'))).update(fs.readFileSync(path.join(pub, 'dinero.js'))).update(fs.readFileSync(path.join(pub, 'comandos.js'))).update(fs.readFileSync(path.join(pub, 'notas.js'))).update(fs.readFileSync(path.join(pub, 'mando.js'))).update(fs.readFileSync(path.join(pub, 'finder.js'))).update(fs.readFileSync(path.join(pub, 'inteligencia.js'))).update(fs.readFileSync(path.join(pub, 'iconos.js')))
+    .update(fs.readFileSync(path.join(pub, 'styles.css'))).update(fs.readFileSync(path.join(pub, 'app.js'))).update(fs.readFileSync(path.join(pub, 'logo3d.js'))).update(fs.readFileSync(path.join(pub, 'graficas.js'))).update(fs.readFileSync(path.join(pub, 'dinero.js'))).update(fs.readFileSync(path.join(pub, 'comandos.js'))).update(fs.readFileSync(path.join(pub, 'notas.js'))).update(fs.readFileSync(path.join(pub, 'rolnombres.js'))).update(fs.readFileSync(path.join(pub, 'mando.js'))).update(fs.readFileSync(path.join(pub, 'finder.js'))).update(fs.readFileSync(path.join(pub, 'inteligencia.js'))).update(fs.readFileSync(path.join(pub, 'iconos.js')))
     .update(fs.readFileSync(path.join(pub, 'comprobar.js'))).update(fs.readFileSync(path.join(pub, 'i18n.js'))).update(fs.readFileSync(path.join(pub, 'i18n', 'en.json')))
     .digest('hex').slice(0, 10);
   const indexHtml = fs.readFileSync(path.join(pub, 'index.html'), 'utf8')
@@ -2239,6 +2248,7 @@ function createApp() {
     .replace('src="/dinero.js"', `src="/dinero.js?v=${assetVersion}"`)
     .replace('src="/comandos.js"', `src="/comandos.js?v=${assetVersion}"`)
     .replace('src="/notas.js"', `src="/notas.js?v=${assetVersion}"`)
+    .replace('src="/rolnombres.js"', `src="/rolnombres.js?v=${assetVersion}"`)
     .replace('src="/finder.js"', `src="/finder.js?v=${assetVersion}"`)
     .replace('src="/inteligencia.js"', `src="/inteligencia.js?v=${assetVersion}"`)
     .replace('src="/iconos.js"', `src="/iconos.js?v=${assetVersion}"`)

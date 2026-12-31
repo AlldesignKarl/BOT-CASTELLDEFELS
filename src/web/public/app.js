@@ -69,7 +69,7 @@
     '📜': 'rules', '⚖': 'scale', '⛔': 'bans', '🚫': 'bans', '📢': 'announcements', '📣': 'announcements', '🧠': 'brain', '🗑': 'trash', '💣': 'antinuke', '🤖': 'automod', '🌐': 'web', '🌍': 'web', '🎨': 'channelLook', '⌨': 'keyboard',
     '🚚': 'truck', '👁': 'eye', '🎯': 'target', '⚡': 'zap', '🔥': 'flame', '🧾': 'receipt', '🍯': 'honeypot', '✏': 'pencil', '🔊': 'voice', '📡': 'signal', '📋': 'clipboard', '🗂': 'folder', '🙈': 'eyeOff', '🤬': 'angry', '🔗': 'link',
     '⭐': 'staffRatings', '🎖': 'staffTeams', '📈': 'promotions', '💤': 'inactivity', '🎫': 'tickets', '👥': 'members', '📱': 'phone', '🔌': 'plug', '📤': 'upload', '🎮': 'erlc', '🔑': 'perms', '📊': 'polls', '🔄': 'reload', '♻': 'reload', '↻': 'reload',
-    '⏱': 'shifts', '🚓': 'car', '💡': 'suggestions', '📝': 'forms', '🎓': 'exams', '💰': 'economy', '🎉': 'party', '🖥': 'monitor', '💎': 'donations', '🚨': 'reports', '🕒': 'schedule', '➕': 'plus', '＋': 'plus', '🔎': 'search', '🔍': 'search', '👑': 'premium',
+    '⏱': 'shifts', '🚓': 'car', '💡': 'suggestions', '📝': 'forms', '🎓': 'exams', '🏷': 'roleNames', '💰': 'economy', '🎉': 'party', '🖥': 'monitor', '💎': 'donations', '🚨': 'reports', '🕒': 'schedule', '➕': 'plus', '＋': 'plus', '🔎': 'search', '🔍': 'search', '👑': 'premium',
     '🏆': 'd-giveaways', '🚀': 'rocket', '💳': 'card', '🎟': 'coupon', '🏰': 'castle', '📚': 'library', '🧩': 'puzzle', '✅': 'check', '▶': 'play', '🛒': 'cart', '🚩': 'flag', '⚠': 'warn', '💼': 'briefcase', '⚔': 'swords', '🎬': 'film', '✨': 'ai',
     '🔔': 'bell', '🤝': 'handshake', '🔨': 'hammer', '🏗': 'build', '🖼': 'image', '🧹': 'eraser', 'ℹ': 'info', '⏳': 'schedule', '⏸': 'pause', '🛠': 'wrench', '🛑': 'stop', '👉': 'info', '❌': 'close', '💾': 'save', '🧪': 'flask', '✕': 'close', '🩺': 'scanHeart', '✋': 'hand', '👢': 'out',
   };
@@ -208,7 +208,7 @@
     welcome: '59,130,246', goodbye: '244,63,94', birthdays: '236,72,153', verification: '34,197,94', rules: '255,176,32',
     sanctions: '255,176,32', bans: '244,63,94', blacklist: '244,63,94', automod: '56,189,248', logs: '34,197,94', voice: '34,197,94', security: '34,197,94',
     ai: '168,85,247', reports: '244,63,94', roleRequests: '168,85,247', tickets: '56,189,248', donations: '56,189,248', requests: '148,163,184',
-    server: '34,197,94', schedule: '56,189,248', shield: '244,63,94', honeypot: '255,176,32', polls: '168,85,247', announcements: '59,130,246', suggestions: '255,176,32', forms: '255,176,32', exams: '255,176,32', giveaways: '236,72,153',
+    server: '34,197,94', schedule: '56,189,248', shield: '244,63,94', honeypot: '255,176,32', polls: '168,85,247', announcements: '59,130,246', suggestions: '255,176,32', forms: '255,176,32', exams: '255,176,32', roleNames: '168,85,247', giveaways: '236,72,153',
     staffTeams: '168,85,247', staffRatings: '255,176,32', promotions: '168,85,247', inactivity: '148,163,184', shifts: '56,189,248',
     documents: '56,189,248', economy: '255,176,32', pda: '56,189,248', erlc: '56,189,248',
     'd-sanctions': '255,176,32', 'd-blacklist': '244,63,94', 'd-tickets': '56,189,248', 'd-documents': '56,189,248', 'd-economy': '255,176,32', 'd-ratings': '255,176,32',
@@ -2615,7 +2615,9 @@
       savebar(mod);
       if (preview) renderPreview(preview, mod, state.draft);
       for (const draw of livePrevs) draw();
+      for (const draw of restyle) draw();
     };
+    restyle = [];
     const livePrevs = []; // vistas previas dentro de un apartado (aviso de cierre, estilo de los avisos)
 
     // Interruptor principal en la cabecera
@@ -2642,7 +2644,7 @@
     }, typeof withIcon(a.label) === 'string' ? `▶ ${a.label}` : a.label));
 
     // Agrupar campos en tarjetas
-    const fields = mod.fields.filter((f) => f.key !== 'enabled');
+    const fields = mod.fields.filter((f) => f.key !== 'enabled' && !f.hidden);
     const basic = fields.filter((f) => !MESSAGE_TYPES.has(f.type) && f.type !== 'list');
     const message = fields.filter((f) => MESSAGE_TYPES.has(f.type));
     const lists = fields.filter((f) => f.type === 'list');
@@ -3037,6 +3039,7 @@
   const PRESETS = ['#FF7A1A', '#FFB020', '#22C55E', '#38BDF8', '#5865F2', '#A855F7', '#EC4899', '#F43F5E', '#FFFFFF', '#111827'];
 
   let fieldId = 0;
+  let restyle = []; // listas que cambian con otro ajuste de la página
   /** Los campos de media fila que se quedan solos ocupan la fila entera: así no quedan huecos. */
   function fillRows(box) {
     let open = null;
@@ -3186,6 +3189,13 @@
         add(label, usersEditor(f, obj, onChange), help);
         return wrap;
       case 'list':
+        if (f.view === 'roleNames') {
+          // Al cambiar el estilo se vuelve a pintar cómo queda cada nombre
+          const box = h('div'); let style = null;
+          const draw = () => { if (style === obj.style) return; style = obj.style; box.replaceChildren(window.AstrixRoleNames({ h, toast, G: state.guild, draft: obj, onChange })); };
+          draw(); obj.style !== undefined && restyle.push(draw);
+          add(box); return wrap;
+        }
         add(listEditor(f, obj, onChange, mod));
         return wrap;
       default:
