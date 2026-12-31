@@ -29,6 +29,9 @@ const staffCat = (...extra) => ({
   ch: ['!📌 avisos-staff|Avisos de la administración para el equipo', '#🔨 chat-moderación', '#🔨 chat-soporte', '#⚖️ sanciones|Qué se ha sancionado y por qué', ...extra, '~🎙️ Reunión staff', '~☕ Descanso staff'],
 });
 const logsCat = { name: '📡 REGISTROS', see: ['mod'], ch: ['!🗂️ registros|ASTRIX apunta aquí lo que pasa en el servidor', '!🚨 alertas-seguridad|Avisos de seguridad de ASTRIX'] };
+/** Canal trampa: lo llevan todas las plantillas, arriba del todo y con el mismo nombre (así lo pidió el dueño del bot). */
+const TRAP_NAME = '🍯 𝗛𝗢𝗡𝗘𝗬𝗣𝗢𝗧';
+const trapCat = (since) => ({ since, name: '🍯 HONEYPOT', ch: [`#${TRAP_NAME}|⛔ Canal trampa: NO escribas aquí. Quien escriba será sancionado automáticamente.`] });
 /** Zona para relajarse: dos de texto y cuatro de voz. */
 const chill = (...extra) => ({ since: 2, name: '🌙 ZONA CHILL', ch: ['#🌙 chat-chill|Para hablar tranquilos, sin prisas', '#🎶 recomienda-música|Pasa lo que estás escuchando', ...extra, '~🌙 Chill 1', '~🌊 Chill 2', '~🎧 Lofi y música', '~🔥 Hoguera'] });
 const USE = {
@@ -36,13 +39,14 @@ const USE = {
   'suggestions.channel': '💡 sugerencias', 'tickets.panelChannel': '🎫✨ abrir-ticket', 'rules.channel': '📜 normas', 'verification.channel': '✅ verificación',
   'logs.modChannel': '🔨 registro-moderación', 'logs.memberChannel': '🚪 entradas-y-salidas', 'tickets.logChannel': '🎫 registro-tickets', 'voice.channel': '🔊 registro-voz',
   'exams.channel': '📊 notas-oposiciones',
-  'honeypot.channel': '🚫 no-escribir', // canal trampa: se enciende solo al acabar de montar
+  'honeypot.channel': TRAP_NAME, // canal trampa: se enciende solo al acabar de montar
 };
 
 /** Otros nombres del mismo canal. */
 const ALSO = { '📜 normativa': 'rules.channel', '👀 logs': 'logs.channel' };
 /** Cómo se llamaba antes: en un servidor ya montado no se vuelve a crear por haber cambiado de emoji o de nombre. */
 const WAS = {
+  [TRAP_NAME]: '🚫 no-escribir',
   '📜 normativa': '📜 normas', '👀 logs': '🗂️ registros', '🌆 ESCENAS': '🎬 ESCENAS', '👾 chat-chill': '🌙 chat-chill', '👾 Chill 1': '🌙 Chill 1', '👾 Chill 2': '🌊 Chill 2',
   '👾 Chill 3': '🎧 Lofi y música', '👾 Chill 4': '🔥 Hoguera', ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`🌆 Escena ${i + 1}`, `🎬 Escena ${i + 1}`])),
 };
@@ -121,7 +125,7 @@ const TEMPLATES = [
     style: { sep: '┃', frame: '{e}═══『{}』═══{e}' },
     // El orden y los nombres son los que eligió el dueño del bot: no cambiarlos por gusto
     cats: [
-      { since: 4, name: '🍯 HONEYPOT', ch: ['#🚫 no-escribir|⛔ Canal trampa: NO escribas aquí. Quien escriba será sancionado automáticamente.'] },
+      trapCat(4),
       { name: '🛬 BIENVENIDAS', ch: ['!🛬 bienvenidas|¿Quién acaba de aterrizar?', '!🛫 despedidas|Buen viaje a quien se va'] },
       { name: '✅ VERIFICACIÓN', ch: ['#✅ verificación'] },
       { since: 6, name: '🔱 OFICINAS', ch: ['^👑 Oficina', '^👑 Oficina', '^🤝 Oficina', '^💎 Oficina', '^💎 Oficina'] },
@@ -166,7 +170,7 @@ const TEMPLATES = [
     style: { sep: '┃', frame: '{e}═══『{}』═══{e}' },
     tickets: BIZ_TICKETS,
     cats: [
-      { name: '🍯 HONEYPOT', ch: ['#🚫 no-escribir|⛔ Canal trampa: NO escribas aquí. Quien escriba será sancionado automáticamente.'] },
+      trapCat(1),
       { name: '🛬 BIENVENIDAS', ch: ['!🛬 bienvenidas|¿Quién acaba de aterrizar?', '!🛫 despedidas|Buen viaje a quien se va', '#✅ verificación'] },
       { name: '👑 OFICINAS', ch: ['^👑 Oficina', '^👑 Oficina', '^💼 Oficina', '^💼 Oficina', '~🪑 Espera oficinas'] },
       { name: '📢 INFORMACIÓN', ch: ['!📣 anuncios', '!📜 normas|Las reglas del servidor. Léelas antes de empezar', '!📄 términos-y-garantías|Condiciones, garantía y devoluciones', '!❓ preguntas-frecuentes', '!👥 nuestro-equipo|Quién es quién', '!🕐 horario-de-atención', '!🔗 enlaces|Web, redes y contacto'] },
@@ -191,6 +195,7 @@ const TEMPLATES = [
     desc: 'Un servidor completo para charlar y conocer gente: presentaciones, eventos, sorteos y salas de voz.',
     roles: [...STAFF, ['vip', '💎 VIP', '#A855F7', null, true], ['activo', '🔥 Activo', '#F97316', null, true], ['eventos', '🎉 Eventos', '#EC4899', null, false], ['miembro', '🌍 Miembro', '#CBD5E1', null, true]],
     cats: [
+      trapCat(9),
       info('!🎨 roles', '#✅ verificación'),
       { name: '💬 CHARLA', ch: ['#💬 general', '#👋 presentaciones|Cuéntanos quién eres', '#😂 memes', '#📸 fotos', '#🐾 mascotas', '#🤖 comandos'] },
       { name: '🎯 INTERESES', ch: ['#🎮 juegos', '#🎵 música', '#🍿 series-y-pelis', '#⚽ deportes', '#🍕 comida', '#💻 tecnología'] },
@@ -206,6 +211,7 @@ const TEMPLATES = [
     desc: 'Para jugar en grupo: buscar equipo, clips, torneos y salas con límite de gente.',
     roles: [...STAFF, ['mvp', '🏆 MVP', '#FFB020', null, true], ['torneos', '⚔️ Torneos', '#EF4444', null, false], ['pc', '🖥️ PC', '#38BDF8', null, false], ['consola', '🎮 Consola', '#2F6BFF', null, false], ['movil', '📱 Móvil', '#22C55E', null, false], ['jugador', '👾 Jugador', '#CBD5E1', null, true]],
     cats: [
+      trapCat(9),
       info('!🎁 sorteos'),
       { name: '💬 GENERAL', ch: ['#💬 general', '#🎬 clips|Tus mejores jugadas', '#😂 memes', '#💡 sugerencias', '#🤖 comandos'] },
       { name: '🎯 BUSCAR EQUIPO', ch: ['#🔫 shooters', '#⛏️ minecraft', '#🧱 roblox', '#⚽ deportivos', '#🏎️ carreras', '#🎲 otros-juegos'] },
@@ -220,6 +226,7 @@ const TEMPLATES = [
     desc: 'Para clanes, bandas y equipos: reclutamiento abierto y una zona privada solo para miembros.',
     roles: [...STAFF, ['capitan', '⚔️ Capitán', '#EF4444', 'sop', true], ['veterano', '🎖️ Veterano', '#F59E0B', null, true], ['miembro', '🐺 Miembro del clan', '#38BDF8', null, true], ['prueba', '⏳ En prueba', '#94A3B8', null, true], ['aliado', '🤝 Aliado', '#22C55E', null, true]],
     cats: [
+      trapCat(9),
       info(),
       { name: '🔥 RECLUTAMIENTO', ch: ['!📋 requisitos', '#✍️ solicitudes|Cuéntanos por qué quieres entrar', '~🎤 Entrevistas'] },
       { name: '💬 PÚBLICO', ch: ['#💬 general', '#🎬 clips', '#💡 sugerencias', '~🛋️ Sala de estar'] },
@@ -234,6 +241,7 @@ const TEMPLATES = [
     desc: 'Para vender con orden: catálogo, precios, pedidos por ticket y opiniones de clientes.',
     roles: [...STAFF, ['vendedor', '🛒 Vendedor', '#FFB020', 'sop', true], ['premium', '💎 Cliente premium', '#A855F7', null, true], ['cliente', '🛍️ Cliente', '#22C55E', null, true], ['ofertas', '🔔 Ofertas', '#EC4899', null, false]],
     cats: [
+      trapCat(9),
       info('!🧭 cómo-comprar'),
       { name: '🛍️ TIENDA', ch: ['!🛒 catálogo', '!💰 precios', '!🔥 ofertas', '!✨ novedades', '!💳 métodos-de-pago', '!🚚 entregas'] },
       { name: '⭐ CLIENTES', ch: ['#⭐ opiniones|Cuenta qué tal tu compra', '#💬 general', '#💡 sugerencias', '!🎁 sorteos', '~🛋️ Sala de clientes'] },
@@ -247,6 +255,7 @@ const TEMPLATES = [
     desc: 'Para streamers y youtubers: avisos de directo, clips, ideas de la gente y zona de suscriptores.',
     roles: [...STAFF, ['colab', '🎥 Colaborador', '#38BDF8', null, true], ['sub', '💜 Suscriptor', '#A855F7', null, true], ['directos', '🔴 Avisos de directo', '#EF4444', null, false], ['videos', '🎬 Avisos de vídeo', '#F97316', null, false], ['fan', '⭐ Fan', '#CBD5E1', null, true]],
     cats: [
+      trapCat(9),
       info('!🔗 mis-redes'),
       { name: '🎬 CONTENIDO', ch: ['!🔴 directos', '!🎬 vídeos-nuevos', '!📅 horario', '#🎞️ clips', '#🧠 ideas-de-contenido'] },
       { name: '💬 COMUNIDAD', ch: ['#💬 general', '#😂 memes', '#🎨 fanart', '#💡 sugerencias', '!🎁 sorteos', '#🤖 comandos'] },
@@ -261,6 +270,7 @@ const TEMPLATES = [
     desc: 'Para clases y grupos de estudio: apuntes por asignatura, deberes, exámenes y salas de silencio.',
     roles: [...STAFF, ['profe', '🍎 Profesorado', '#FFB020', 'sop', true], ['delegado', '📌 Delegado', '#A855F7', null, true], ['alumno', '🎓 Alumnado', '#CBD5E1', null, true]],
     cats: [
+      trapCat(9),
       info('!📅 exámenes-y-entregas'),
       { name: '🎒 CLASE', ch: ['#💬 general', '#✏️ deberes', '#🔗 recursos', '#💡 sugerencias'] },
       { name: '📚 ASIGNATURAS', ch: ['#🧮 matemáticas', '#📖 lengua', '#🌍 idiomas', '#🔬 ciencias', '#🏛️ historia', '#💻 informática'] },
@@ -274,6 +284,7 @@ const TEMPLATES = [
     desc: 'Lo justo para empezar: normas, chat, voz y staff. Ideal para un grupo de amigos.',
     roles: [STAFF[1], STAFF[2], ['miembro', '✨ Miembro', '#CBD5E1', null, true]],
     cats: [
+      trapCat(9),
       info(),
       { name: '💬 CHAT', ch: ['#💬 general', '#📸 fotos', '#🤖 comandos'] },
       { name: '🔊 VOZ', ch: ['~🛋️ Sala de estar', '~🎮 Jugando', '~🪑 Espera soporte'] },
@@ -286,11 +297,15 @@ const TEMPLATES = [
 const SEPS = ['┃', '・', '│', '»', '-', '', '┊〔{}〕'];
 const FRAMES = ['━━ {} ━━', '╭・{}', '【 {} 】', '▬▬ {} ▬▬', '{}', '{e}═══『{}』═══{e}'];
 /** Sube al añadir categorías o canales a las plantillas (con `since`): así se ofrecen a quien ya había personalizado la suya. */
-const VERSION = 8;
+const VERSION = 9;
 const STYLE = { sep: '┃', frame: '━━ {} ━━' };
 /** Con `{}` en el separador, el emoji va dentro; con `{e}` en el marco, el emoji va a los lados. */
 const join = (x, sep) => (!x.emoji ? x.label : sep.includes('{}') ? sep.replace('{}', () => x.emoji) + x.label : `${x.emoji}${sep}${x.label}`);
 const title = (x, frame) => frame.replace(/\{e?\}/g, (m) => (m === '{e}' ? x.emoji || '' : frame.includes('{e}') ? x.label : join(x, ' '))).slice(0, 100);
+/** El canal trampa se separa siempre con «・», sea cual sea el estilo: se llama igual en todas partes. */
+const chan = (x, sep) => join(x, x.use === 'honeypot.channel' ? '・' : sep).slice(0, 100);
+/** En las plantillas personalizadas antes del cambio, el de serie pasa a llamarse como ahora. */
+const renew = (x) => (x.use === 'honeypot.channel' && x.label === 'no-escribir' ? { ...x, ...cut(TRAP_NAME) } : x);
 /** Todos los nombres que puede tener según el estilo: sirve para reconocerlo en un servidor montado con otro. */
 const namesOf = (x, cat = false) => {
   const was = WAS[`${x.emoji} ${x.label}`];
@@ -302,7 +317,7 @@ function assemble({ roles, cats, style = STYLE }) {
   return {
     style,
     roles: roles.map((r) => ({ ...r, name: join(r, style.sep) })),
-    cats: cats.map((c) => ({ ...c, name: title(c, style.frame), ch: c.ch.map((x) => ({ ...x, name: join(x, style.sep).slice(0, 100) })) })),
+    cats: cats.map((c) => ({ ...c, name: title(c, style.frame), ch: c.ch.map(renew).map((x) => ({ ...x, name: chan(x, style.sep) })) })),
   };
 }
 

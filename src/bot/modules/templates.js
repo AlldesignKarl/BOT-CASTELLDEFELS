@@ -120,7 +120,7 @@ function newsOf(base, draft) {
   const later = (x) => (x.since || 1) > (draft.v || 1);
   return base.cats.map((c) => {
     const mine = draft.cats.find((x) => alike(x.label, c.label));
-    if (later(c)) return mine ? null : { cat: c, ch: c.ch, mine: null };
+    if (later(c)) return mine || (hasTrap(c) && draft.cats.some(hasTrap)) ? null : { cat: c, ch: c.ch, mine: null };
     const ch = mine ? c.ch.filter((x) => later(x) && !mine.ch.some((y) => alike(y.label, x.label))) : [];
     return ch.length ? { cat: c, ch, mine } : null;
   }).filter(Boolean);

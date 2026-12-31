@@ -1292,7 +1292,7 @@
       h('p', h('b', 'También se pierden los mensajes que se hayan escrito en esos canales.')),
       h('p.muted', 'Lo que tenías de antes no se toca.'), gateBox(gid, d)), { okText: 'Sí, deshacer', danger: true }).then((ok) => { if (ok) work(true); });
     /** Qué pasa con el canal trampa de la plantilla. */
-    const trapNote = (gap) => (gap?.trap ? h('p.tpl-trap', '🍯 ', h('span', 'Lleva canal trampa y se enciende solo: a quien escriba en «no-escribir» se le banea, menos al dueño y a la administración. Avisa a tu staff.'))
+    const trapNote = (gap) => (gap?.trap ? h('p.tpl-trap', '🍯 ', h('span', 'Lleva canal trampa y se enciende solo: a quien escriba en él se le banea, menos al dueño y a la administración. Avisa a tu staff.'))
       : gap?.hasTrap ? h('p.tpl-trap', '🍯 ', h('span', 'Este servidor ya tiene canal trampa, así que no se crea otro.')) : null);
     const build = (t, gap) => modal(`Montar ${t.name}`, h('div',
       h('p', `Se van a crear ${t.roles} roles, ${t.cats} categorías y ${t.channels} canales en ${G.guild.name}.`),
@@ -3831,7 +3831,7 @@
       h('div.f', '🛡️ ASTRIX Security · Canal trampa activo')));
     const ch = (G.channels || []).find((x) => x.id === c.channel);
     return [
-      h('div.ld-where', `# ${ch ? ch.name : '🚫・no-escribir'}`), warn,
+      h('div.ld-where', `# ${ch ? ch.name : '🍯・𝗛𝗢𝗡𝗘𝗬𝗣𝗢𝗧'}`), warn,
       c.dmUser ? h('div.ld-where.sep', '✉️ Privado a quien cae en la trampa') : null,
       c.dmUser ? msg(botLook(), h('div.dc-embed', { style: 'border-left-color:#ED4245' },
         c.dmTitle ? h('div.t', { html: md(fill(c.dmTitle)) }) : null,

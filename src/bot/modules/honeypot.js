@@ -105,7 +105,7 @@ const openTo = (gid) => ([{ id: gid, type: 0, allow: String(PermissionFlagsBits.
 async function createChannel(guild, cfg) {
   const created = await guild.client.rest.post(Routes.guildChannels(guild.id), {
     body: {
-      name: '🚫・no-escribir',
+      name: '🍯・𝗛𝗢𝗡𝗘𝗬𝗣𝗢𝗧', // el mismo que en las plantillas
       type: ChannelType.GuildText,
       position: 0,
       topic: '⛔ Canal trampa: NO escribas aquí. Quien escriba será sancionado automáticamente.',
