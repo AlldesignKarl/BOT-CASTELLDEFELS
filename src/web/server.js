@@ -1583,11 +1583,33 @@ function createApp() {
     const level = String(req.body?.level || '');
     if (!Object.hasOwn(guard.LEVELS, level)) throw new Error('Nivel desconocido.');
     const cur = getConfig(req.guild.id).security;
-    const config = await setModule(req.guild.id, 'security', { ...cur, enabled: true, ...guard.LEVELS[level] });
+    const who = req.session.user.id;
+    // Bots propios que se marcan en la ventana: solo los del servidor, y solo si decide el dueño o alguien de confianza
+    let trust = Array.isArray(req.body?.trust) ? req.body.trust.map(String).slice(0, 25) : [];
+    if (trust.length) {
+      if (!guard.canEditSecurity(getConfig(req.guild.id), who, req.guild.ownerId)) throw new Error('Solo el dueño o una persona de confianza puede marcar bots como de confianza.');
+      const real = new Set((await guard.riskyBots(discord.getRestClient(), req.guild.id, getConfig(req.guild.id))).map((b) => b.id));
+      trust = trust.filter((id) => real.has(id));
+    }
+    const trustedUsers = [...new Set([...(cur.trustedUsers || []), ...trust])];
+    if (trustedUsers.length > 25) throw new Error('Caben 25 personas y bots de confianza como mucho.');
+    let config = await setModule(req.guild.id, 'security', { ...cur, enabled: true, ...guard.LEVELS[level], trustedUsers });
+    let extra = null;
+    if (level === 'blindaje') {
+      extra = await guard.extras(req.guild);
+      config = getConfig(req.guild.id).security;
+    }
     console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) puso el nivel de seguridad «${level}» en ${req.guild.id}`);
-    return { config };
+    // El panel guarda módulos enteros: necesita ver los que se acaban de encender para no pisarlos
+    const all = extra ? getConfig(req.guild.id) : null;
+    return { config, extra, automod: all?.automod, honeypot: all?.honeypot };
   }));
   api.get('/guilds/:guildId/security-level', guildAccess, safely(async (req) => ({ level: guard.levelOf(getConfig(req.guild.id).security) })));
+  api.get('/guilds/:guildId/security-level/bots', guildAccess, onlySecurity, safely(async (req) => ({
+    canTrust: guard.canEditSecurity(getConfig(req.guild.id), req.session.user.id, req.guild.ownerId),
+    trap: !!getConfig(req.guild.id).honeypot?.channel,
+    bots: await guard.riskyBots(discord.getRestClient(), req.guild.id, getConfig(req.guild.id)),
+  })));
   api.get('/guilds/:guildId/backups', guildAccess, onlySecurity, safely(async (req) => ({ backups: await backup.list(req.guild.id) })));
   api.post('/guilds/:guildId/backups', writeLimit, guildAccess, onlySecurity, safely(async (req) => {
     await backup.take(discord.getRestClient(), req.guild.id, { by: req.session.user.username });

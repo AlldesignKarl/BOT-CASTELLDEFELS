@@ -530,6 +530,19 @@ const modules = [
       { key: 'nukeRenames', type: 'number', label: 'Canales o roles renombrados', default: 15, min: 1, max: 100, section: '💣 Antinuke', help: 'Al frenarlo, el bot les devuelve el nombre que tenían.' },
       { key: 'nukeEmojis', type: 'number', label: 'Emojis o stickers borrados', default: 10, min: 1, max: 100, section: '💣 Antinuke' },
       { key: 'nukeAutomod', type: 'number', label: 'Reglas de AutoMod borradas o apagadas', default: 3, min: 1, max: 20, section: '💣 Antinuke', help: 'Las reglas que puso ASTRIX se vuelven a poner solas a la primera.' },
+      { key: 'nukeRoleCreate', type: 'number', label: 'Roles creados', default: 15, min: 1, max: 100, section: '💣 Antinuke' },
+      { key: 'nukePerms', type: 'number', label: 'Canales abiertos a todos o escondidos', default: 30, min: 1, max: 200, section: '💣 Antinuke', help: 'Cambios de permisos que dejan un canal a la vista de todos o se lo esconden a un rol. Al frenarlo, los permisos vuelven a como estaban.' },
+      { key: 'nukeStrip', type: 'number', label: 'Roles del staff quitados', default: 5, min: 1, max: 100, section: '💣 Antinuke', help: 'Al frenarlo, el bot les devuelve esos roles.' },
+      {
+        key: 'nukeCombo', type: 'select', label: 'Sumar daños distintos', default: 'normal', section: '💣 Antinuke',
+        help: 'Un atacante listo hace un poco de cada cosa para no llegar a ningún límite: borra 3 canales, 3 roles y banea a 5. Así se cuenta todo junto.',
+        options: [
+          { value: 'normal', label: '🟡 Sí (recomendado)' },
+          { value: 'strict', label: '🔴 Sí, a la mínima' },
+          { value: 'off', label: 'No' },
+        ],
+      },
+      { key: 'trustedWatch', type: 'boolean', label: 'Avisar si una persona de confianza borra o banea en masa', default: true, section: '💣 Antinuke', help: 'No se le hace nada: solo te llega un aviso (y un privado al dueño), por si le han robado la cuenta.' },
       {
         key: 'nukeAction', type: 'select', label: 'Qué se le hace', default: 'roles', section: '💣 Antinuke',
         options: [
@@ -544,7 +557,16 @@ const modules = [
       { key: 'backups', type: 'boolean', label: 'Copia de seguridad automática del servidor cada 12 horas', default: true, section: '💣 Antinuke', help: 'Guarda canales, categorías, roles y permisos. No guarda mensajes.' },
 
       { key: 'blockBots', type: 'boolean', label: 'Expulsar bots añadidos por alguien que no es de confianza', default: true, section: '🤖 Bots y permisos', help: 'Los bots maliciosos son la forma más común de destrozar un servidor.' },
+      {
+        key: 'blockBotsAdder', type: 'select', label: 'Y a quien ha metido ese bot', default: 'none', section: '🤖 Bots y permisos',
+        options: [
+          { value: 'none', label: '📣 Solo avisar' },
+          { value: 'roles', label: '🧹 Quitarle todos los roles' },
+          { value: 'ban', label: '⛔ Banearle' },
+        ],
+      },
       { key: 'botSpam', type: 'boolean', label: 'Frenar raids de mensajes hechos con bots', default: true, section: '🤖 Bots y permisos', help: 'Si un bot hace @everyone sin parar o repite lo mismo en muchos canales, se expulsa. Si alguien usa una app externa (un bot que no está en el servidor) para hacer spam, se le aísla 24 h. Necesita el bot 24 h encendido.' },
+      { key: 'botSpamStrict', type: 'boolean', label: 'Frenar esos raids todavía antes', default: false, section: '🤖 Bots y permisos', help: 'Bastan 2 mensajes con @everyone o 5 copias del mismo texto en segundos. Si tienes un bot que anuncia mucho, añádelo a «Personas de confianza».' },
       { key: 'leakGuard', type: 'boolean', label: 'Borrar claves que alguien pegue en un chat', default: true, section: '🤖 Bots y permisos', help: 'Si alguien escribe el token de un bot o la dirección de un webhook, cualquiera podría usarlos para atacar. El mensaje se borra al momento, el webhook de este servidor se elimina y se avisa a esa persona. Necesita el bot 24 h encendido.' },
       { key: 'selfGuard', type: 'boolean', label: 'Avisar si ASTRIX se queda sin poder protegerte', default: true, section: '🤖 Bots y permisos', help: 'Si alguien baja el rol de ASTRIX o le quita permisos, te llega un aviso enseguida. Necesita el bot 24 h encendido.' },
       { key: 'adminGuard', type: 'boolean', label: 'Quitar el «Administrador» si lo da alguien que no es de confianza', default: true, section: '🤖 Bots y permisos', help: 'Si alguien da un rol con Administrador o le pone Administrador a un rol, el bot lo deshace y avisa. Dar roles de moderación normales sí se puede.' },

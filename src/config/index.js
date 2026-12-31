@@ -137,6 +137,11 @@ function sanitizeField(field, value, ctx = {}) {
 /** Antes la verificación daba un solo rol (`verifiedRole`): lo guardado así pasa a la lista. */
 function upgrade(moduleKey, data) {
   if (moduleKey === 'verification' && data?.verifiedRole && !Array.isArray(data.verifiedRoles)) return { ...data, verifiedRoles: [data.verifiedRole] };
+  // Límites nuevos del antinuke: quien ya tenía puesto «Suave» o «Máximo» recibe los de su nivel (el resto, los de serie)
+  if (moduleKey === 'security' && data && !('nukeRoleCreate' in data)) {
+    if (data.nukeAction === 'ban' && data.nukeMinutes === 10 && data.nukeChannelDelete === 2 && data.nukeBans === 4) return { ...data, nukeRoleCreate: 8, nukePerms: 15, nukeStrip: 4 };
+    if (data.nukeAction === 'roles' && data.nukeChannelDelete === 8 && data.nukeBans === 15) return { ...data, nukeRoleCreate: 30, nukePerms: 50, nukeStrip: 10 };
+  }
   return data;
 }
 

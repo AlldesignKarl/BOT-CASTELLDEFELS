@@ -3,9 +3,10 @@
  *  - Un bot del servidor que hace @everyone sin parar, o repite el mismo texto en muchos canales → se expulsa.
  *  - Una «app externa»: un bot que NO está en el servidor y que trae cualquier persona con sus comandos.
  *    Al bot no se le puede expulsar (no está dentro): se aísla a quien lo usa.
- * En los dos casos se borran esos mensajes y se avisa. Todo va en memoria: la base de datos solo se toca si hay ataque.
+ *  - Un webhook robado: quien tiene su dirección escribe sin estar en el servidor → se borra el webhook.
+ * En todos los casos se borran esos mensajes y se avisa. Todo va en memoria: la base de datos solo se toca si hay ataque.
  */
-const { Routes, PermissionFlagsBits: P } = require('discord.js');
+const { Routes, MessageFlags, PermissionFlagsBits: P } = require('discord.js');
 const db = require('../../database');
 
 const WINDOW_MS = 15_000;
@@ -13,6 +14,7 @@ const PINGS = 4; // mensajes con @everyone de un mismo bot
 const COPIES = 10; // veces el mismo texto…
 const COPY_CHANNELS = 4; // …en al menos estos canales
 const EXTERNAL = 5; // mensajes de apps externas que trae una misma persona
+const STRICT = { pings: 2, copies: 5, channels: 3, external: 3 }; // «Frenar esos raids todavía antes»
 const MUTE_MS = 24 * 60 * 60_000;
 const MOD_BITS = P.Administrator | P.ManageGuild | P.ManageMessages | P.BanMembers | P.KickMembers | P.ModerateMembers;
 
@@ -47,6 +49,47 @@ async function wipe(client, list) {
   return n;
 }
 
+/** Un webhook que hace @everyone sin parar o repite lo mismo: no es de nadie del servidor, así que se borra entero. */
+async function hookRaid(client, msg, cfg, max) {
+  const gid = msg.guildId;
+  const id = msg.webhookId;
+  // No cuentan los anuncios de un canal seguido, los mensajes del propio bot, las respuestas a comandos ni los bots de confianza
+  if (msg.flags?.has?.(MessageFlags.IsCrosspost) || (msg.applicationId && [client.user?.id, id, ...(cfg.security.trustedUsers || [])].includes(msg.applicationId))) return null;
+  const now = Date.now();
+  const key = `${gid}:h${id}`;
+  const one = { t: now, id: msg.id, ch: msg.channelId, ping: !!msg.mentions?.everyone, text: String(msg.content || '').trim() };
+  if (acted.get(key) > now) { await wipe(client, [one]); return { wiped: true }; }
+  sweep(now);
+  const list = [...(seen.get(key) || []).filter((x) => now - x.t < WINDOW_MS), one].slice(-100);
+  seen.set(key, list);
+  const pings = list.filter((x) => x.ping).length;
+  const copies = one.text ? list.filter((x) => x.text === one.text).length : 0;
+  if (pings < max.pings && copies < max.copies) return null;
+  if (await require('./channelLook').isOwnWebhook(msg.channelId, id)) return null;
+  acted.set(key, now + 60_000);
+  seen.delete(key);
+  if (!(await db.lock(`guard:hookraid:${gid}:${id}`, 60_000))) return null;
+  const guard = require('./guard');
+  const res = await client.rest.delete(Routes.webhook(id), { reason: 'ASTRIX · Seguridad: webhook usado para un raid' })
+    .then(() => ({ ok: true, text: '🪝 Webhook borrado: ya no puede escribir' }), (err) => (err?.status === 404 ? { ok: true, text: '🪝 El webhook ya no existía' } : { ok: false, text: `❌ No he podido borrarlo: ${guard.errText(err)}` }));
+  const n = await wipe(client, list);
+  if (!res.ok) acted.set(key, now + 10 * 60_000);
+  const what = pings >= max.pings ? `${pings} mensajes con @everyone` : `${copies} mensajes iguales`;
+  await guard.alert(client, cfg, {
+    gid, title: '🪝 Raid con un webhook robado', kind: 'botBlocked',
+    head: guard.head('RAID CON WEBHOOK', `ID ${id}`, res.ok ? 'WEBHOOK BORRADO' : 'NO SE HA PODIDO FRENAR', res.ok),
+    lines: [
+      `Un webhook de <#${msg.channelId}> ha mandado **${what}** en segundos.`, '',
+      `➜ ⚡ **Resultado:** ${res.text}`, `➜ 🧹 **Mensajes borrados:** ${n}`,
+      '💡 Quien tiene la dirección de un webhook puede escribir sin estar en el servidor. Si lo usabas para algo, crea otro y no compartas su dirección.',
+      res.ok ? null : '👉 Dale a ASTRIX el permiso «Gestionar webhooks».',
+    ],
+  });
+  await require('./brain').signal(client, gid, cfg, { kind: 'webhook', actor: id, detail: `raid con un webhook: ${what}` }).catch((e) => console.error('[cerebro]', e?.message || e));
+  if (res.ok) await require('./liveStats').stopped(gid, {});
+  return { hook: id, res, deleted: n };
+}
+
 async function onMessage(client, msg, cfg) {
   const s = cfg.security;
   if (!s?.enabled || s.botSpam === false || !msg.author || msg.author.id === client.user?.id) return null;
@@ -54,6 +97,8 @@ async function onMessage(client, msg, cfg) {
   const guard = require('./guard');
   const who = { ownerId: msg.guild?.ownerId, botId: client.user?.id };
   const ext = externalUser(msg);
+  const max = s.botSpamStrict ? STRICT : { pings: PINGS, copies: COPIES, channels: COPY_CHANNELS, external: EXTERNAL };
+  if (!ext && msg.webhookId && !msg.interactionMetadata) return hookRaid(client, msg, cfg, max);
   // Un webhook normal no es un bot del servidor, y la respuesta a un comando de un bot de dentro es uso normal
   if (!ext && (!msg.author.bot || msg.webhookId || msg.interactionMetadata)) return null;
   const uid = ext || msg.author.id;
@@ -69,8 +114,8 @@ async function onMessage(client, msg, cfg) {
   seen.set(key, list);
   const pings = list.filter((x) => x.ping).length;
   const same = one.text ? list.filter((x) => x.text === one.text) : [];
-  const hit = ext ? list.length >= EXTERNAL || pings >= 2
-    : pings >= PINGS || (same.length >= COPIES && new Set(same.map((x) => x.ch)).size >= COPY_CHANNELS);
+  const hit = ext ? list.length >= max.external || pings >= 2
+    : pings >= max.pings || (same.length >= max.copies && new Set(same.map((x) => x.ch)).size >= max.channels);
   if (!hit) return null;
   acted.set(key, now + 60_000);
   seen.delete(key);

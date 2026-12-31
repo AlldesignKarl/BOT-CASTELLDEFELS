@@ -373,13 +373,13 @@ async function createChannel(guild, cfg) {
 }
 
 /** «Modo máximo»: enciende todas las protecciones del bot a la vez. Devuelve la lista de cambios. */
-async function maxMode(guild) {
+async function maxMode(guild, { security = true } = {}) {
   const cfg = getConfig(guild.id);
   const changes = [];
   await setModule(guild.id, 'shield', { ...cfg.shield, enabled: true, level: 'maximo', scamLinks: true, maliciousFiles: true, crossSpam: true, massMentions: true, invites: true, zalgo: true, newAccountDays: Math.max(7, cfg.shield.newAccountDays || 0), autoLockdown: true, highAction: 'softban', mediumAction: 'timeout1h' });
   changes.push('🛡️ Escudo antirraid al máximo (estafas, archivos, cuentas hackeadas, menciones, invitaciones, zalgo, cuentas nuevas y cierre automático)');
-  await setModule(guild.id, 'security', { ...cfg.security, enabled: true, antinuke: true, blockBots: true, adminGuard: true, antiraid: true, raidJoins: Math.min(cfg.security.raidJoins, 6), raidSeconds: Math.max(cfg.security.raidSeconds, 60), minAccountAge: Math.max(cfg.security.minAccountAge, 3), nukeChannelDelete: Math.min(cfg.security.nukeChannelDelete, 3), nukeRoleDelete: Math.min(cfg.security.nukeRoleDelete, 3), nukeBans: Math.min(cfg.security.nukeBans, 5), nukeWebhooks: Math.min(cfg.security.nukeWebhooks, 3), cmdLimit: true });
-  changes.push('🔐 Seguridad: antinuke más sensible, expulsión de bots no autorizados, protección del Administrador, antirraid (6 entradas/minuto) y cuentas de menos de 3 días fuera');
+  if (security) await setModule(guild.id, 'security', { ...cfg.security, enabled: true, antinuke: true, blockBots: true, adminGuard: true, antiraid: true, raidJoins: Math.min(cfg.security.raidJoins, 6), raidSeconds: Math.max(cfg.security.raidSeconds, 60), minAccountAge: Math.max(cfg.security.minAccountAge, 3), nukeChannelDelete: Math.min(cfg.security.nukeChannelDelete, 3), nukeRoleDelete: Math.min(cfg.security.nukeRoleDelete, 3), nukeBans: Math.min(cfg.security.nukeBans, 5), nukeWebhooks: Math.min(cfg.security.nukeWebhooks, 3), cmdLimit: true });
+  if (security) changes.push('🔐 Seguridad: antinuke más sensible, expulsión de bots no autorizados, protección del Administrador, antirraid (6 entradas/minuto) y cuentas de menos de 3 días fuera');
   const am = cfg.automod;
   const amNext = { ...am, enabled: true, insults: true, presetSlurs: true, presetProfanity: true, presetSexual: true, spam: true, flood: true, floodDelete: true, mentionRaid: true, mentionLimit: am.mentionLimit && am.mentionLimit <= 6 ? am.mentionLimit : 6, invites: true, punish: true };
   await setModule(guild.id, 'automod', amNext);

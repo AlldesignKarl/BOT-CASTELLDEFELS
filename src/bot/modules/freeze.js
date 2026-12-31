@@ -180,4 +180,4 @@ async function tell(client, gid, cfg, total, stop = null) {
   }
 }
 
-module.exports = { onEntries, on, lockedAt, ACTIONS };
+module.exports = { edits, undo, onEntries, on, lockedAt, ACTIONS };

@@ -296,7 +296,7 @@ async function trapAll(client, { listBotGuilds, getGuild, maxGuilds = 25 } = {})
 }
 
 // ───── Bot 24 h: la seguridad al instante, sin esperar a la revisión de cada minuto ─────
-const URGENT = new Set([1, 10, 11, 12, 20, 21, 22, 24, 25, 28, 30, 31, 32, 50, 62, 92, 141, 142]);
+const URGENT = new Set([1, 10, 11, 12, 13, 14, 15, 20, 21, 22, 24, 25, 28, 30, 31, 32, 50, 62, 92, 141, 142]);
 const hurry = new Map(); // gid → { want, running, at }
 const GAP_MS = 1500; // como mucho una lectura cada 1,5 s por servidor (y la primera, enseguida)
 
@@ -306,9 +306,14 @@ async function onAuditEvent(client, guild, entry, cfg, { getGuild }) {
   // Editar canales solo corre prisa con el servidor cerrado (congelado)
   const freezing = freeze.ACTIONS.has(entry.action) && freeze.on(cfg) && await freeze.lockedAt(guild.id);
   if (!URGENT.has(entry.action) && !freezing) return false;
-  if (!guard.wantsAudit(cfg) || guard.trusted(cfg, entry.executorId, { ownerId: guild.ownerId, botId: client.user?.id })) return false;
+  if (!guard.wantsAudit(cfg)) return false;
+  // De una persona de confianza solo interesa si borra o banea en masa (se avisa, no se le toca)
+  const own = { ownerId: guild.ownerId, botId: client.user?.id };
+  if (guard.trusted(cfg, entry.executorId, own) && (entry.executorId === guild.ownerId || !guard.TRUST_ACTIONS.has(entry.action))) return false;
   if (entry.action === 24 && !(entry.changes || []).some((c) => ['nick', 'communication_disabled_until'].includes(c.key) && c.new)) return false;
   if (entry.action === 11 && !(entry.changes || []).some((c) => c.key === 'name') && !freezing) return false;
+  // Permisos de un canal: los de una persona (tickets, canales de voz) no corren prisa; los de un rol, sí
+  if ([13, 14, 15].includes(entry.action) && !freezing && !guild.roles.cache.has(entry.extra?.id)) return false;
   const h = hurry.get(guild.id) || { want: '0', running: false, at: 0 };
   hurry.set(guild.id, h);
   if (big(entry.id) > big(h.want)) h.want = entry.id;

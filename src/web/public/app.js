@@ -2761,7 +2761,7 @@
       ['logs', 'automod', 'security'].includes(mod.key) ? modWatchBox(G.guild.id, mod.key) : null,
       mod.key === 'automod' ? automodTestBox(G) : null,
       mod.key === 'security' ? securityScanBox(G.guild.id) : null,
-      mod.key === 'security' ? levelBox(G, (cfg) => { G.config.security = cfg; main.replaceChildren(); renderModule(main, mod); }) : null,
+      mod.key === 'security' ? levelBox(G, (cfg) => { G.config.security = cfg; const y = window.scrollY; renderGuild(); window.scrollTo({ top: y }); }) : null,
       mod.key === 'security' && G.viewer?.canEditSecurity ? backupBox(G.guild.id) : null,
       mod.key === 'ai' ? aiBox(G.guild.id) : null,
       mod.key === 'botIntel' ? window.AstrixIntel.home(intelCtx()) : null,
@@ -2921,18 +2921,50 @@
       ['suave', '🟢', 'Suave', 'Para servidores pequeños o entre amigos', ['Raid: 20 entradas en 1 min, aísla 1 h', 'Antinuke: 8 canales o roles borrados', 'De los impostores solo avisa']],
       ['equilibrado', '🟡', 'Equilibrado', 'El recomendado para casi todos', ['Raid: 10 entradas en 1 min, expulsa', 'Antinuke: 4 canales o roles borrados', 'Cambia el nombre a los impostores']],
       ['maximo', '🔴', 'Máximo', 'Si os están atacando o sois muchos', ['Raid: 6 entradas en 1 min, expulsa', 'Antinuke: 2 borrados y baneo', 'Fuera cuentas de menos de 7 días']],
+      ['blindaje', '🟣', 'Blindaje total', 'Lo más duro que hay: no perdona nada', ['Raid: 5 entradas en 1 min, expulsa', 'Suma daños distintos y banea a la mínima', 'Fuera cuentas de menos de 14 días', 'Quien meta un bot raro pierde sus roles']],
     ];
     const canEdit = !!G.viewer?.canEditSecurity;
     const now = h('span.lv-now', '');
+    /** Lo que hay que saber antes de poner el «Blindaje total», y qué bots propios se libran. */
+    const hardBox = () => {
+      const bots = h('div.lv-bots', h('div.help', 'Buscando tus otros bots…'));
+      const trap = h('li', '');
+      trap.hidden = true;
+      api('GET', `/guilds/${G.guild.id}/security-level/bots`).then((r) => {
+        trap.hidden = false;
+        trap.textContent = r.trap ? 'Se enciende también tu canal trampa.' : 'No tienes canal trampa: créalo en «Canal trampa» para que sea completo.';
+        bots.replaceChildren(...(r.bots.length ? [
+          h('b', '🤖 Marca los bots que son tuyos'),
+          h('div.help', 'Los marcados pasan a «Personas de confianza» y no se les toca.'),
+          ...r.bots.map((b) => h('label.lv-bot', h('input', { type: 'checkbox', value: b.id }), h('span', { translate: 'no' }, b.name))),
+        ] : [h('div.help', '✅ No hay otros bots con poder fuera de tus personas de confianza.')]));
+      }).catch((e) => bots.replaceChildren(h('div.help', `No he podido mirar tus otros bots: ${e.message}`)));
+      return {
+        el: h('div', h('div.lv-warn',
+          h('b', '⚠️ Léelo antes'),
+          h('ul.lv-list',
+            h('li', 'Quien no esté en «Personas de confianza» puede acabar baneado por borrar 2 canales o roles, aunque sea de tu equipo. Al dueño nunca se le toca.'),
+            h('li', 'Un bot de tickets que cierre 2 tickets seguidos también, si no lo marcas aquí abajo.'),
+            h('li', 'Se enciende también la automoderación. Si luego bajas de nivel, sigue encendida.'),
+            trap)), bots),
+        picked: () => [...bots.querySelectorAll('input:checked')].map((x) => x.value),
+      };
+    };
     const tiles = LEVELS.map(([id, dot, name, text, points]) => h('button.lv', {
       type: 'button', class: id, 'data-level': id, disabled: !canEdit,
       onclick: () => {
         if (state.dirty) { toast('Guarda o descarta los cambios antes de elegir un nivel.', 'error'); return; }
+        const hard = id === 'blindaje' ? hardBox() : null;
         modal(`${dot} Poner el nivel ${name}`, h('div',
           h('p', 'Se activan todas las protecciones y se cambian sus límites y castigos. Tus canales, roles, personas de confianza, textos y estilo se quedan igual.'),
-          h('ul.lv-list', points.map((x) => h('li', x)))), {
+          h('ul.lv-list', points.map((x) => h('li', x))), hard?.el), {
           okText: 'Poner este nivel',
-          onOk: async () => { const r = await api('POST', `/guilds/${G.guild.id}/security-level`, { level: id }); toast(`Nivel ${name} puesto`); onSaved(r.config); },
+          onOk: async () => {
+            const r = await api('POST', `/guilds/${G.guild.id}/security-level`, { level: id, trust: hard?.picked() || [] });
+            if (r.automod) G.config.automod = r.automod;
+            if (r.honeypot) G.config.honeypot = r.honeypot;
+            toast(`Nivel ${name} puesto`); onSaved(r.config);
+          },
         });
       },
     }, h('span.lv-top', h('i.lv-dot'), h('b', name), h('span.lv-on', 'Puesto')), h('small', text), h('ul', points.map((x) => h('li', x)))));
