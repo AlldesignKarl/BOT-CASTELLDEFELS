@@ -2714,6 +2714,7 @@
       limitNote(G.limit, mod.key),
       ['welcome', 'goodbye'].includes(mod.key) ? memberWatchBox(G.guild.id, G.config[mod.key], mod.key) : null,
       ['logs', 'automod', 'security'].includes(mod.key) ? modWatchBox(G.guild.id, mod.key) : null,
+      mod.key === 'automod' ? automodTestBox(G) : null,
       mod.key === 'security' ? securityScanBox(G.guild.id) : null,
       mod.key === 'security' ? levelBox(G, (cfg) => { G.config.security = cfg; main.replaceChildren(); renderModule(main, mod); }) : null,
       mod.key === 'security' && G.viewer?.canEditSecurity ? backupBox(G.guild.id) : null,
@@ -2971,7 +2972,6 @@
       const cron = st.cron || {};
       const minuteOk = cron.active || cron.companion;
       const audit = st.watch?.audit;
-      const flood = st.watch?.flood;
       const rows = [];
       let warn = false;
       const row = (icon, title, text, ok = true, extra = null) => {
@@ -2995,18 +2995,22 @@
       } else if (key === 'logs') {
         const ch = cfg.channel || G.config.general.logChannel;
         row(ch ? '📍' : '⚠️', ch ? `Se publican en ${chName(ch)}` : 'Falta elegir el canal de registros', ch ? 'Los comandos del bot y los cambios del panel salen al momento.' : 'Elige el canal abajo y guarda.', !!ch);
-      } else if (st.rules) {
+      } else if (st.live) {
+        const l = st.live;
+        if (l.on && l.content !== false) row('⚡', 'ASTRIX revisa cada mensaje al instante', 'Lo borra él mismo, aunque en Discord no haya ninguna regla. También los mensajes editados.');
+        else if (l.on) row('🔒', 'ASTRIX no puede leer el texto de los mensajes', 'Actívalo en el portal de Discord → tu app → Bot → Message Content Intent, y guarda. Sin eso solo ve las menciones y el flood.', false);
+        else if (minuteOk) row('🕒', 'Ahora se revisa una vez por minuto', 'El bot 24 h está apagado. Cuando vuelva, los mensajes se borrarán al instante.', false);
+        if (l.missing.length) row('🔑', 'Al bot le faltan permisos', `Dale al rol del bot: ${l.missing.join(', ')} (o Administrador).`, false);
+        if (l.blindCount) row('🙈', `En ${l.blindCount} canales no puede borrar mensajes`, `Dale «Ver canal» y «Gestionar mensajes» en: ${l.blind.map((n) => `#${n}`).join(', ')}${l.blindCount > l.blind.length ? '…' : ''}`, false);
+        if (l.you) row('👥', l.you === 'owner' ? 'A ti no te borra nada: eres el dueño' : 'A ti no te borra nada: eres del staff', 'Para probarlo escribe con otra cuenta, usa «Probar un mensaje» o apaga un momento «No aplicar al staff».');
         const r = st.rules;
-        if (r.error) row('⚠️', 'No se pueden poner las reglas en Discord', `Motivo: ${r.error}.`, false);
-        else {
-          const chips = h('div.mw-chips', r.rules.filter((x) => x.enabled || x.active).map((x) => h('span.mw-chip', { class: x.active ? 'on' : 'off' }, `${x.active ? '✅' : '⚠️'} ${x.label}`)));
-          const pending = r.rules.some((x) => x.enabled && !x.active);
-          row(pending ? '⚠️' : '⚡', pending ? 'Faltan reglas por aplicar en Discord' : 'Al instante: Discord bloquea los mensajes', pending ? 'Pulsa «Aplicar las reglas en Discord ahora». Si vuelve a fallar, te dirá por qué.' : 'Insultos, spam, menciones e invitaciones se bloquean antes de que nadie los vea.', !pending, chips);
-          if (r.others?.length) row('ℹ️', `Además tenéis ${r.others.length} regla(s) de AutoMod hechas a mano`, r.others.map((o) => o.name).join(' · '), true);
-        }
+        const have = r?.rules?.filter((x) => x.active) || [];
+        if (have.length) row('🛡️', 'Con el refuerzo de Discord', 'Estas reglas paran además algunos mensajes antes de que nadie los vea.', true, h('div.mw-chips', have.map((x) => h('span.mw-chip.on', `✅ ${x.label}`))));
+        else if (r) row('ℹ️', 'Sin el refuerzo de Discord', 'No pasa nada: ASTRIX modera igual.');
+        if (r?.others?.length) row('ℹ️', `Además tenéis ${r.others.length} regla(s) de AutoMod hechas a mano`, r.others.map((o) => o.name).join(' · '), true);
       }
-      if (cfg.enabled) {
-        const what = key === 'logs' ? 'baneos, roles, canales, mensajes borrados, entradas y salidas' : key === 'security' ? 'el antinuke, los bots, los permisos y los raids' : 'flood y castigos por acumulación';
+      if (cfg.enabled && !(key === 'automod' && st.live?.on)) {
+        const what = key === 'logs' ? 'baneos, roles, canales, mensajes borrados, entradas y salidas' : key === 'security' ? 'el antinuke, los bots, los permisos y los raids' : 'los mensajes nuevos';
         if (cron.companion) row('✅', 'Cada minuto: funcionando (pieza 24/7)', `Se revisan ${what}.`);
         else if (cron.active) row('✅', `Cada minuto: funcionando · última revisión ${ago(cron.lastTick)}`, `Se revisan ${what}.`);
         else {
@@ -3015,7 +3019,6 @@
             [h('div.mw-row', h('code.mw-url', url), h('button.btn.small', { onclick: () => { navigator.clipboard?.writeText(url); toast('Dirección copiada'); } }, '📋 Copiar')), autoCronHint()]);
         }
         if (audit?.ok === false && audit.reason === 'permiso') row('🔒', 'El bot no puede leer el registro de auditoría', 'Dale el permiso «Ver el registro de auditoría» (o Administrador) al rol del bot.', false);
-        if (key === 'automod' && cfg.flood && flood?.messagesSeen > 3 && !flood.contentSeen) row('💡', 'Para detectar mensajes repetidos, activa «Message Content Intent»', 'Portal de desarrolladores de Discord → tu app → Bot → Privileged Gateway Intents → Message Content Intent. El flood por rapidez ya funciona sin esto.', false);
       }
       box.className = `callout mw modw${warn ? ' warn' : ''}`;
       const run = h('button.btn.small', {
@@ -3033,6 +3036,23 @@
     const load = () => api('GET', `/guilds/${guildId}/modwatch${key === 'automod' ? '?rules=1' : key === 'security' ? '?security=1' : ''}`).then(draw).catch(() => { box.remove(); });
     load();
     return box;
+  }
+
+  /** «Probar un mensaje»: qué haría ASTRIX con los ajustes guardados. No se publica nada en Discord. */
+  function automodTestBox(G) {
+    const input = h('input.input', { type: 'text', maxlength: 2000, placeholder: 'Escribe algo como lo haría un miembro…', 'aria-label': 'Mensaje de prueba', onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); btn.click(); } } });
+    const out = h('div.am-out', { 'aria-live': 'polite' });
+    const btn = h('button.btn.primary', {
+      onclick: (e) => busy(e.currentTarget, async () => {
+        try {
+          const r = await api('POST', `/guilds/${G.guild.id}/automod/test`, { text: input.value });
+          out.className = `am-out ${r.hit ? 'bad' : 'ok'}`;
+          out.replaceChildren(...[h('b', r.hit ? '🚫 Lo borraría' : '✅ Lo dejaría pasar'), r.hit ? h('span', ' · ', h('span', r.hit.label), ': ', h('span', { translate: 'no' }, r.hit.why)) : null,
+            r.enabled ? null : h('div.help', 'Ahora mismo no lo hace: la automoderación está apagada.')].filter(Boolean));
+        } catch (err) { toast(err.message, 'error'); }
+      }),
+    }, 'Probar');
+    return h('div.card.am-test', h('div.card-head', tile('🧪', 'Moderación', 'sm'), h('div.grow', h('h3', 'Probar un mensaje'), h('p', 'Usa los ajustes guardados. No se publica nada en Discord.'))), h('div.am-row', input, btn), out);
   }
 
   // ───────── Campos ─────────

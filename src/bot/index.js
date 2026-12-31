@@ -48,7 +48,7 @@ async function ownAiReview(client) {
 function startScheduler(client) {
   // Aviso a Vercel cada minuto: mientras llegue, allí no se hacen las revisiones (ver modules/link.js)
   const v = version();
-  const info = () => ({ v, at: require('../where').self(), ...require('./modules/liveStats').gateway(client), guilds: client.guilds.cache.size, ping: Math.max(0, Math.round(client.ws.ping)), mem: Math.round(process.memoryUsage().rss / 1048576), up: Math.round(process.uptime()), cap: require('../together').memory(), pw: power.version(), off: power.isOff(), dm: welcome.dmReport([...client.guilds.cache.keys()]) });
+  const info = () => ({ v, at: require('../where').self(), ...require('./modules/liveStats').gateway(client), guilds: client.guilds.cache.size, ping: Math.max(0, Math.round(client.ws.ping)), mem: Math.round(process.memoryUsage().rss / 1048576), up: Math.round(process.uptime()), cap: require('../together').memory(), pw: power.version(), off: power.isOff(), am: require('./modules/automodLive').report(), dm: welcome.dmReport([...client.guilds.cache.keys()]) });
   let beatAt = 0;
   const beat = async () => {
     beatAt = Date.now();
@@ -88,6 +88,7 @@ function startScheduler(client) {
   setTimeout(tick, 5_000);
   // Registros y automoderación: registro de auditoría y flood cada minuto
   const modTick = async () => !power.isOff() && modWatch.tickAll(client, {
+    live: true, // los mensajes ya se revisan al llegar
     listBotGuilds: async () => [...client.guilds.cache.values()].map((g) => ({ id: g.id })),
     getGuild: async (id) => client.guilds.cache.get(id) || null,
   }).catch((err) => console.error('[vigía moderación]', err?.message || err));
@@ -130,6 +131,7 @@ async function startBot() {
   }
 
   const build = (withContent) => {
+    require('./modules/automodLive').stats.content = withContent;
     const client = new Client({
       intents: [
         GatewayIntentBits.Guilds,
@@ -230,7 +232,11 @@ async function startBot() {
         .catch((e) => console.error('[al instante]', e?.message || e));
     });
     // Los «pensando…» de otros bots: cuánto tardan en contestar (Bot Intelligence). Sin pasar por la memoria de mensajes
-    client.ws.on('MESSAGE_UPDATE', (d) => require('./modules/botIntel').edited(d));
+    client.ws.on('MESSAGE_UPDATE', (d) => {
+      require('./modules/botIntel').edited(d);
+      // Automoderación: escribir algo normal y editarlo después tampoco vale
+      if (!power.isOff()) require('./modules/automodLive').onEdit(client, d, (gid) => loadConfig(gid, link.cfgTtl())).catch((e) => console.error('[automoderación]', e?.message || e));
+    });
     // Antinuke, bots y permisos al instante (Discord avisa de cada cambio que hace alguien en el servidor)
     on(Events.GuildAuditLogEntryCreate, (entry, guild) => {
       loadConfig(guild.id, link.cfgTtl())

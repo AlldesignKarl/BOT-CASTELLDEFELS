@@ -3,8 +3,8 @@
  *
  *  1. Lee las entradas nuevas del registro de auditoría de Discord → las publica en los registros y,
  *     si son mensajes bloqueados por la automoderación, suma infracciones (y castiga si toca).
- *  2. Flood: mira solo los canales con mensajes nuevos (Discord dice cuál fue el último mensaje de cada
- *     canal) y busca a quien escribe demasiado rápido o repite lo mismo. Borra el flood y suma infracción.
+ *  2. Mensajes: mira solo los canales con mensajes nuevos (Discord dice cuál fue el último mensaje de cada
+ *     canal) y les pasa el escudo, la IA y la automoderación (automodLive.js; en el bot 24 h va al instante).
  *
  * Como el vigía de miembros, en una revisión sin novedades NO toca la base de datos (la gratuita se duerme):
  * los cursores van en memoria y la configuración se recarga como mucho una vez por hora.
@@ -15,7 +15,7 @@ const { loadConfig } = require('../../config');
 const logs = require('./logs');
 const automod = require('./automod');
 const freeze = require('./freeze');
-const PROPIO = [require('./templates').REASON, require('./wipe').REASON, require('./wipe').ROLES_REASON];
+const PROPIO = [require('./templates').REASON, require('./wipe').REASON, require('./wipe').ROLES_REASON, require('./automodLive').REASON];
 const guard = require('./guard');
 
 const CFG_TTL = 60 * 60_000;
@@ -23,7 +23,6 @@ const CURSOR_TTL = 90 * 86_400_000;
 const COLD_LOOKBACK = 3 * 60_000; // instancia nueva: se repasan los últimos 3 min (cada entrada se procesa una sola vez)
 const SAVED_CURSOR_MAX_AGE = 6 * 3_600_000; // tras un reinicio, se recupera lo pendiente de las últimas 6 h
 const STRIKE_MAX_AGE = 15 * 60_000; // no se castiga por bloqueos de hace más de 15 min (p. ej. tras una caída)
-const RECENT_MS = 150_000;
 const CHANNEL_TYPES = new Set([0, 2, 5, 13]); // texto, voz (chat), anuncios, escenario
 const MAX_CHANNEL_FETCH = 40;
 const MEMBER_TTL = 10 * 60_000;
@@ -40,7 +39,7 @@ function stateOf(gid) {
     guilds.set(gid, {
       audit: { cursor: null, ok: null, reason: null, lastAt: 0, lastEntries: 0 },
       flood: { ready: false, ok: null, reason: null, lastAt: 0, channels: 0, contentSeen: false, messagesSeen: 0, detected: 0 },
-      chans: new Map(), skip: new Map(), recent: new Map(), members: new Map(),
+      chans: new Map(), skip: new Map(), members: new Map(),
     });
   }
   return guilds.get(gid);
@@ -129,7 +128,7 @@ async function pollAudit(client, gid, cfg, st, { getGuild, now }) {
     // Aunque haya dos instancias a la vez, cada entrada se procesa una sola vez
     if (!(await db.lock(`al:${gid}:${e.id}`, 3 * 86_400_000))) continue;
     claimed.push(e);
-    if (e.user_id === botId && PROPIO.some((r) => e.reason?.startsWith(r))) continue; // montar una plantilla o vaciar el servidor: un solo aviso, no uno por canal
+    if (e.user_id === botId && PROPIO.some((r) => e.reason?.startsWith(r))) continue; // la automoderación ya da su propio aviso; montar una plantilla o vaciar el servidor: un solo aviso, no uno por canal
     const item = logs.describe(e, ctx);
     if (!item) continue;
     if (item.strike && punishOn && item.offender && now - logs.snowflakeTime(e.id) < STRIKE_MAX_AGE) {
@@ -180,7 +179,6 @@ async function pollFlood(client, gid, cfg, st, { getGuild, now, floodOn = true, 
   const logChans = [a.alertChannel, cfg.logs?.channel, cfg.logs?.modChannel, cfg.logs?.memberChannel, cfg.general?.logChannel, cfg.shield?.alertChannel, cfg.security?.alertChannel].filter(Boolean);
   // Con el escudo antirraid se leen todos los canales; los exentos de la automoderación solo se saltan para el flood
   const exempt = new Set(shieldOn || aiOn ? logChans : [...(a.exemptChannels || []), ...logChans]);
-  const floodExempt = new Set(a.exemptChannels || []);
   const parentOf = new Map(channels.map((c) => [c.id, c.parent_id]));
   const watch = channels.filter((c) => CHANNEL_TYPES.has(c.type) && !exempt.has(c.id) && !exempt.has(c.parent_id));
   Object.assign(F, { ok: true, reason: null, lastAt: now, channels: watch.length });
@@ -249,87 +247,16 @@ async function pollFlood(client, gid, cfg, st, { getGuild, now, floodOn = true, 
   }
   if (!floodOn) return out;
 
-  // Mensajes nuevos de personas (no bots ni webhooks) → memoria reciente por usuario
-  const touched = new Set();
-  for (const list of fetched) {
-    if (!Array.isArray(list)) continue;
-    for (const m of list) {
-      if (m.author?.bot || m.webhook_id || ![0, 19].includes(m.type ?? 0)) continue;
-      if (floodExempt.has(m.channel_id) || floodExempt.has(parentOf.get(m.channel_id))) continue;
-      F.messagesSeen++;
-      if (m.content) F.contentSeen = true;
-      const uid = m.author.id;
-      if (!st.recent.has(uid)) st.recent.set(uid, []);
-      st.recent.get(uid).push({ id: m.id, channelId: m.channel_id, t: Date.parse(m.timestamp) || logs.snowflakeTime(m.id), content: m.content || '' });
-      touched.add(uid);
-    }
-  }
-  for (const [uid, list] of st.recent) {
-    const keep = list.filter((x) => now - x.t < RECENT_MS);
-    if (keep.length) st.recent.set(uid, keep); else st.recent.delete(uid);
-  }
-
-  const exemptRoles = automod.exemptRoles(cfg);
-  const found = [];
-  for (const uid of touched) {
-    const list = (st.recent.get(uid) || []).sort((x, y) => x.t - y.t);
-    const hit = automod.detectFlood(list, a);
-    if (!hit) continue;
-    const roles = await memberRoles(client, gid, st, uid);
-    st.recent.delete(uid); // lo detectado no se vuelve a contar
-    if (roles && roles.some((r) => exemptRoles.includes(r))) continue;
-    if (!(await db.lock(`am:flood:${gid}:${uid}:${hit.msgs[0].id}`, 3_600_000))) continue;
-    found.push({ uid, hit });
-  }
-  if (!found.length) return { ...out, flood: 0 };
-
-  F.detected += found.length;
-  const items = [];
-  const strikes = [];
-  // Todo junto y en bloque por canal: mucho más rápido si son varias personas a la vez
-  const gone = a.floodDelete ? await deleteMessages(client, found.flatMap((f) => f.hit.msgs), now) : new Set();
-  for (const { uid, hit } of found) {
-    const deleted = hit.msgs.filter((m) => gone.has(m.id)).length;
-    const chans = [...new Set(hit.msgs.map((m) => m.channelId))].map((c) => `<#${c}>`).join(', ');
-    items.push(logs.automodItem('🌊 Flood detectado', [
-      `<@${uid}> ha escrito ${hit.detail} en ${chans}.`,
-      a.floodDelete ? (deleted ? `🗑️ Borrados **${deleted}** mensajes.` : '⚠️ No se pudieron borrar los mensajes (falta el permiso «Gestionar mensajes»).') : null,
-    ], uid));
-    strikes.push({ userId: uid, kind: 'flood', detail: hit.detail });
-  }
-  await logs.send(client, gid, items, cfg).catch(() => {});
-  const punished = a.punish ? await automod.addStrikes(client, gid, strikes, { getGuild }) : [];
-  return { ...out, flood: found.length, punished: punished.filter((p) => p.applied).length };
-}
-
-/** Devuelve los ids borrados. Borra mensajes (en bloque por canal; Discord no deja borrar en bloque los de más de 14 días). */
-async function deleteMessages(client, msgs, now) {
-  const gone = new Set();
-  const byChannel = new Map();
-  for (const m of msgs) {
-    if (!byChannel.has(m.channelId)) byChannel.set(m.channelId, []);
-    byChannel.get(m.channelId).push(m.id);
-  }
-  await pool([...byChannel], 5, async ([ch, ids]) => {
-    const fresh = ids.filter((id) => now - logs.snowflakeTime(id) < 13 * 86_400_000);
-    try {
-      if (fresh.length >= 2) {
-        for (let i = 0; i < fresh.length; i += 100) {
-          await client.rest.post(Routes.channelBulkDelete(ch), { body: { messages: fresh.slice(i, i + 100) }, reason: 'Automoderación: flood' });
-        }
-      } else if (fresh.length === 1) {
-        await client.rest.delete(Routes.channelMessage(ch, fresh[0]), { reason: 'Automoderación: flood' });
-      }
-      fresh.forEach((id) => gone.add(id));
-    } catch (err) {
-      console.error('[automod] borrar flood', ch, err?.code || '', err?.message || err);
-    }
-  });
-  return gone;
+  // Automoderación propia (el bot 24 h ya lo hace al instante; esto es para cuando está apagado)
+  const list = fetched.filter(Array.isArray).flat();
+  for (const m of list) { if (!m.author?.bot && !m.webhook_id) { F.messagesSeen++; if (m.content) F.contentSeen = true; } }
+  const am = await require('./automodLive').scan(client, cfg, gid, list, { memberRoles: (uid) => memberRoles(client, gid, st, uid), getGuild, parentOf });
+  F.detected += am.hits;
+  return { ...out, flood: am.hits, punished: am.punished };
 }
 
 // ───────────────────────── Revisión ─────────────────────────
-async function tickGuild(client, gid, { getGuild, now = Date.now(), trap = true, instant = false } = {}) {
+async function tickGuild(client, gid, { getGuild, now = Date.now(), trap = true, instant = false, live = false } = {}) {
   const cfg = await loadConfig(gid, CFG_TTL);
   const logsOn = logs.isOn(cfg);
   const amOn = !!cfg.automod?.enabled;
@@ -347,7 +274,7 @@ async function tickGuild(client, gid, { getGuild, now = Date.now(), trap = true,
   out.audit = await pollAudit(client, gid, cfg, st, { getGuild, now }).catch((e) => { console.error('[vigía moderación] auditoría', gid, e?.message || e); return { skipped: 'error' }; });
   // Cerebro de seguridad: reabrir el servidor solo si se configuró y ya no hay ataques
   if (guardOn && Number(cfg.security?.brainReopen) > 0) out.reopen = await require('./brain').maybeReopen(client, gid, cfg, { now }).catch(() => null);
-  const floodOn = !!(amOn && cfg.automod.flood);
+  const floodOn = amOn && !live;
   if (floodOn || shieldOn || aiOn) out.flood = await pollFlood(client, gid, cfg, st, { getGuild, now, floodOn, shieldOn, aiOn }).catch((e) => { console.error('[vigía moderación] flood', gid, e?.message || e); return { skipped: 'error' }; });
   return out;
 }
@@ -407,7 +334,7 @@ async function onAuditEvent(client, guild, entry, cfg, { getGuild }) {
   return true;
 }
 
-async function tickAll(client, { listBotGuilds, getGuild, maxGuilds = 25, trap = true } = {}) {
+async function tickAll(client, { listBotGuilds, getGuild, maxGuilds = 25, trap = true, live = false } = {}) {
   const now = Date.now();
   lastRun = now;
   const list = await listBotGuilds();
@@ -417,7 +344,7 @@ async function tickAll(client, { listBotGuilds, getGuild, maxGuilds = 25, trap =
   const instant = async () => { if (alive === undefined) alive = await require('./memberWatch').companionAlive().catch(() => false); return alive; };
   const out = {};
   for (const g of list.slice(0, maxGuilds)) {
-    out[g.id] = await tickGuild(client, g.id, { getGuild, now, trap, instant }).catch((e) => {
+    out[g.id] = await tickGuild(client, g.id, { getGuild, now, trap, instant, live }).catch((e) => {
       console.error('[vigía moderación]', g.id, e?.message || e);
       return { skipped: 'error' };
     });

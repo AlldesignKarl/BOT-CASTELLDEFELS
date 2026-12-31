@@ -384,8 +384,8 @@ async function maxMode(guild) {
   const amNext = { ...am, enabled: true, insults: true, presetSlurs: true, presetProfanity: true, presetSexual: true, spam: true, flood: true, floodDelete: true, mentionRaid: true, mentionLimit: am.mentionLimit && am.mentionLimit <= 6 ? am.mentionLimit : 6, invites: true, punish: true };
   await setModule(guild.id, 'automod', amNext);
   changes.push('🤬 Automoderación: palabrotas e insultos, spam, flood, menciones e invitaciones bloqueados, con castigos por acumulación');
-  const sync = await require('./automod').syncRules?.(guild.client, guild.id).catch((e) => ({ error: e.message }));
-  if (sync?.error) changes.push(`⚠️ Las reglas de Discord de la automoderación no se han podido subir ahora: ${sync.error}`);
+  // Refuerzo opcional: la automoderación la hace ASTRIX aunque Discord no deje poner reglas
+  await require('./automod').syncRules?.(guild.client, guild.id).catch(() => null);
   return changes;
 }
 

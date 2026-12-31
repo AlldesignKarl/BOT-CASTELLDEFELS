@@ -1,10 +1,9 @@
 /**
- * Automoderación.
+ * Automoderación: reglas de Discord (refuerzo), detector de flood y castigos.
  *
- * 1) Reglas nativas de Discord (AutoMod): insultos, palabras prohibidas, spam, menciones e invitaciones.
- *    Las crea y mantiene el bot desde el panel. Discord las aplica AL INSTANTE, sin que el bot tenga que
- *    estar conectado (funciona igual en Vercel).
- * 2) Flood (muchos mensajes seguidos o repetidos): lo detecta el vigía de cada minuto (modWatch.js).
+ * Quien revisa los mensajes es ASTRIX (automodLive.js). Aquí está lo demás:
+ * 1) Refuerzo opcional (`native`): reglas de AutoMod en Discord, que paran el mensaje antes de publicarse.
+ * 2) `detectFlood`: muchos mensajes seguidos o repetidos.
  * 3) Castigos por acumulación: cada mensaje bloqueado o flood suma 1 infracción. Al llegar a cada escalón
  *    configurado (advertencia, aislamiento, expulsión, baneo) se aplica, usando el sistema de sanciones del
  *    bot (queda en /sancion historial).
@@ -37,7 +36,7 @@ function exemptRoles(cfg) {
 /** Reglas que debería haber en Discord según la configuración. */
 function desiredRules(cfg) {
   const a = cfg.automod;
-  const on = !!a.enabled;
+  const on = !!a.enabled && a.native !== false; // ASTRIX ya modera solo (automodLive.js): esto es un refuerzo
   const server = cfg.general.serverName || require('../utils/guildNames').get(cfg._guildId) || 'el servidor';
   const blockMsg = String(a.blockMessage || '').replaceAll('{server}', server).slice(0, 150);
   const block = { type: ACTION.BLOCK, metadata: blockMsg ? { custom_message: blockMsg } : {} };

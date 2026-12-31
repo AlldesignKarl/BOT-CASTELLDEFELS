@@ -3,6 +3,7 @@
  * En Vercel lo mismo se hace en la revisión de cada minuto (modWatch).
  *  - Canal trampa: borrar y sancionar.
  *  - Escudo antirraid: estafas, cuentas hackeadas, archivos peligrosos…
+ *  - Automoderación (automodLive.js): insultos, enlaces, menciones, spam y flood.
  *  - Moderación con IA.
  */
 const { PermissionFlagsBits: P } = require('discord.js');
@@ -47,11 +48,13 @@ async function onMessage(client, msg, cfg) {
   if (!msg.author || msg.author.bot && !msg.webhookId) return null;
   const leak = await require('./leakGuard').onMessage(client, msg, cfg).catch((e) => { console.error('[claves]', e?.message || e); return null; });
   if (leak) return { leak };
+  // Con sus propios ojos: funciona aunque en Discord no haya ninguna regla de AutoMod
+  const auto = await require('./automodLive').onMessage(client, msg, cfg).catch((e) => { console.error('[automoderación]', e?.message || e); return null; });
   const premium = await require('./premium').isPremium(gid).catch(() => false);
-  if (!premium) return null;
+  if (!premium) return auto ? { auto } : null;
   const shieldOn = !!cfg.shield?.enabled;
-  const aiOn = !!(cfg.ai?.enabled && cfg.ai.moderation) && require('./ai').hasKey();
-  if (!shieldOn && !aiOn) return null;
+  const aiOn = !auto && !!(cfg.ai?.enabled && cfg.ai.moderation) && require('./ai').hasKey();
+  if (!shieldOn && !aiOn) return auto ? { auto } : null;
 
   const raw = require('./aiMod').fromGateway(msg);
   const staffRoles = new Set([...(cfg.general.fundacionRoles || []), ...(cfg.general.adminRoles || []), ...(cfg.general.staffRoles || [])]);
@@ -66,7 +69,7 @@ async function onMessage(client, msg, cfg) {
       return (member.permissions?.bitfield ?? 0n) & MOD_BITS ? true : false;
     },
   };
-  const out = {};
+  const out = auto ? { auto } : {};
   if (shieldOn) out.shield = await require('./shield').scan(client, gid, cfg, [raw], opts).catch((e) => ({ error: e.message }));
   if (aiOn) out.ai = await require('./aiMod').scan(client, gid, cfg, [raw], opts).catch((e) => ({ error: e.message }));
   return out;

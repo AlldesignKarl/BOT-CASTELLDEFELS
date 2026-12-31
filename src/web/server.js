@@ -530,7 +530,7 @@ function createApp() {
     const creators = setup.token ? await premiumMod.ownerSummary(discord.getRestClient()).catch(() => null) : null;
     const trap = await trapWatch.report().catch(() => null);
     const st = await link.state().catch(() => null);
-    const bot24h = { on: await link.alive().catch(() => false), lastBeat: iso(st?.at), cache: await link.cacheOk().catch(() => false), version: st?.info?.v || null, dm: st?.info?.dm || null, place: require('../where').best(st?.place, st?.info?.at), pop: /^[A-Z]{3}$/.test(st?.info?.at?.pop || '') ? st.info.at.pop : null, popWhy: String(st?.info?.at?.why || '').slice(0, 80) || undefined, ping: Number(st?.info?.ping) || null };
+    const bot24h = { on: await link.alive().catch(() => false), lastBeat: iso(st?.at), cache: await link.cacheOk().catch(() => false), version: st?.info?.v || null, automod: st?.info?.am || null, dm: st?.info?.dm || null, place: require('../where').best(st?.place, st?.info?.at), pop: /^[A-Z]{3}$/.test(st?.info?.at?.pop || '') ? st.info.at.pop : null, popWhy: String(st?.info?.at?.why || '').slice(0, 80) || undefined, ping: Number(st?.info?.ping) || null };
     // Bot Finder: si «Toda la web» busca o está en pausa (nunca qué ha encontrado)
     const [fw, fai, filter] = await Promise.all(['finder:st:web', 'finder:ai-last', 'finder:filter'].map((k) => require('../database').kvGet(k).catch(() => null)));
     const finder = { filter, ai: fai ? (fai.error ? 'error' : 'ok') : null, aiAt: iso(fai?.at), web: fw ? (fw.error ? fw.kind : 'ok') : null, at: iso(fw?.at), okAt: iso(fw?.okAt) };
@@ -1014,11 +1014,10 @@ function createApp() {
           automod.syncRules(req.guild.client, req.guild.id),
           new Promise((r) => { setTimeout(() => r(null), 9000); }),
         ]).catch((e) => ({ ok: false, warnings: [e.message] }));
-        if (!sync) notice = { type: 'warn', text: 'Discord está tardando: las reglas se terminarán de aplicar en unos segundos.' };
-        else if (!sync.ok) notice = { type: 'warn', text: `Guardado, pero hay un problema con las reglas de Discord · ${sync.warnings.join(' · ')}` };
-        else if (req.params.module === 'automod') {
-          const active = sync.rules.filter((r) => r.active).map((r) => r.label);
-          notice = { type: 'ok', text: active.length ? `Reglas activas en Discord: ${active.join(', ')}` : 'Reglas de Discord quitadas' };
+        // Las reglas de Discord son un refuerzo: si no se pueden poner, ASTRIX modera igual
+        if (req.params.module === 'automod') {
+          notice = !saved.enabled ? { type: 'ok', text: 'Automoderación apagada' }
+            : { type: 'ok', text: `Automoderación en marcha: ASTRIX revisa los mensajes él mismo${sync && !sync.ok ? '. El refuerzo de Discord no se ha podido poner, pero no hace falta' : ''}` };
         }
       }
       if (req.params.module === 'roleNames') {
@@ -1483,18 +1482,46 @@ function createApp() {
     }
   });
 
+  /** ¿Puede ASTRIX moderar aquí? Si está encendido, si lee el texto, qué permisos le faltan y si a quien mira le afecta. */
+  const automodLive = require('../bot/modules/automodLive');
+  const rolesOf = async (req) => (await req.guild.client.rest.get(Routes.guildMember(req.guild.id, req.session.user.id)).catch(() => null))?.roles || null;
+  async function automodStatus(req, cfg) {
+    const g = req.guild;
+    const a = cfg.automod;
+    const me = g.members.me;
+    const P = PermissionFlagsBits;
+    const [on, st, roles] = await Promise.all([link.alive().catch(() => false), link.state().catch(() => null), rolesOf(req)]);
+    const mutes = a.insultTimeout > 0 || a.mentionTimeout > 0 || (a.punish && a.steps.some((s) => s.action === 'timeout'));
+    const need = [['ManageMessages', 'Gestionar mensajes'], ...(mutes ? [['ModerateMembers', 'Aislar temporalmente a miembros']] : [])];
+    const missing = me ? need.filter(([k]) => !me.permissions.has(P[k])).map(([, l]) => l) : [];
+    // Canales donde no puede leer o borrar, aunque en el servidor sí pueda
+    const skip = new Set(a.exemptChannels || []);
+    const blind = me && !missing.includes('Gestionar mensajes') ? [...g.channels.cache.values()].filter((c) => [0, 2, 5, 13].includes(c.type) && !skip.has(c.id) && !skip.has(c.parentId)
+      && !c.permissionsFor(me)?.has(P.ViewChannel | P.ManageMessages)).map((c) => c.name) : [];
+    return { on, content: on ? st?.info?.am?.content ?? null : null, missing, blind: blind.slice(0, 5), blindCount: blind.length, you: automodLive.dryRun('', cfg, { uid: req.session.user.id, roles, guild: g }).you };
+  }
+  // «Probar un mensaje»: no se publica ni se guarda en ningún sitio
+  api.post('/guilds/:guildId/automod/test', writeLimit, guildAccess, async (req, res) => {
+    const cfg = getConfig(req.guild.id);
+    const text = String(req.body?.text || '').slice(0, 2000);
+    if (!text.trim()) return res.status(400).json({ error: 'Escribe un mensaje para probarlo.' });
+    res.json({ enabled: !!cfg.automod.enabled, ...automodLive.dryRun(text, cfg, { uid: req.session.user.id, roles: await rolesOf(req), guild: req.guild }) });
+  });
+
   // Registros y automoderación: estado para el panel
   api.get('/guilds/:guildId/modwatch', guildAccess, async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const cfg = getConfig(req.guild.id);
-    const [cron, rules] = await Promise.all([
+    const [cron, rules, live] = await Promise.all([
       memberWatch.watchStatus(req.guild.id),
-      req.query.rules ? automod.rulesStatus(req.guild.client, req.guild.id).catch((e) => ({ error: e.message })) : null,
+      req.query.rules && cfg.automod?.native !== false ? automod.rulesStatus(req.guild.client, req.guild.id).catch((e) => ({ error: e.message })) : null,
+      req.query.rules ? automodStatus(req, cfg) : null,
     ]);
     res.json({
       cron: { ...cron, cronUrl: `${publicBaseUrl(req)}/api/cron`, hasSecret: !!process.env.CRON_SECRET },
       watch: modWatch.status(req.guild.id),
       rules,
+      live,
       logs: { enabled: !!cfg.logs?.enabled, channel: cfg.logs?.channel || cfg.general?.logChannel || null },
       automod: { enabled: !!cfg.automod?.enabled },
       security: req.query.security ? await securityStatus(req.guild, cfg) : undefined,
