@@ -29,6 +29,8 @@ const getJob = (gid, what) => db.kvGet(kindOf(what).key(gid));
 const publicJob = (j) => j && { total: j.total, left: j.ids.length, gone: j.gone || 0, failed: j.failed.slice(0, 10), done: !j.ids.length, wait: j.wait || 0, copy: j.copy };
 
 const COMMUNITY = 'Discord no lo deja borrar mientras el servidor sea de Comunidad';
+const NO_SEE = 'Son privados y ASTRIX no puede entrar';
+const NO_PERM = 'A ASTRIX le falta permiso en ellos';
 const lastKey = (gid) => `wipe:last:${gid}`;
 const DAY = 86_400_000;
 
@@ -36,7 +38,8 @@ const DAY = 86_400_000;
 function whyOf(err) {
   if (err?.code === 50074) return COMMUNITY;
   if (err?.code === 60003) return 'El servidor exige verificación en dos pasos a quien modera, y la cuenta dueña de ASTRIX no la tiene activada';
-  if (err?.code === 50001) return 'ASTRIX no puede ver ese canal';
+  if (err?.code === 50001) return NO_SEE;
+  if (err?.code === 50013) return NO_PERM;
   const t = templates.errText(err);
   return err?.code && err.code !== 50013 ? `${t} (error ${err.code} de Discord)` : t;
 }
@@ -122,8 +125,9 @@ async function run(client, gid, { uid, by = null, word = null, what = 'channels'
           if (err?.status === 404) job.gone = (job.gone || 0) + 1; // ya lo habían borrado
           else {
             const why = whyOf(err);
-            // Los de Comunidad son normales: no quieren decir que falle todo
-            if (err?.code !== 50074 && ++bad >= 4) throw new Error(`No puedo seguir: ${why}.${err?.code === 50013 ? ' Revisa que ASTRIX tenga Administrador y vuelve a probar.' : ''}`);
+            // Los de Comunidad y los privados fallan uno a uno: se apuntan y se sigue con los demás. Lo otro, si se repite, es que falla todo
+            const single = err?.code === 50074 || (k === KINDS.channels && [50001, 50013].includes(err?.code));
+            if (!single && ++bad >= 4) throw new Error(`No puedo seguir: ${why}.${err?.code === 50013 ? ' Revisa que ASTRIX tenga Administrador y vuelve a probar.' : ''}`);
             job.failed.push({ id, name, why });
           }
         }

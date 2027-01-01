@@ -1114,6 +1114,7 @@
    * ASTRIX no crea ni borra nada mientras haya bots que puedan banearlo por ello. Bloquea el botón del aviso
    * hasta que esté por encima de ellos. `more()`: otra condición para poder pulsar el botón.
    */
+  const ADMIN_HOW = 'En Discord: Ajustes del servidor → Roles → ASTRIX → Permisos, y enciende «Administrador».';
   function gateBox(gid, holder, more = () => true) {
     const el = h('div.gate');
     const sync = () => { const b = el.closest('.modal')?.querySelector('.btns .btn:last-child'); if (b) b.disabled = !holder.gate?.ok || !more(); };
@@ -1138,7 +1139,9 @@
           g.error ? h('p', 'No he podido comprobar qué bots hay en el servidor.') : null,
           g.above.length ? [h('p', 'Estos bots están por encima y podrían banearlo:'), names(g.above), h('p', 'En Discord: Ajustes del servidor → Roles, y arrastra el rol de ASTRIX por encima de todos.')] : null,
           g.global.length ? [h('p', 'Estos tienen lista negra global. Aunque ASTRIX esté por encima, pueden banearlo en los demás servidores. Quítalos antes:'), names(g.global)] : null,
-          again))]));
+          again))]),
+      ...(g.ok && g.admin === false ? [h('div.callout.warn', h('div.callout-icon', '🔑'), h('div.grow', h('b', 'ASTRIX no es Administrador aquí'),
+        h('p', 'No puede tocar los canales privados donde no entra. ', h('span', ADMIN_HOW)), again))] : []));
       sync();
     };
     el.sync = sync;
@@ -1376,6 +1379,7 @@
         lost ? h('p', `🔁 Otro bot ha vuelto a crear ${lost}, pero Discord no dice cuál.`) : null,
         w.back.length ? h('p.muted', 'Es la protección de ese bot: se cree que es un ataque y los rehace. Quítalo del servidor, o apágale la protección de canales, y vuelve a probar.') : null,
         [...why].map(([t, l]) => h('div.wipe-still', h('p', h('b', t)), h('p.gate-bots', l.map((n) => h('span.badge', { translate: 'no' }, n))))),
+        ['Son privados y ASTRIX no puede entrar', 'A ASTRIX le falta permiso en ellos'].some((x) => why.has(x)) ? h('p.muted', ADMIN_HOW) : null,
         why.has('Discord no lo deja borrar mientras el servidor sea de Comunidad') ? h('p.muted', 'Para quitarlos: en Discord, Ajustes del servidor → Comunidad → Desactivar, y vuelve a probar.') : null);
     };
     const wipeAll = async (kind, word) => {

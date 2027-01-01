@@ -42,7 +42,7 @@ async function botsOf(client, gid, roles) {
   return [...out.values()];
 }
 
-/** { ok, above, global, below }: nombres de los bots que mandan más, de los que tienen lista global y del resto. */
+/** { ok, admin, above, global, below }: si ASTRIX es Administrador, y nombres de los bots que mandan más, de los que tienen lista global y del resto. */
 async function look(client, gid, { fresh = true } = {}) {
   const m = memo.get(gid);
   if (!fresh && m && Date.now() - m.at < 30_000) return m.value;
@@ -62,6 +62,7 @@ async function look(client, gid, { fresh = true } = {}) {
     const r = rank(b);
     if (r.bits & CAN) value[r.top >= mine.top ? 'above' : 'below'].push(name);
   }
+  value.admin = !!(mine.bits & P.Administrator);
   value.ok = !value.above.length && !value.global.length;
   memo.set(gid, { at: Date.now(), value });
   return value;
