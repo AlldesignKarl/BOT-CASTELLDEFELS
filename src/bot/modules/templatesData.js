@@ -117,27 +117,19 @@ const BIZ_TICKETS = [
   ['direccion', '👑', 'Hablar con dirección', 'Quejas y temas privados', ALTA, true, 'Hola {user}. Este ticket solo lo ve dirección. Cuéntanos con tranquilidad.'],
 ];
 
-/** Plantilla para el servidor de soporte de una app o un bot. Mismas claves que negocio donde hacen lo mismo. */
+/** Plantilla para el servidor de soporte de una app o un bot. Corta a propósito: el dueño del bot no quiere decenas de canales. */
 const APP_ROLES = [
-  STAFF[0], STAFF[1], ['dirEje', '🧭 Coordinación', '#7C3AED', 'mod', true],
-  line('l_staff', 'EQUIPO'),
-  STAFF[2], STAFF[3], ['soporteP', '🦺 Soporte en prácticas', '#FFB347', null, true],
-  ['dev', '💻 Desarrollo', '#2D9C5A', null, true], ['disen', '🎨 Diseño', '#EC4899', null, true], ['trad', '🌐 Traducción', '#0EA5E9', null, true],
-  line('l_com', 'COMUNIDAD'),
-  ['premium', '💎 Premium', '#A855F7', null, true], ['partner', '🤝 Partner', '#38BDF8', null, true], ['duenoSv', '🏰 Dueño de servidor', '#F97316', null, true],
-  ['beta', '🧪 Beta tester', '#14B8A6', null, true], ['cazabugs', '🐞 Cazabugs', '#EF4444', null, false], ['ayudante', '⭐ Ayudante', '#FFB020', null, false],
-  ['verif', '✅ Verificado', '#22C55E', null, false],
-  line('l_avi', 'AVISOS'),
-  ['avNov', '🚀 Novedades', '#CBD5E1', null, false], ['avEst', '🟢 Estado del servicio', '#CBD5E1', null, false], ['avSor', '🎁 Sorteos', '#CBD5E1', null, false],
+  ...STAFF, ['dev', '💻 Desarrollo', '#2D9C5A', null, true],
+  ['premium', '💎 Premium', '#A855F7', null, true], ['partner', '🤝 Partner', '#38BDF8', null, true],
+  ['verif', '✅ Verificado', '#94A3B8', null, false], ['avNov', '🔔 Novedades', '#CBD5E1', null, false],
 ];
 const APP_TICKETS = [
   ['soporte', '🎧', 'Ayuda con la app', 'No sé cómo se hace o no me funciona', [], false, 'Hola {user}. Cuéntanos qué quieres hacer, en qué servidor te pasa y manda una captura. No mandes nunca contraseñas ni claves.'],
   ['errores', '🐞', 'Reportar un error', 'Algo falla y no debería', ['dev'], false, 'Hola {user}. Dinos qué hacías, qué esperabas y qué ha pasado. Una captura o un vídeo ayudan mucho.'],
-  ['apelar', '⚖️', 'Apelar una sanción', 'Creo que mi sanción es un error', ['dueno', 'admin', 'dirEje', 'mod'], true, 'Hola {user}. Dinos qué sanción apelas, cuándo te la pusieron y por qué crees que hay que quitarla. Si tienes pruebas, mándalas aquí.'],
+  ['apelar', '⚖️', 'Apelar una sanción', 'Creo que mi sanción es un error', ['dueno', 'admin', 'mod'], true, 'Hola {user}. Dinos qué sanción apelas, cuándo te la pusieron y por qué crees que hay que quitarla. Si tienes pruebas, mándalas aquí.'],
   ['premium', '💎', 'Premium y pagos', 'Activarlo, renovarlo o un problema con un pago', ['dueno', 'admin'], true, 'Hola {user}. Dinos qué servidor es y qué necesitas. No mandes nunca los datos de tu tarjeta.'],
   ['reportar', '🚨', 'Reportar a alguien', 'Un usuario, un bot o una estafa', ['mod'], false, 'Hola {user}. Dinos a quién reportas (con su ID si lo tienes), qué ha hecho y adjunta capturas.'],
-  ['alianzas', '🤝', 'Alianzas', 'Quiero colaborar con vosotros', ['dirEje'], false, 'Hola {user}. Háblanos de tu proyecto, cuánta gente sois y qué propones.'],
-  ['direccion', '👑', 'Hablar con dirección', 'Quejas y temas privados', ['dueno', 'admin'], true, 'Hola {user}. Este ticket solo lo ve dirección. Cuéntanos con tranquilidad.'],
+  ['alianzas', '🤝', 'Alianzas', 'Quiero colaborar con vosotros', ['dueno', 'admin'], true, 'Hola {user}. Háblanos de tu proyecto, cuánta gente sois y qué propones.'],
 ];
 
 const TEMPLATES = [
@@ -215,7 +207,7 @@ const TEMPLATES = [
   },
   {
     id: 'app', icon: '🤖', name: 'Soporte de apps', color: '#8B5CF6', scene: 'help',
-    desc: 'El servidor de soporte de tu bot, app o web: verificación, tickets, apelaciones, salas de voz con soporte, guías, estado y novedades.',
+    desc: 'El servidor de soporte de tu bot, app o web, con lo justo: verificación, tickets, apelaciones, soporte por voz, novedades y staff.',
     roles: APP_ROLES,
     style: { sep: '・', frame: '{e}═══『{}』═══{e}' },
     tickets: APP_TICKETS,
@@ -224,20 +216,14 @@ const TEMPLATES = [
       trapCat(1),
       { name: '🛬 BIENVENIDAS', ch: ['!🛬 bienvenidas|¿Quién acaba de aterrizar?', '!🛫 despedidas|Buen viaje a quien se va'] },
       { name: '✅ VERIFICACIÓN', ch: ['#✅ verificación'] },
-      { name: '🎫 TICKETS', ch: ['!🎫✨ abrir-ticket|Abre un ticket y te atiende el equipo', '!🧭 antes-de-abrir-ticket|Qué mirar antes y qué contar para que te ayuden rápido', '!⏰ horario-de-soporte'] },
-      { name: '⚖️ APELACIONES', ch: ['!⚖️ apelar-sanción|¿Crees que tu sanción es un error? Abre un ticket de «Apelar una sanción»', '!📕 info-sanciones|Qué se sanciona y con cuánto', '!🕊️ apelaciones-resueltas'] },
-      { name: '🎧 SOPORTE POR VOZ', ch: ['~🪑 Espera soporte', '^🎧 Soporte 1', '^🎧 Soporte 2', '^🎧 Soporte 3', '^💎 Soporte Premium', '^⚖️ Sala de apelaciones'] },
-      { name: '📢 INFORMACIÓN', ch: ['!📣 anuncios', '!📜 normas|Las reglas del servidor. Léelas antes de empezar', '!🔏 términos-y-privacidad', '!👥 nuestro-equipo|Quién es quién', '!🔗 enlaces|Web, panel y cómo añadir la app'] },
-      { name: '🤖 LA APP', ch: ['!🚀 novedades|Lo nuevo, y lo que viene', '!🛠️ actualizaciones|Qué cambia en cada versión', '!🟢 estado-del-servicio|Si todo funciona o hay una avería', '!🔮 próximamente', '#🕹️ prueba-los-comandos|Prueba aquí la app'] },
-      { name: '📚 AYUDA', ch: ['!📖 guías|Cómo usarla, paso a paso', '!❓ preguntas-frecuentes', '#🙋 dudas|Pregunta lo que quieras', '#⚙️ ayuda-configuración|Dejarla a punto en tu servidor', '#🐞 reportar-errores|Qué ha pasado, cuándo, y una captura'] },
-      { name: '⭐ OPINIONES', ch: ['#⭐ opiniones|Cuenta qué tal tu experiencia', '#💡 sugerencias', '!📊 encuestas|Vota y decide', '!🎁 sorteos'] },
-      { name: '💬 COMUNIDAD', ch: ['#💬 general', '#👋 preséntate', '#🏰 enseña-tu-servidor', '#🌐 english-chat|For English speakers', '#😂 memes', '~🛋️ Sala de estar', '~🎵 Música', '~🎮 Jugando'] },
-      { name: '🤝 ALIANZAS', ch: ['!📋 requisitos-alianzas', '!🤝 alianzas', '!📝 plantilla-alianzas|El mensaje que tiene que publicar el otro servidor'] },
-      { name: '💎 ZONA PREMIUM', see: ['premium', 'soporte'], ch: ['!💎 ventajas-premium', '#🥂 chat-premium', '~💎 Sala Premium'] },
-      { name: '🧪 BETA TESTERS', see: ['beta', 'dev'], ch: ['!📌 qué-probar||dev', '#🧪 pruebas', '#🐛 fallos-encontrados', '~🧪 Sala de pruebas'] },
-      { name: '💻 DESARROLLO', see: ['dev', 'disen', 'trad'], ch: ['#📋 tareas|Qué hay que hacer y quién lo lleva', '#💻 chat-desarrollo', '#🔥 errores-por-arreglar', '#🎨 diseño', '#🌐 traducciones', '~💻 Sala de desarrollo'] },
-      { ...staffCat('#🕊️ revisar-apelaciones', '#💬 respuestas-rápidas|Textos listos para contestar', '#🎓 formación|Guías para quien empieza'), see: ['dirEje', 'mod', 'soporte', 'soporteP'] },
-      { name: '📡 REGISTROS', see: ['dirEje', 'mod'], ch: ['!🗂️ registros|ASTRIX apunta aquí lo que pasa en el servidor', '!🔨 registro-moderación|Baneos, expulsiones y mensajes bloqueados', '!🚪 entradas-y-salidas', '!🎫 registro-tickets|Tickets cerrados, con su conversación', '!🔊 registro-voz|Quién entra y sale de los canales de voz', '!🚨 alertas-seguridad|Avisos de seguridad de ASTRIX'] },
+      { name: '🎫 TICKETS', ch: ['!🎫✨ abrir-ticket|Abre un ticket y te atiende el equipo'] },
+      { name: '⚖️ APELACIONES', ch: ['!⚖️ apelar-sanción|¿Crees que tu sanción es un error? Abre un ticket de «Apelar una sanción»', '!📕 info-sanciones|Qué se sanciona y con cuánto'] },
+      { name: '🎧 SOPORTE POR VOZ', ch: ['~🪑 Espera soporte', '^🎧 Soporte 1', '^🎧 Soporte 2'] },
+      { name: '📢 INFORMACIÓN', ch: ['!📣 anuncios', '!📜 normas|Las reglas del servidor. Léelas antes de empezar', '!🚀 novedades|Lo nuevo, y lo que cambia en cada versión', '!🟢 estado-del-servicio|Si todo funciona o hay una avería', '!🔗 enlaces|Web, panel y cómo añadir la app'] },
+      { name: '📚 AYUDA', ch: ['!📖 guías|Cómo usarla, paso a paso', '#🙋 dudas|Pregunta lo que quieras', '#🐞 reportar-errores|Qué ha pasado, cuándo, y una captura'] },
+      { name: '💬 COMUNIDAD', ch: ['#💬 general', '#💡 sugerencias', '#🕹️ prueba-los-comandos|Prueba aquí la app', '~🛋️ Sala de estar'] },
+      { name: '🔒 STAFF', see: ['mod', 'soporte', 'dev'], ch: ['!📌 avisos-staff|Avisos de la administración para el equipo', '#🔨 chat-staff', '~🎙️ Reunión staff'] },
+      { name: '📡 REGISTROS', see: ['mod'], ch: ['!🗂️ registros|ASTRIX apunta aquí lo que pasa en el servidor', '!🎫 registro-tickets|Tickets cerrados, con su conversación', '!🚨 alertas-seguridad|Avisos de seguridad de ASTRIX'] },
     ],
   },
   {
