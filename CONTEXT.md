@@ -4,7 +4,7 @@ Referencia principal del proyecto. Se actualiza al terminar cada trabajo y tras 
 Repo público: aquí no van datos privados.
 
 ## CURRENT_STATE
-**Fecha:** 2026-12-31 · **Último cambio de código publicado:** páginas para buscadores, «Dar a conocer» e imágenes nuevas (el commit que trae esta línea) · **Sin subir:** nada
+**Fecha:** 2027-01-01 · **Último cambio de código publicado:** páginas para buscadores, «Dar a conocer» e imágenes nuevas (el commit que trae esta línea) · **Sin subir:** nada
 
 **Funciona y está publicado:** todo lo de «Funcionalidades». Las pruebas son contra un Discord simulado; en Discord real lo confirma el usuario.
 
@@ -67,7 +67,7 @@ Repo público: aquí no van datos privados.
 
 **Problemas conocidos**
 - **Vercel paró la web del 2026-12-27 al 28** por pasarse de memoria reservada (387 de 360 GB-h; cuenta el tiempo encendida, a 2 GB). El usuario aceptó la reactivación el 2026-12-28 (~12:29 UTC): límites ×3 durante 30 días, **una sola vez**. Hay que mudarse antes del 27 de enero de 2027, o caber en 360; mirar la página de uso a los pocos días. Causa medida: tras cada consulta a la base de datos la función seguía encendida 59 s por el cierre lento de la conexión (`idleTimeoutMillis` + `attachDatabasePool`); ahora 3 s. No volver a subirlo en Vercel. Para gastar menos, lo que es igual para todos (diseño, letras, imágenes, GIF) sale con `Vercel-CDN-Cache-Control` y Vercel lo guarda hasta la próxima publicación (`SHARED` en `server.js`): comprobado en Vercel (`x-vercel-cache: HIT`).
-- Crecer (mirado en la ayuda de Discord el 2026-12-31): para pasar de 100 servidores hay que verificar la aplicación (Developer Portal → App Verification; la aplicación en un equipo y el dueño del equipo verifica su identidad con Stripe). Desde junio de 2026 los permisos especiales (intents) se revisan al llegar a 10.000 usuarios distintos, no por servidores. Verificada, se puede activar «Discovery» y salir en el buscador de aplicaciones de Discord.
+- Crecer: ASTRIX está **verificada por Discord** y pertenece a un equipo desde el 2027-01-01 (se mira sin clave en `https://discord.com/api/v10/applications/<id>/rpc` → `is_verified`), así que puede pasar de 100 servidores. Desde junio de 2026 los permisos especiales (intents) se revisan al llegar a 10.000 usuarios distintos, no por servidores: Discord avisa al dueño y hay 90 días para pedirlos. Falta «Discovery» (`is_discoverable: false`): se activa en el portal para salir en el buscador de aplicaciones.
 - Discord limita la creación de roles por servidor (unos 250 en 48 h según la comunidad, no es oficial). No se puede saltar: no borrar y volver a montar la plantilla varias veces.
 - Wispbyte gratis exige iniciar sesión cada 14 días. Si el bot 24 h se apaga, Vercel hace las revisiones cada minuto.
 - Las pruebas no están en el repo: se pierden al cerrarse la sesión (ver «Pruebas»).
