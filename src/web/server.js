@@ -1773,6 +1773,12 @@ function createApp() {
     console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) cambió la mente en ${req.guild.id}: ${Object.keys(patch).join(', ')}`);
     return { security: maskModule('security', security), view: await mindView(req) };
   }));
+  api.post('/guilds/:guildId/mind/inspect', writeLimit, rateLimit({ windowMs: 60_000, limit: 5, message: { error: 'Has pedido varias investigaciones seguidas. Espera un minuto.' } }), guildAccess, onlySecurity, safely(async (req) => {
+    await discord.ensureUser().catch(() => {});
+    const c = await mind.inspect(discord.getRestClient(), req.guild, getConfig(req.guild.id), cleanId(req.body?.id), req.session.user.globalName || req.session.user.username);
+    console.log(`[panel] ${req.session.user.username} (${req.session.user.id}) pidió investigar a alguien en ${req.guild.id} (${c.by}, ${c.ms} ms${c.aiError ? `, ${c.aiError}` : ''})`);
+    return { id: c.id, view: await mindView(req) };
+  }));
   api.post('/guilds/:guildId/mind/forget', writeLimit, guildAccess, onlySecurity, safely(async (req) => { await mind.forget(req.guild.id); return mindView(req); }));
   api.post('/guilds/:guildId/security-scan/fix', writeLimit, guildAccess, async (req, res) => {
     if (!guard.canEditSecurity(getConfig(req.guild.id), req.session.user.id, req.guild.ownerId)
@@ -1896,7 +1902,7 @@ function createApp() {
     }
     try {
       const list = await req.guild.client.rest.get(Routes.guildMembersSearch(req.guild.id), { query: new URLSearchParams({ query: q, limit: '10' }) });
-      return res.json({ results: list.filter((m) => !m.user.bot).map((m) => ({ id: m.user.id, name: m.nick || m.user.global_name || m.user.username, username: m.user.username, avatar: avatarOf(m.user), inGuild: true })) });
+      return res.json({ results: list.filter((m) => req.query.bots === '1' || !m.user.bot).map((m) => ({ id: m.user.id, name: m.nick || m.user.global_name || m.user.username, username: m.user.username, avatar: avatarOf(m.user), inGuild: true })) });
     } catch (err) {
       return res.status(502).json({ error: 'Discord no ha dejado buscar ahora. Prueba con su ID (clic derecho en la persona → Copiar ID).' });
     }

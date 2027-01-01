@@ -69,6 +69,7 @@
 
   const POWER = [['avisar', 'Solo avisar', 'Os lo cuenta y decidís vosotros.'], ['frenar', 'Frenar', 'Quita el poder o aísla. Se deshace con un botón.'], ['total', 'Total', 'Además expulsa o banea si ha contado daños.']];
   const SENSE = [['calm', 'Tranquila'], ['normal', 'Normal'], ['alert', 'Muy atenta']];
+  const ASKED = { normal: 'ok', nada: 'half', raro: 'half', ataque: 'bad' };
   const TONE = { nada: 'ok', vigilar: 'half', avisar: 'half', aislar: 'bad', frenar: 'bad', expulsar: 'bad', banear: 'bad' };
 
   async function page(main, ctx) {
@@ -89,9 +90,46 @@
       const num = (n, label) => h('div.mind-num', h('b', { translate: 'no' }, Number(n || 0).toLocaleString('es-ES')), h('span', label));
       const top = h('section.mind-top',
         net(h, v.people, { calm, on: v.on, live: v.on }),
-        h('div.mind-state', h(`span.mind-pill.${state[0]}`, h('i'), h('span', state[1])), h('span.mind-pill', icon(v.ai ? 'ai' : 'mente'), h('span', v.ai ? 'Investiga con IA' : 'Con sus reglas'))),
+        h('div.mind-state', h(`span.mind-pill.${state[0]}`, h('i'), h('span', state[1])), v.canTouch ? h('button.mind-pill.mind-go', { type: 'button', onclick: () => ask() }, icon(v.ai ? 'ai' : 'mente'), h('span', v.ai ? 'Investigar con IA' : 'Investigar a alguien'))
+          : h('span.mind-pill', icon(v.ai ? 'ai' : 'mente'), h('span', v.ai ? 'Con IA' : 'Con sus reglas'))),
         h('div.mind-nums', num(v.seen, 'acciones vistas'), num(v.people.length, 'conoce'), num(v.odd, 'investigadas'), num(v.acted, 'veces que actuó')));
       hold.replaceChildren(top, ...notice(), h('div.mind-cols', h('div', feed()), h('div', control(), lessons())), people());
+    }
+
+    /** Investigar a mano: eliges a alguien, lo mira en el momento y lo cuenta. No castiga a nadie. */
+    function ask(who) {
+      const body = h('div.mind-ask'); let closed = false; let run = 0;
+      modal(T('Investigar a alguien'), [body], { info: true, okText: 'Cerrar' }).then(() => { closed = true; });
+      const face = (u) => { const a = h('div.avatar', { 'aria-hidden': 'true' }, (u.name || '?')[0].toUpperCase()); if (u.avatar) { const im = h('img', { src: u.avatar, alt: '' }); im.addEventListener('load', () => a.replaceChildren(im)); } return a; };
+      const row = (u, sub) => h('button.mind-pick', { type: 'button', onclick: () => go1(u) }, face(u), h('span.grow', h('b', { translate: 'no' }, u.name || u.id), sub), icon('mente'));
+      const pick = () => {
+        const find = h('input.input', { type: 'text', maxlength: 60, autocomplete: 'off', placeholder: 'Nombre de la persona o del bot, o su ID', 'aria-label': 'Buscar a quién investigar' }); const out = h('div.mind-picks'); let timer; let seq = 0;
+        const known = () => out.replaceChildren(...(v.people.length ? [h('small.mind-hint', 'Los que más cosas hacen en tu servidor'), ...v.people.slice(0, 6).map((p) => row({ id: p.uid, name: p.name }, h('small', p.top.map((x, i) => [i ? ', ' : null, h('span', x)]))))] : [h('small.mind-hint', 'Escribe un nombre para buscarlo en tu servidor.')]));
+        const search = async () => {
+          const q = find.value.trim(); const n = ++seq; if (q.length < 2) { known(); return; }
+          try {
+            const r = await api('GET', `/guilds/${gid}/team/search?bots=1&q=${encodeURIComponent(q)}`); if (n !== seq) return;
+            out.replaceChildren(...(r.results.length ? r.results.slice(0, 6).map((u) => row(u, h('small', { translate: 'no' }, u.username ? `@${u.username}` : u.id))) : [h('small.mind-hint', r.hint || 'No sale nadie con ese nombre. Prueba con su ID (clic derecho en la persona → Copiar ID).')]));
+          } catch (e) { if (n === seq) out.replaceChildren(h('small.mind-hint', e.message)); }
+        };
+        find.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 350); });
+        find.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); search(); } });
+        known(); body.replaceChildren(h('p', v.ai ? 'Elige a una persona o a un bot. La IA mira qué ha hecho, sus roles, sus mensajes y sus sanciones, y te cuenta lo que ve.' : 'Elige a una persona o a un bot. Miro qué ha hecho, sus roles y sus sanciones, y te cuento lo que veo.'), h('small.mind-hint', 'Solo investiga: no castiga a nadie.'), find, out); find.focus();
+      };
+      const go1 = async (u) => {
+        const mine = ++run; const core = main.querySelector('.mind-core'); core?.classList.add('busy');
+        body.replaceChildren(h('div.mind-wait', { role: 'status' }, h('span.spin'), h('div', h('b', { translate: 'no' }, u.name || u.id), h('p', 'Investigando… puede tardar hasta 40 segundos.'))));
+        try {
+          const r = await api('POST', `${base}/inspect`, { id: u.id }); v = r.view; if (hold.isConnected) paint();
+          if (closed || mine !== run) { toast('Investigación terminada'); return; }
+          const c = v.cases.find((x) => x.id === r.id);
+          body.replaceChildren(one(c), h('div.mind-again', h('button.btn.sm', { type: 'button', onclick: pick }, 'Investigar a otra persona')));
+        } catch (err) {
+          core?.classList.remove('busy'); if (closed || mine !== run) { toast(err.message, 'error'); return; }
+          body.replaceChildren(h('p', err.message), h('div.mind-again', h('button.btn.sm', { type: 'button', onclick: pick }, 'Volver')));
+        }
+      };
+      if (who) go1(who); else pick();
     }
 
     function notice() {
@@ -117,11 +155,12 @@
       const vote = async (e, good) => {
         try { const r = await busy(e.currentTarget, () => api('POST', `${base}/case`, { id: c.id, good })); v = r.view; toast(r.undone || (good ? 'Apuntado: acertó.' : 'Aprendido: eso es normal en esta persona.')); paint(); } catch (err) { toast(err.message, 'error'); }
       };
-      return h(`article.mind-case.${c.ok ? TONE[c.action] : 'half'}`,
+      return h(`article.mind-case.${c.ask ? ASKED[c.verdict] : c.ok ? TONE[c.action] : 'half'}`,
         h('header', h('b', { translate: 'no' }, c.name), c.bot ? h('span.mind-bot', 'BOT') : null, h('time', fmtDate(c.t))),
-        step('see', 'He visto', [h('p', c.what.map((x, i) => [i ? ', ' : null, h('span', x)]), c.what.length ? null : 'Actividad rara'), ...c.clues.map((x) => h('p.dim', x.text))]),
+        c.ask ? h('p.mind-by', icon('mente'), h('span', `Lo pidió ${c.ask}`)) : null,
+        step('see', 'He visto', [h('p', c.what.map((x, i) => [i ? ', ' : null, h('span', x)]), c.what.length ? null : c.ask ? 'Nada especial en la última media hora' : 'Actividad rara'), ...c.clues.map((x) => h('p.dim', x.text))]),
         step('look', 'He mirado', c.looked),
-        step('think', 'He pensado', [...c.thoughts, h('p', h('span', c.verdictText), c.sure ? h('em', { translate: 'no' }, `${c.sure} %`) : null), c.why ? h('p', { translate: 'no' }, c.why) : null]),
+        step('think', 'He pensado', [...c.thoughts, h('p', h('span', c.verdictText), c.sure ? h('em', { translate: 'no' }, `${c.sure} %`) : null), c.why ? h('p', { translate: 'no' }, c.why) : null, c.ask && c.aiError ? h('p.dim', c.aiError === 'daily' ? 'La IA ha llegado a su límite de hoy, así que he usado mis reglas.' : 'La IA no ha contestado a tiempo, así que he usado mis reglas.') : null]),
         did ? step('do', 'He decidido', [did, c.back ? (c.back === 1 ? 'He recuperado 1 cosa que había borrado' : `He recuperado ${c.back} cosas que había borrado`) : null]) : null,
         c.state ? h(`footer.said.${c.state}`, icon(c.state === 'bien' ? 'check' : 'undo'), h('span', c.state === 'bien' ? 'Acertó' : c.undo ? 'Se equivocó: deshecho' : 'Era normal'), h('small', { translate: 'no' }, c.said))
           : v.canTouch && !c.after ? h('footer', h('button.btn.sm', { type: 'button', onclick: (e) => vote(e, true) }, icon('check'), 'Acertó'), h('button.btn.sm', { type: 'button', onclick: (e) => vote(e, false) }, icon('undo'), c.undo ? 'Se equivoca: deshacer' : 'Es normal')) : null);
@@ -160,7 +199,8 @@
         return h('div.mind-who', h('header', h('b', { translate: 'no' }, p.name), tag ? h(`span.sim-tag.${tag[0]}`, tag[1]) : null),
           h('div.mind-hours', { role: 'img', 'aria-label': 'Horas a las que trabaja' }, p.hours.map((n, i) => h('i', { title: `${i}:00 · ${n}`, style: `--v:${(n / max).toFixed(2)}`, class: n ? 'on' : '' }))),
           h('div.mind-axis', { translate: 'no', 'aria-hidden': 'true' }, ['0', '6', '12', '18', '23'].map((x) => h('span', x))),
-          h('p', p.top.map((x, i) => [i ? ', ' : null, h('span', x)])));
+          h('p', p.top.map((x, i) => [i ? ', ' : null, h('span', x)])),
+          v.canTouch ? h('button.btn.sm', { type: 'button', 'aria-label': `Investigar a ${p.name}`, onclick: () => ask({ id: p.uid, name: p.name }) }, icon(v.ai ? 'ai' : 'mente'), 'Investigar') : null);
       })));
       return card;
     }
