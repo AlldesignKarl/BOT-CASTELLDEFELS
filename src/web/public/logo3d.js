@@ -126,6 +126,10 @@ void main(){vec3 n=normalize(N);vec3 v=normalize(vec3(0.,0.,Z)-W);vec3 c;vec3 e;
   const DV = 'attribute vec4 p;uniform mat3 R;uniform vec4 C;uniform float T;uniform float S;varying float a;void main(){float w=p.x+T*p.w;vec3 q=vec3(cos(w)*p.y,p.z,sin(w)*p.y);q=vec3(q.x*.906-q.y*.423,q.x*.423+q.y*.906,q.z);q=R*q;float z=C.w-q.z;gl_Position=vec4(q.x*C.x,(q.y+C.y)*C.x,((z-2.)/C.w-.5)*z,z);a=.35+.65*fract(p.x*7.3);gl_PointSize=S*(2.4+5.*fract(p.x*3.7))/z*4.;}';
   const DF = 'precision mediump float;varying float a;void main(){float d=length(gl_PointCoord-.5);float k=smoothstep(.5,.0,d);k*=k*a;gl_FragColor=vec4(vec3(.88)*k,k);}';
 
+  // Si el equipo no llega a dibujarlo fluido, baja solo: [definición, 1 de cada N fotogramas]. Se recuerda entre páginas.
+  const LEVELS = [[1, 1], [.72, 1], [.6, 2], [.5, 3]];
+  let level = 0;
+
   function mount(box, { still = false } = {}) {
     const cv = document.createElement('canvas');
     cv.className = 's-canvas';
@@ -175,7 +179,7 @@ void main(){vec3 n=normalize(N);vec3 v=normalize(vec3(0.,0.,Z)-W);vec3 c;vec3 e;
     const quad = (pr, tx, x, y) => { gl.useProgram(pr.p); gl.bindTexture(gl.TEXTURE_2D, tx); gl.uniform1i(pr.u('s'), 0); gl.uniform2f(pr.u('d'), x, y); attr(0, buf.quad, 2); gl.drawArrays(gl.TRIANGLES, 0, 3); };
 
     let W = 0;
-    const size = () => { const px = Math.round(Math.min(cv.clientWidth || 400, 640) * Math.min(window.devicePixelRatio || 1, 2)); if (px !== W) { W = px; cv.width = px; cv.height = px; } };
+    const size = () => { const px = Math.round(Math.min(cv.clientWidth || 400, 640) * Math.min(window.devicePixelRatio || 1, 2) * (still ? 1 : LEVELS[level][0])); if (px !== W) { W = px; cv.width = px; cv.height = px; } };
     const st = { yaw: 0, pitch: 0, mx: 0, my: 0, drag: null, spin: 0, vel: 0, on: true, seen: true, dead: false, t0: performance.now() };
     const draw = (now) => {
       size();
@@ -200,12 +204,28 @@ void main(){vec3 n=normalize(N);vec3 v=normalize(vec3(0.,0.,Z)-W);vec3 c;vec3 e;
       quad(mix, targets[0].tx, 1.75 * e, 0);
     };
 
-    let raf = 0;
+    let raf = 0, prev = 0, skip = 0, sum = -1400, count = 0;
+    const pace = (now) => { // mide el ritmo de la página cada 0,8 s (pasada la entrada) y, si no llega a 48 por segundo, baja
+      const dt = now - prev; prev = now;
+      if (dt <= 0 || dt > 250) { count = 0; sum = Math.min(sum, 0); return; } // venía de estar parado
+      if ((sum += dt) <= 0) return;
+      count++;
+      if (sum < 800) return;
+      const fps = (count * 1000) / sum;
+      if (fps < 48 && level < LEVELS.length - 1) {
+        level = Math.min(LEVELS.length - 1, level + (fps < 32 ? 2 : 1));
+        if (level > 1) document.documentElement.classList.add('lite'); // los fondos de la portada se quedan quietos
+      }
+      count = 0; sum = -150;
+    };
     const loop = (now) => {
       raf = 0;
       if (!cv.isConnected) { destroy(); return; }
       if (st.dead || !st.on || !st.seen) return;
-      draw(now); if (!still) raf = requestAnimationFrame(loop);
+      if (still) { draw(now); return; }
+      pace(now);
+      if (++skip >= LEVELS[level][1]) { skip = 0; draw(now); }
+      raf = requestAnimationFrame(loop);
     };
     const wake = () => { if (!raf && !st.dead) raf = requestAnimationFrame(loop); };
     const move = (ev) => { if (st.drag) return; const r = cv.getBoundingClientRect(); st.mx = Math.max(-1, Math.min(1, (ev.clientX - r.left - r.width / 2) / (innerWidth / 2))); st.my = Math.max(-1, Math.min(1, (ev.clientY - r.top - r.height / 2) / (innerHeight / 2))); };
@@ -221,7 +241,7 @@ void main(){vec3 n=normalize(N);vec3 v=normalize(vec3(0.,0.,Z)-W);vec3 c;vec3 e;
     }
     document.addEventListener('visibilitychange', vis); addEventListener('resize', wake);
     box.append(cv); box.classList.add('is-3d'); io?.observe(cv); wake();
-    return { destroy, draw: (ms) => draw(st.t0 + ms), state: st };
+    return { destroy, draw: (ms) => draw(st.t0 + ms), state: st, get level() { return level; } };
   }
   window.AstrixLogo3D = { mount };
 })();

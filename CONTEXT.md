@@ -4,7 +4,7 @@ Referencia principal del proyecto. Se actualiza al terminar cada trabajo y tras 
 Repo público: aquí no van datos privados.
 
 ## CURRENT_STATE
-**Fecha:** 2027-01-01 · **Último cambio de código publicado:** botón «Investigar con IA» en «Mente de ASTRIX» (el commit que trae esta línea) · **Sin subir:** nada
+**Fecha:** 2027-01-01 · **Último cambio de código publicado:** la portada y el Resumen se adaptan a equipos flojos (el commit que trae esta línea) · **Sin subir:** nada
 
 **Funciona y está publicado:** todo lo de «Funcionalidades». Las pruebas son contra un Discord simulado; en Discord real lo confirma el usuario.
 
@@ -127,7 +127,7 @@ Node 22, CommonJS, discord.js 14, express 5, Postgres (Neon; PGlite en local y p
 - **Menú del panel:** `renderGuild` en `app.js`; iconos en `public/iconos.js` (`AstrixIcon(clave)`, dibujos de Lucide, licencia ISC: conservar el aviso). Una página o módulo nuevo necesita su icono ahí con su misma clave (si falta, sale un círculo). Estilos al final de `styles.css`.
 - **Bot Intelligence:** `intelRules` (reglas y nota, sin red), `intelHealth` (cómo funciona: respuestas, «pensando…», errores; en memoria, solo bot 24 h), `botIntel` (revisar, guardar, avisar, caché), `intelCards` (mensajes de Discord), `commands/botscan`, rutas `/guilds/:id/intel*`, `public/inteligencia.js`. Tablas `intel_bots` (ficha global), `intel_seen` (bot en cada servidor) e `intel_events` (historial, 365 días).
 - **Bot Finder:** `finderSources` (una entrada por fuente; las no disponibles, en `BLOCKED`), `finder` (reglas `read`, repetidas, IA, respuesta, historial), rutas `/creator/finder*`, `public/finder.js`. Tablas `finder_items` y `finder_runs`; ajustes en kv `finder:cfg`, estado por fuente `finder:st:<id>`, claves cifradas `finder:keys` (o `TAVILY_API_KEY`). Lo lanza el bot 24 h dentro de las tareas programadas (`processDue`, cada 3 a 24 h). Topes: 60 lecturas de IA y 30 búsquedas en «Toda la web» al día.
-- **Portada:** `renderLanding` en `app.js`, `public/logo3d.js` (WebGL sin librerías; si el navegador no puede, sale la imagen). Anuncio: `NEWS` en `app.js`; para uno nuevo, cambiar `id`, `until` y la lista.
+- **Portada:** `renderLanding` en `app.js`, `public/logo3d.js` (WebGL sin librerías; si el navegador no puede, sale la imagen). Mide el ritmo de la página y, si no llega a 48 fotogramas por segundo, baja la definición del logo, lo dibuja menos veces y deja quietos los fondos de la portada (clase `lite`); en equipos buenos no cambia nada. Anuncio: `NEWS` en `app.js`; para uno nuevo, cambiar `id`, `until` y la lista.
 - **Imágenes:** `src/bot/utils` (`bitmaps`: fondos que se sueltan solos y cola para dibujar de una en una; `scene`, `premium`, tarjetas `*Card`), escenas y fuentes en `assets`.
 
 ## Detalles que cuesta redescubrir

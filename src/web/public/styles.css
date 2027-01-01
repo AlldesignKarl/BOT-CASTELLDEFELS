@@ -1603,6 +1603,9 @@ h1, h2, h3 { color: #fff; }
   .news-logo { width: 140px; height: 124px; }
   .news-top { padding-inline: 18px; } .news ul { padding: 0 14px; } .news-foot { padding: 14px; } .news h2 { font-size: 26px; }
 }
+/* Equipos que no llegan a moverlo fluido (lo decide logo3d.js): mismo dibujo, pero quieto */
+.lite .x-wave, .lite .x-dust, .lite .x-ring, .lite .x-pill i { animation: none; } .lite .x-ring { transform: scale(.8); } .lite .x-ring:nth-of-type(2) { transform: scale(.55); } .lite .x-ring:nth-of-type(3) { transform: scale(1.05); }
+.lite .x-bar { backdrop-filter: none; -webkit-backdrop-filter: none; }
 @media (prefers-reduced-motion: reduce) { .x-wave, .x-dust, .x-ring, .x-pill i, .ls-dot, .news { animation: none !important; } .x-ring { transform: scale(.8); } .landing .reveal { opacity: 1; transform: none; } }
 /* Enlace a la web desde el menú del panel */
 /* Respuestas de un formulario */
