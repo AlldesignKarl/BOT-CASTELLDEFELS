@@ -155,6 +155,20 @@
       const vote = async (e, good) => {
         try { const r = await busy(e.currentTarget, () => api('POST', `${base}/case`, { id: c.id, good })); v = r.view; toast(r.undone || (good ? 'Apuntado: acertó.' : 'Aprendido: eso es normal en esta persona.')); paint(); } catch (err) { toast(err.message, 'error'); }
       };
+      // Una investigación pedida a mano también enseña: qué ha aprendido sola y lo que le diga el staff
+      const teach = () => {
+        const why = h('input.input', { type: 'text', maxlength: 200, placeholder: 'Por qué (opcional). Ejemplo: es quien ordena los canales', 'aria-label': 'Por qué' });
+        const say = async (e, good) => {
+          const card = e.currentTarget.closest('article');
+          try {
+            const r = await busy(e.currentTarget, () => api('POST', `${base}/case`, { id: c.id, good, note: why.value.trim() })); v = r.view; toast(r.undone || 'Aprendido: lo tendré en cuenta.');
+            const now = v.cases.find((x) => x.id === c.id); if (card?.closest('.mind-ask') && now) card.replaceWith(one(now)); paint();
+          } catch (err) { toast(err.message, 'error'); }
+        };
+        return h('footer.mind-teach', h('b', '¿Qué le enseñas?'), why, h('div', h('button.btn.sm', { type: 'button', onclick: (e) => say(e, false) }, icon('check'), 'Es de fiar'), h('button.btn.sm', { type: 'button', onclick: (e) => say(e, true) }, icon('warn'), 'Hay algo raro')));
+      };
+      const gained = !c.ask || c.learned === undefined ? null : typeof c.learned === 'number' ? (c.learned === 1 ? 'Una acción suya que no conocía' : `${c.learned} acciones suyas que no conocía`)
+        : { known: 'Ya conocía su forma de trabajar', none: 'No tiene acciones de staff de las que aprender, pero me acordaré de esta investigación', wait: 'Aún nada: espero a que me digas si es de fiar', off: 'Nada: la mente está apagada' }[c.learned];
       return h(`article.mind-case.${c.ask ? ASKED[c.verdict] : c.ok ? TONE[c.action] : 'half'}`,
         h('header', h('b', { translate: 'no' }, c.name), c.bot ? h('span.mind-bot', 'BOT') : null, h('time', fmtDate(c.t))),
         c.ask ? h('p.mind-by', icon('mente'), h('span', `Lo pidió ${c.ask}`)) : null,
@@ -162,7 +176,8 @@
         step('look', 'He mirado', c.looked),
         step('think', 'He pensado', [...c.thoughts, h('p', h('span', c.verdictText), c.sure ? h('em', { translate: 'no' }, `${c.sure} %`) : null), c.why ? h('p', { translate: 'no' }, c.why) : null, c.ask && c.aiError ? h('p.dim', c.aiError === 'daily' ? 'La IA ha llegado a su límite de hoy, así que he usado mis reglas.' : 'La IA no ha contestado a tiempo, así que he usado mis reglas.') : null]),
         did ? step('do', 'He decidido', [did, c.back ? (c.back === 1 ? 'He recuperado 1 cosa que había borrado' : `He recuperado ${c.back} cosas que había borrado`) : null]) : null,
-        c.state ? h(`footer.said.${c.state}`, icon(c.state === 'bien' ? 'check' : 'undo'), h('span', c.state === 'bien' ? 'Acertó' : c.undo ? 'Se equivocó: deshecho' : 'Era normal'), h('small', { translate: 'no' }, c.said))
+        gained ? step('do', 'He aprendido', [gained]) : null,
+        c.ask && !c.state ? (v.canTouch ? teach() : null) : c.state ? h(`footer.said.${c.ask ? (c.state === 'bien' ? 'mal' : 'bien') : c.state}`, icon(c.ask ? (c.state === 'bien' ? 'warn' : 'check') : c.state === 'bien' ? 'check' : 'undo'), h('span', c.ask ? (c.state === 'bien' ? 'Hay algo raro' : 'Es de fiar') : c.state === 'bien' ? 'Acertó' : c.undo ? 'Se equivocó: deshecho' : 'Era normal'), h('small', { translate: 'no' }, c.said))
           : v.canTouch && !c.after ? h('footer', h('button.btn.sm', { type: 'button', onclick: (e) => vote(e, true) }, icon('check'), 'Acertó'), h('button.btn.sm', { type: 'button', onclick: (e) => vote(e, false) }, icon('undo'), c.undo ? 'Se equivoca: deshacer' : 'Es normal')) : null);
     }
 
@@ -181,8 +196,8 @@
     }
 
     function lessons() {
-      const parts = (t) => { const m = /^(.*?) (no era normal|es algo normal en esta persona)$/.exec(t); return m ? [m[1].split(', ').map((x, i) => [i ? ', ' : null, h('span', x)]), ' ', h('span', m[2])] : h('span', t); };
-      const rows = v.lessons.map((l) => h(`li.${l.good ? 'ok' : 'no'}`, icon(l.good ? 'check' : 'undo'), h('span', h('b', { translate: 'no' }, l.nm), ' · ', parts(l.what))));
+      const parts = (t) => { const m = /^(.+?) (no era normal|es algo normal en esta persona)$/.exec(t); return m ? [m[1].split(', ').map((x, i) => [i ? ', ' : null, h('span', x)]), ' ', h('span', m[2])] : h('span', t); };
+      const rows = v.lessons.map((l) => h(`li.${l.good ? 'ok' : 'no'}`, icon(l.good ? 'check' : 'undo'), h('span', h('b', { translate: 'no' }, l.nm), ' · ', parts(l.what), l.note ? h('i', { translate: 'no' }, ` «${l.note}»`) : null)));
       const w = v.weights.map((x) => h('li', h('span', x.name), h(`em.${x.w > 1 ? 'up' : 'down'}`, x.w > 1 ? 'le hace más caso' : 'le hace menos caso')));
       return h('div.card.mind-card', h('div.card-head', h('div.grow', h('h3', 'Lo que ha aprendido de ti'), h('p', 'Dile si acierta y se irá afinando a tu servidor.'))),
         rows.length ? h('ul.mind-less', rows) : h('p.sim-none', 'Aún nada. Aprende cuando le dices si ha acertado.'), w.length ? h('ul.mind-w', w) : null,

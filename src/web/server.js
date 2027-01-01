@@ -1760,7 +1760,7 @@ function createApp() {
   const mindView = async (req) => ({ notes: getConfig(req.guild.id).security.mindNotes || '', ...(await mind.view(discord.getRestClient(), req.guild, getConfig(req.guild.id))), canTouch: !!(await canTouchSecurity(req)) });
   api.get('/guilds/:guildId/mind', guildAccess, safely(mindView));
   api.post('/guilds/:guildId/mind/case', writeLimit, guildAccess, onlySecurity, safely(async (req) => {
-    const r = await mind.feedback(discord.getRestClient(), req.guild, String(req.body?.id || '').slice(0, 20), req.body?.good === true, { name: req.session.user.global_name || req.session.user.username });
+    const r = await mind.feedback(discord.getRestClient(), req.guild, String(req.body?.id || '').slice(0, 20), req.body?.good === true, { name: req.session.user.globalName || req.session.user.username }, { note: String(req.body?.note || '').slice(0, 200), cfg: getConfig(req.guild.id) });
     return { undone: r.undone, view: await mindView(req) };
   }));
   api.post('/guilds/:guildId/mind/settings', writeLimit, guildAccess, onlySecurity, safely(async (req) => {
