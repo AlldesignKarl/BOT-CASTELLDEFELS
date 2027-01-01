@@ -894,7 +894,8 @@ select.input option, select.input optgroup { background: #1b1b1b; }
 @keyframes v6pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, .203); } 50% { box-shadow: 0 0 0 10px rgba(255, 255, 255, .); } }
 @keyframes v6marq { to { transform: translateX(-50%); } }
 @keyframes v6glow { 0%, 100% { transform: scale(1) translate(0, 0); } 50% { transform: scale(1.1) translate(20px, 14px); } }
-.main > * { animation: v6in .5s var(--ease) both; }
+/* «backwards» y no «both»: si el efecto se queda puesto, el navegador repinta la página entera en cada fotograma */
+.main > * { animation: v6in .5s var(--ease) backwards; }
 .main > *:nth-child(6) { animation-delay: .2s; } .main > *:nth-child(7) { animation-delay: .24s; }
 /* tarjetas que entran en cascada */
 .mods > *, .stats > *, .guilds > *, .hq-def > *, .tm-list > *, .hq-log li { animation: v6in .5s var(--ease) both; }
@@ -2255,6 +2256,10 @@ h1, h2, h3 { color: #fff; }
 /* ───────── Mente de ASTRIX (mente.js) ───────── */
 .mind-top { position: relative; border-radius: 24px; background: #000; border: 1px solid rgba(255, 255, 255, .1); overflow: hidden; margin-bottom: 16px; }
 .mind-net { position: relative; height: 460px; } .mind-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.mind-core { --c: 130, 130, 145; position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; opacity: .45; } .mind-core.on { opacity: 1; } .mind-core.live { --c: 168, 85, 247; }
+.mind-core > * { position: absolute; } .mind-core i { inset: -143px; border-radius: 50%; background: radial-gradient(circle closest-side, rgba(var(--c), .5) 26%, rgba(var(--c), 0)); }
+.mind-ring { left: -80px; top: -80px; width: 160px; height: 160px; } .mind-core.on .mind-ring { will-change: transform; animation: hqspin 16s linear infinite; }
+.mind-core span { left: -62px; top: -62px; width: 124px; height: 124px; border-radius: 50%; background: #000; display: grid; place-items: center; overflow: hidden; } .mind-core img { width: 92px; height: 92px; }
 .mind-tip { position: absolute; transform: translate(-50%, -100%); padding: 8px 12px; border-radius: 12px; background: #17171b; border: 1px solid rgba(255, 255, 255, .18); pointer-events: none; white-space: nowrap; font-size: 13px; }
 .mind-tip[hidden] { display: none; } .mind-tip b { display: block; } .mind-tip span { color: var(--muted); font-size: 12px; }
 .mind-state { position: absolute; top: 18px; left: 18px; right: 18px; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; }
