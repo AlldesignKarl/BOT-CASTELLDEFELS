@@ -48,7 +48,7 @@ async function ownAiReview(client) {
 function startScheduler(client) {
   // Aviso a Vercel cada minuto: mientras llegue, allí no se hacen las revisiones (ver modules/link.js)
   const v = version();
-  const info = () => ({ v, at: require('../where').self(), ...require('./modules/liveStats').gateway(client), guilds: client.guilds.cache.size, ping: Math.max(0, Math.round(client.ws.ping)), mem: Math.round(process.memoryUsage().rss / 1048576), up: Math.round(process.uptime()), cap: require('../together').memory(), pw: power.version(), off: power.isOff(), am: require('./modules/automodLive').report(), dm: welcome.dmReport([...client.guilds.cache.keys()]) });
+  const info = () => ({ v, at: require('../where').self(), ...require('./modules/liveStats').gateway(client), guilds: client.guilds.cache.size, ping: Math.max(0, Math.round(client.ws.ping)), mem: Math.round(process.memoryUsage().rss / 1048576), up: Math.round(process.uptime()), cap: require('../together').memory(), pw: power.version(), off: power.isOff(), am: require('./modules/automodLive').report(), dm: welcome.dmReport([...client.guilds.cache.keys()]), vq: require('./modules/verification').report([...client.guilds.cache.keys()]) });
   let beatAt = 0;
   const beat = async () => {
     beatAt = Date.now();

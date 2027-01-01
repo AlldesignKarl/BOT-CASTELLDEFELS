@@ -2817,6 +2817,7 @@
       mod.key === 'security' ? levelBox(G, (cfg) => { G.config.security = cfg; const y = window.scrollY; renderGuild(); window.scrollTo({ top: y }); }) : null,
       mod.key === 'security' && G.viewer?.canEditSecurity ? backupBox(G.guild.id) : null,
       mod.key === 'ai' ? aiBox(G.guild.id) : null,
+      mod.key === 'verification' ? questionsBox(G, () => { main.replaceChildren(); renderModule(main, mod); }) : null,
       mod.key === 'botIntel' ? window.AstrixIntel.home(intelCtx()) : null,
       mod.key === 'exams' ? window.AstrixNotas({ h, api, toast, busy, tile, imgOr, G, go, exams: G.config.exams, reload: () => { main.replaceChildren(); renderModule(main, mod); } }) : null,
     ]);
@@ -2901,6 +2902,44 @@
 
   // ───────── Escáner de seguridad: nota de 0 a 100 ─────────
   // ───────── IA de ASTRIX: estado, prueba y «Pregúntale a ASTRIX» ─────────
+  /** Verificación: dice si las preguntas por privado se mandan de verdad, qué falta, y lo arregla con un botón. */
+  function questionsBox(G, reload) {
+    const box = h('div.vq-box');
+    const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'hace un momento' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} d`; };
+    const run = (action, label, kind = '') => h(`button.btn.small${kind}`, { type: 'button', onclick: (e) => {
+      if (state.dirty) { toast('Guarda los cambios antes.', 'error'); return; }
+      busy(e.currentTarget, async () => {
+        const r = await act(action, {}).catch((err) => { if (!err.data?.access) toast(err.message, 'error'); return null; });
+        if (r?.config) { G.config.verification = r.config; reload(); } else load();
+      });
+    } }, label);
+    const draw = (s) => {
+      const on = s.enabled && s.mode === 'questions';
+      const bad = [];
+      if (on) {
+        if (s.review === 'none') bad.push('Falta el canal donde llegan las respuestas: sin él no se manda nada.');
+        if (s.review === 'gone') bad.push('El canal donde llegaban las respuestas ya no existe, o ASTRIX no lo ve.');
+        if (s.review === 'perm') bad.push('ASTRIX no puede escribir en el canal donde llegan las respuestas.');
+        if (!s.count) bad.push('No hay ninguna pregunta escrita.');
+        if (!s.dm) bad.push('«Mandar las preguntas por privado» está apagado: salen en el propio servidor.');
+        if (['none', 'gone'].includes(s.panel)) bad.push('No hay canal elegido para el botón de verificación: elígelo abajo, guarda y pulsa «Publicar panel de verificación».');
+        if (!s.role) bad.push('No hay ningún rol elegido para dar al aceptar.');
+      }
+      const fix = on && (['none', 'gone'].includes(s.review) || !s.count || !s.dm);
+      const last = on && s.last ? (s.last.why === null ? `Último envío: llegó, ${ago(s.last.at)}.` : s.last.why === 'privados cerrados' ? `Último envío, ${ago(s.last.at)}: esa persona tenía los privados cerrados y las preguntas le salieron en el servidor.`
+        : s.last.why === 'sin canal' ? `Último intento, ${ago(s.last.at)}: no se mandó porque faltaba el canal de las respuestas.` : `Último intento, ${ago(s.last.at)}: Discord no dejó mandarlo.`) : null;
+      const [tone, icon, title] = !on ? ['warn', '✉️', 'Las preguntas por privado están apagadas'] : bad.length ? ['warn', '⚠️', 'Las preguntas por privado no están listas'] : ['ok', '✅', 'Las preguntas por privado están encendidas'];
+      box.replaceChildren(h(`div.callout.${tone}`, h('div.callout-icon', icon), h('div.grow', h('b', title),
+        on ? null : h('p', s.enabled ? 'Ahora la gente se verifica sin preguntas. Las que hay escritas abajo no se mandan hasta que las enciendas.' : 'La verificación está desactivada.'),
+        bad.map((t) => h('p', t)),
+        on && !bad.length ? h('p', 'Le llegan a cada persona cuando pulsa el botón de verificación.') : null, last ? h('p', last) : null,
+        h('div.vq-act', !on ? run('setup-questions', '✉️ Encender las preguntas', '.primary') : fix ? run('setup-questions', '🛠️ Arreglarlo', '.primary') : null, run('test-questions', '✉️ Mandarme las preguntas')))));
+    };
+    const load = () => api('GET', `/guilds/${G.guild.id}/verify-status`).then(draw).catch((err) => box.replaceChildren(h('div.help', err.message)));
+    load();
+    return box;
+  }
+
   function aiBox(guildId) {
     const status = h('div.ai-status', h('div.help', 'Comprobando la IA…'));
     const out = h('div.ai-answer.hidden');

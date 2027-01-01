@@ -1,8 +1,8 @@
 const crypto = require('crypto');
-const { AttachmentBuilder, ButtonStyle, MessageFlags } = require('discord.js');
+const { AttachmentBuilder, ButtonStyle, MessageFlags, PermissionFlagsBits: P, Routes } = require('discord.js');
 const db = require('../../database');
 const brand = require('../../brand');
-const { getConfig, modules } = require('../../config');
+const { getConfig, modules, setModule, peek } = require('../../config');
 const { makeEmbed, fill, userVars, reply, respond } = require('../utils/embeds');
 const {
   getTextChannel, buildModal, getModalValue, button, linkButton, row, sendLog, dm,
@@ -288,22 +288,106 @@ function introPayload(guild, cfg) {
 async function startQuestions(interaction, cfg) {
   const c = cfg.verification;
   const { guild, user } = interaction;
-  if (!c.reviewChannel) return reply.error(interaction, 'El staff aún no ha elegido el canal donde llegan las solicitudes. Avisa a un administrador.');
+  // Discord solo espera 3 segundos: se contesta ya y luego se abre el privado, aunque tarde
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  if (!c.reviewChannel) {
+    await noteLast(guild.id, 'sin canal');
+    return reply.error(interaction, 'El staff aún no ha elegido el canal donde llegan las solicitudes. Avisa a un administrador.');
+  }
   if (!questionList(c).length) return reply.error(interaction, 'No hay preguntas configuradas. Avisa a un administrador.');
   const blocked = await applicationBlock(guild.id, user.id);
   if (blocked) return reply.info(interaction, blocked);
   const intro = introPayload(guild, cfg);
   if (c.dmQuestions) {
-    const sent = await user.send(intro).catch(() => null);
+    const { sent } = await sendQuestions(user, intro, guild.id);
     if (sent) {
       return respond(interaction, {
         embeds: [makeEmbed(cfg, { title: '📩 Mira tus mensajes privados', description: 'Te he enviado las preguntas por privado. Cuando las termines, se revisarán.', color: '#22C55E', footer: false })],
         components: [row(linkButton(`https://discord.com/channels/@me/${sent.channelId}`, 'Ir a las preguntas', '📨'))],
       });
     }
-    return respond(interaction, { ...intro, content: '🔒 Tienes los **mensajes privados cerrados**, así que puedes responder aquí mismo (solo lo ves tú):' });
+    return respond(interaction, { ...intro, content: '🔒 No te puedo escribir por privado (suele ser porque tienes los **mensajes privados cerrados**), así que puedes responder aquí mismo (solo lo ves tú):' });
   }
   return respond(interaction, intro);
+}
+
+// Cómo fue el último envío: por servidor (para el panel) y en total (para /api/health, sin datos de nadie)
+const lastKey = (gid) => `vqlast:${gid}`;
+async function noteLast(gid, why = null) {
+  const at = Date.now();
+  await Promise.all([db.kvSet(lastKey(gid), { at, why }, 30 * 86_400_000), db.kvSet('vqlast', { at, why }, 30 * 86_400_000)]).catch(() => {});
+}
+
+/** Manda las preguntas por privado. Si no se puede, devuelve el motivo tal como lo da Discord. */
+async function sendQuestions(user, payload, gid) {
+  let why = null;
+  const sent = await user.send(payload).catch((e) => {
+    why = e?.code === 50007 ? 'privados cerrados' : `error ${e?.code || e?.status || e?.name || ''}`.trim();
+    if (e?.code !== 50007) console.error('[verificacion] preguntas', e?.code || '', e?.message);
+    return null;
+  });
+  await noteLast(gid, why);
+  return { sent, why };
+}
+
+/** Por qué ASTRIX no puede escribir en un canal (null si puede). */
+async function channelWhy(guild, id) {
+  if (!id) return 'none';
+  const ch = await getTextChannel(guild, id);
+  if (!ch) return 'gone';
+  const me = guild.members.me || await guild.members.fetchMe().catch(() => null);
+  const can = me && ch.permissionsFor(me);
+  return !can || can.has([P.ViewChannel, P.SendMessages, P.EmbedLinks]) ? null : 'perm';
+}
+
+/** Estado de las preguntas por privado, para el panel: si se mandan y, si no, qué falta. */
+async function questionsStatus(guild) {
+  const c = getConfig(guild.id).verification;
+  const [panel, review, last] = await Promise.all([channelWhy(guild, c.channel), channelWhy(guild, c.reviewChannel), db.kvGet(lastKey(guild.id))]);
+  return {
+    enabled: !!c.enabled, mode: c.captcha, dm: !!c.dmQuestions, count: questionList(c).length, panel, review,
+    role: (c.verifiedRoles || []).some((id) => guild.roles.cache.has(id)) || !!c.unverifiedRole, last: last || null,
+  };
+}
+
+/** Deja las preguntas funcionando: las enciende y, si falta el canal de las respuestas, crea uno que solo ve el equipo. */
+async function setupQuestions(guild) {
+  const cfg = getConfig(guild.id);
+  const c = cfg.verification;
+  const next = { ...c, enabled: true, captcha: 'questions', dmQuestions: true };
+  if (!questionList(c).length) next.questions = modules.find((m) => m.key === 'verification').fields.find((f) => f.key === 'questions').default;
+  let made = null;
+  if (['none', 'gone'].includes(await channelWhy(guild, c.reviewChannel))) {
+    const see = (c.reviewRoles || []).length ? c.reviewRoles : [...(cfg.general.fundacionRoles || []), ...(cfg.general.adminRoles || []), ...(cfg.general.staffRoles || [])];
+    const staff = [...new Set(see)].filter((id) => id !== guild.id && guild.roles.cache.has(id)).slice(0, 20);
+    const ch = await guild.client.rest.post(Routes.guildChannels(guild.id), { reason: 'Respuestas de la verificación', body: {
+      type: 0, name: '📥・respuestas-verificacion', topic: 'Aquí llegan las respuestas de quien se verifica. Solo lo ve el equipo.',
+      permission_overwrites: [
+        { id: guild.id, type: 0, allow: '0', deny: String(P.ViewChannel) },
+        ...staff.map((id) => ({ id, type: 0, allow: String(P.ViewChannel | P.ReadMessageHistory), deny: '0' })),
+        { id: guild.client.user.id, type: 1, allow: String(P.ViewChannel | P.SendMessages | P.EmbedLinks | P.AttachFiles | P.ReadMessageHistory), deny: '0' },
+      ],
+    } });
+    next.reviewChannel = ch.id;
+    made = ch.name;
+  }
+  return { made, config: await setModule(guild.id, 'verification', next) };
+}
+
+/** Le manda las preguntas a quien está en el panel, tal como le llegan a la gente. */
+async function testQuestions(user, guild) {
+  const cfg = getConfig(guild.id);
+  if (!questionList(cfg.verification).length) throw new Error('No hay preguntas escritas: añade alguna y guarda.');
+  const intro = introPayload(guild, cfg);
+  const { sent, why } = await sendQuestions(user, { ...intro, content: '🧪 Es una prueba desde el panel: así le llega a la gente.' }, guild.id);
+  if (!sent) throw new Error(why === 'privados cerrados' ? 'No te ha podido llegar: tienes los mensajes privados cerrados. En Discord: clic derecho en el servidor → Ajustes de privacidad → Mensajes directos.' : `Discord no ha dejado mandarlo (${why}). Prueba otra vez en un minuto.`);
+}
+
+/** Cuántos servidores usan cada tipo de verificación y cuántos tienen las preguntas a medias (sin datos de nadie). */
+function report(ids) {
+  const list = ids.map((id) => peek(id)?.verification).filter((c) => c?.enabled);
+  const qs = list.filter((c) => c.captcha === 'questions');
+  return { questions: qs.length, other: list.length - qs.length, noChannel: qs.filter((c) => !c.reviewChannel).length, noPanel: qs.filter((c) => !c.channel).length, dmOff: qs.filter((c) => !c.dmQuestions).length };
 }
 
 /** Motivo por el que no puede enviar otra solicitud ahora (o null). */
@@ -577,4 +661,4 @@ async function handleQuestions(interaction, action, args, ctx = {}) {
   return null;
 }
 
-module.exports = { publishPanel, panelPayload, verifyImage, buildDm, dmVerified, components: { verify: handle, vq: handleQuestions }, handleQuestions, MessageFlags };
+module.exports = { questionsStatus, setupQuestions, testQuestions, report, publishPanel, panelPayload, verifyImage, buildDm, dmVerified, components: { verify: handle, vq: handleQuestions }, handleQuestions, MessageFlags };

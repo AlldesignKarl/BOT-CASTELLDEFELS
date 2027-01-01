@@ -2380,3 +2380,4 @@ h1, h2, h3 { color: #fff; }
 /* La etiqueta de «el 1 de enero» va dentro de su tarjeta, sin pisar la fila de abajo */
 .ls-soon { bottom: 9px; padding: 3px 10px; font-size: 11.5px; }
 :has(> .ls-soon) { padding-bottom: 42px; }
+.vq-box { min-height: 128px; margin-bottom: 22px; } .vq-box .callout { margin: 0; align-items: flex-start; } .vq-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; } @media (max-width: 700px) { .vq-act .btn { flex: 1 1 100%; justify-content: center; } }

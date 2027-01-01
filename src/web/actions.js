@@ -89,6 +89,15 @@ const ACTIONS = {
     const ch = await welcome.sendTest(guild, member, 'goodbye');
     return { message: `Prueba enviada a #${ch.name}` };
   },
+  'setup-questions': async ({ guild }) => {
+    const { made, config } = await verification.setupQuestions(guild).catch((e) => { throw new Error(e?.code === 50013 ? 'El bot no tiene permiso para crear canales (necesita «Gestionar canales»).' : e.message); });
+    return { message: made ? `Preguntas encendidas. Las respuestas llegarán a #${made}, que solo ve el equipo.` : 'Preguntas encendidas: se mandan por privado al pulsar el botón de verificación.', config };
+  },
+  'test-questions': async ({ guild, userId }) => {
+    const { user } = await actor(guild, userId);
+    await verification.testQuestions(user, guild);
+    return { message: 'Mira tus privados: ahí tienes las preguntas.' };
+  },
   'publish-verification': async ({ guild }) => ({ message: `Panel publicado en #${(await verification.publishPanel(guild)).name}` }),
   'publish-rules': async ({ guild }) => ({ message: `Normativa publicada en #${(await rules.publishRules(guild)).name}` }),
   'grant-channel-roles': async ({ guild }) => ({ message: await require('../bot/modules/guard').grantChannelRoles(guild) }),

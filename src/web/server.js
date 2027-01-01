@@ -531,7 +531,7 @@ function createApp() {
     const creators = setup.token ? await premiumMod.ownerSummary(discord.getRestClient()).catch(() => null) : null;
     const trap = await trapWatch.report().catch(() => null);
     const st = await link.state().catch(() => null);
-    const bot24h = { on: await link.alive().catch(() => false), lastBeat: iso(st?.at), cache: await link.cacheOk().catch(() => false), version: st?.info?.v || null, automod: st?.info?.am || null, dm: st?.info?.dm || null, place: require('../where').best(st?.place, st?.info?.at), pop: /^[A-Z]{3}$/.test(st?.info?.at?.pop || '') ? st.info.at.pop : null, popWhy: String(st?.info?.at?.why || '').slice(0, 80) || undefined, ping: Number(st?.info?.ping) || null };
+    const bot24h = { on: await link.alive().catch(() => false), lastBeat: iso(st?.at), cache: await link.cacheOk().catch(() => false), version: st?.info?.v || null, automod: st?.info?.am || null, dm: st?.info?.dm || null, verify: st?.info?.vq ? { ...st.info.vq, last: await require('../database').kvGet('vqlast').then((l) => (l ? { at: iso(l.at), why: l.why } : null)).catch(() => null) } : null, place: require('../where').best(st?.place, st?.info?.at), pop: /^[A-Z]{3}$/.test(st?.info?.at?.pop || '') ? st.info.at.pop : null, popWhy: String(st?.info?.at?.why || '').slice(0, 80) || undefined, ping: Number(st?.info?.ping) || null };
     // Bot Finder: si «Toda la web» busca o está en pausa (nunca qué ha encontrado)
     const [fw, fai, filter] = await Promise.all(['finder:st:web', 'finder:ai-last', 'finder:filter'].map((k) => require('../database').kvGet(k).catch(() => null)));
     const finder = { filter, ai: fai ? (fai.error ? 'error' : 'ok') : null, aiAt: iso(fai?.at), web: fw ? (fw.error ? fw.kind : 'ok') : null, at: iso(fw?.at), okAt: iso(fw?.okAt) };
@@ -1667,6 +1667,10 @@ function createApp() {
   });
 
   // ───────── IA de ASTRIX ─────────
+  // Verificación: si las preguntas por privado se están mandando y qué falta
+  api.get('/guilds/:guildId/verify-status', guildAccess, async (req, res) => {
+    res.set('Cache-Control', 'no-store').json(await require('../bot/modules/verification').questionsStatus(req.guild));
+  });
   api.get('/guilds/:guildId/ai', guildAccess, async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const ai = require('../bot/modules/ai');
