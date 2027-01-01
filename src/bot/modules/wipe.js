@@ -8,6 +8,7 @@
  *  - Solo se borra lo que había al confirmar: lo que se cree después no se toca.
  *  - Roles: no se tocan @everyone, los que lleva ASTRIX, los de otros bots y Boosters (Discord no deja) ni los que están por encima de ASTRIX.
  *  - Va por tandas (Vercel corta las peticiones largas) y se puede parar.
+ *  - Después se mira cómo ha quedado (after): qué sigue, por qué, y si otro bot de seguridad ha vuelto a crear los canales.
  */
 const { Routes, PermissionFlagsBits: P } = require('discord.js');
 const db = require('../../database');
@@ -26,6 +27,19 @@ const KINDS = {
 const kindOf = (what) => (what === 'roles' ? KINDS.roles : KINDS.channels);
 const getJob = (gid, what) => db.kvGet(kindOf(what).key(gid));
 const publicJob = (j) => j && { total: j.total, left: j.ids.length, gone: j.gone || 0, failed: j.failed.slice(0, 10), done: !j.ids.length, wait: j.wait || 0, copy: j.copy };
+
+const COMMUNITY = 'Discord no lo deja borrar mientras el servidor sea de Comunidad';
+const lastKey = (gid) => `wipe:last:${gid}`;
+const DAY = 86_400_000;
+
+/** El motivo de verdad que da Discord, no siempre «le falta permiso». */
+function whyOf(err) {
+  if (err?.code === 50074) return COMMUNITY;
+  if (err?.code === 60003) return 'El servidor exige verificación en dos pasos a quien modera, y la cuenta dueña de ASTRIX no la tiene activada';
+  if (err?.code === 50001) return 'ASTRIX no puede ver ese canal';
+  const t = templates.errText(err);
+  return err?.code && err.code !== 50013 ? `${t} (error ${err.code} de Discord)` : t;
+}
 
 /** ¿Puede eliminar todos los canales? El dueño, las personas de confianza y los roles elegidos en Seguridad. */
 async function canChannels(client, gid, uid, ownerId) {
@@ -107,14 +121,17 @@ async function run(client, gid, { uid, by = null, word = null, what = 'channels'
           }
           if (err?.status === 404) job.gone = (job.gone || 0) + 1; // ya lo habían borrado
           else {
-            if (++bad >= 4) throw new Error(`No puedo seguir: ${templates.errText(err)}. Revisa que ASTRIX tenga Administrador y vuelve a probar.`);
-            job.failed.push({ name, why: err?.code === 50074 ? 'Discord no lo deja borrar mientras el servidor sea de Comunidad' : templates.errText(err) });
+            const why = whyOf(err);
+            // Los de Comunidad son normales: no quieren decir que falle todo
+            if (err?.code !== 50074 && ++bad >= 4) throw new Error(`No puedo seguir: ${why}.${err?.code === 50013 ? ' Revisa que ASTRIX tenga Administrador y vuelve a probar.' : ''}`);
+            job.failed.push({ id, name, why });
           }
         }
         job.ids.shift();
       }
     } finally {
       if (job.ids.length) await db.kvSet(k.key(gid), job, TTL); else await db.kvDel(k.key(gid));
+      if (k === KINDS.channels) await db.kvSet(lastKey(gid), { copy: job.copy, why: Object.fromEntries(job.failed.map((x) => [x.id, x.why])) }, DAY);
     }
     return publicJob(job);
   } finally {
@@ -125,7 +142,60 @@ async function run(client, gid, { uid, by = null, word = null, what = 'channels'
 /** Parar: lo que queda no se borra. */
 async function stop(client, gid, { uid, what } = {}) {
   await allowed(client, gid, uid, kindOf(what));
+  const job = await getJob(gid, what);
   await db.kvDel(kindOf(what).key(gid));
+  if (job && kindOf(what) === KINDS.channels) await db.kvSet(lastKey(gid), { copy: job.copy, stopped: true }, DAY);
 }
 
-module.exports = { canChannels, run, stop, getJob, publicJob, REASON, ROLES_REASON, WORD };
+const bornAt = (id) => Number((BigInt(id) >> 22n) + 1420070400000n);
+
+/** Quién ha creado cada canal desde `since`, según el registro de auditoría: id del canal → { id, name, bot }. */
+async function makers(client, gid, since) {
+  const out = new Map();
+  let before;
+  for (let i = 0; i < 3; i++) {
+    const r = await client.rest.get(Routes.guildAuditLog(gid), { query: new URLSearchParams({ limit: '100', action_type: '10', ...(before ? { before } : {}) }) });
+    const users = new Map((r.users || []).map((u) => [u.id, u]));
+    const l = r.audit_log_entries || [];
+    for (const e of l) { const u = users.get(e.user_id); out.set(e.target_id, { id: e.user_id, name: String(u?.global_name || u?.username || e.user_id).slice(0, 60), bot: !!u?.bot }); }
+    before = l.at(-1)?.id;
+    if (l.length < 100 || bornAt(before) < since) break;
+  }
+  return out;
+}
+
+/**
+ * Cómo ha quedado el servidor después del último borrado de canales (un día): los que siguen, con su motivo, y los que
+ * han vuelto a aparecer con el mismo nombre, con quién los ha creado. Muchos bots de seguridad lo toman por un ataque y los rehacen.
+ * Compara la copia de antes con lo que hay ahora. null = nada que contar.
+ */
+async function after(client, gid) {
+  const meta = (await backup.list(gid)).find((x) => x.kind === 'wipe');
+  if (!meta || Date.now() - meta.at > DAY || await getJob(gid)) return null;
+  const last = await db.kvGet(lastKey(gid));
+  const mine = last?.copy === meta.id ? last : null;
+  if (mine?.stopped) return null;
+  const [snap, now, g] = await Promise.all([backup.load(gid, meta.id), client.rest.get(Routes.guildChannels(gid)), client.rest.get(Routes.guild(gid))]);
+  const was = new Set(snap.channels.map((c) => c.id));
+  const names = new Set(snap.channels.map((c) => `${c.type}:${c.name}`));
+  const fixed = new Set([g.rules_channel_id, g.public_updates_channel_id].filter(Boolean));
+  const still = now.filter((c) => was.has(c.id)).map((c) => ({ name: c.name, why: mine?.why?.[c.id] || (g.features?.includes('COMMUNITY') && fixed.has(c.id) ? COMMUNITY : 'No se llegó a borrar') }));
+  const again = now.filter((c) => !was.has(c.id) && bornAt(c.id) > meta.at && names.has(`${c.type}:${c.name}`));
+  const by = new Map();
+  if (again.length) {
+    const me = client.user?.id || (await client.rest.get(Routes.user('@me'))).id;
+    const who = await makers(client, gid, meta.at).catch(() => new Map());
+    for (const c of again) {
+      const u = who.get(c.id);
+      if (u?.id === me || (u && !u.bot)) continue; // una plantilla, una copia recuperada o una persona
+      const x = by.get(u?.id || '') || { id: u?.id || null, name: u?.name || null, n: 0 };
+      x.n++;
+      by.set(u?.id || '', x);
+    }
+  }
+  const back = [...by.values()].sort((a, b) => b.n - a.n);
+  if (!still.length && !back.length) return null;
+  return { at: meta.at, total: snap.channels.length, gone: snap.channels.length - still.length, still: still.slice(0, 30), left: still.length, back };
+}
+
+module.exports = { canChannels, run, stop, after, getJob, publicJob, REASON, ROLES_REASON, WORD };

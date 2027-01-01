@@ -4,7 +4,7 @@ Referencia principal del proyecto. Se actualiza al terminar cada trabajo y tras 
 Repo público: aquí no van datos privados.
 
 ## CURRENT_STATE
-**Fecha:** 2027-01-01 · **Último cambio de código publicado:** las ventanas del panel (`.modal`) bajan por dentro con los botones siempre a la vista, y la lista de bots de «Eliminar todos» sale resumida si todo va bien (el commit que trae esta línea) · **Sin subir:** nada
+**Fecha:** 2027-01-01 · **Último cambio de código publicado:** después de «Eliminar todos los canales» el panel dice cómo ha quedado: cuáles siguen y por qué, y qué bot los ha vuelto a crear (el commit que trae esta línea) · **Sin subir:** nada
 
 **Funciona y está publicado:** todo lo de «Funcionalidades». Las pruebas son contra un Discord simulado; en Discord real lo confirma el usuario.
 
@@ -41,6 +41,7 @@ Repo público: aquí no van datos privados.
 - Verificación: da varios roles a la vez (`verifiedRoles`, hasta 15). El antiguo `verifiedRole` pasa solo a la lista (`upgrade` en `config/index.js`). Para contar como verificado hacen falta todos los que existan; si alguno está por encima de ASTRIX, da los demás y dice cuál falla.
 - Seguridad → «Borrar canales»: el dueño elige los roles altos que pueden borrar canales sin que el antinuke los frene (`channelRoles`; tope de 30 seguidos, `channelRolesMax`, por si roban una cuenta). El botón «Dar permiso para borrar canales» les pone «Gestionar canales» en Discord. Lo demás se les sigue vigilando.
 - Botón «Eliminar todos los canales» (Plantillas): además del dueño, las personas de confianza y los roles de `channelRoles` que entren al panel. Si no es el dueño, al dueño le llega un privado (`tellOwner` en `wipe.js`). «Eliminar todos los roles» sigue siendo solo del dueño. El creador del bot no puede cambiar `trustedUsers` ni `channelRoles` en servidores donde no es dueño ni de confianza.
+- Tras borrar los canales, `wipe.after` compara la copia con lo que hay (un día, también con borrados anteriores) y mira en el registro de auditoría quién los ha rehecho: solo se nombra a otros bots. ASTRIX no desactiva «Comunidad» ni repite el borrado contra otro bot de seguridad: lo decide quien manda en ese servidor.
 - Personas de confianza sin copiar IDs (`trust.js`): si el botón está apagado, sale un cuadro con «Pedir permiso al dueño» (`wipeWhy`); al dueño le llega un privado con Aceptar/Rechazar (uno cada 12 h por persona) y también lo ve en «Equipo del panel», donde cada persona tiene «Hacer de confianza». Solo deciden el dueño y sus personas de confianza.
 - Buscar por ID: el panel decía «No hay ninguna cuenta con ese ID» también cuando Discord fallaba o tardaba. Ahora lo distingue (`personInfo`, `failed`), deja añadirla igualmente y explica si el ID es del servidor, de un canal o de un rol. Las listas de personas (`usersEditor`) buscan por nombre y añaden el ID al pegarlo o al salir de la casilla. Una pestaña abierta con el panel viejo se recarga sola al cambiar de página (cabecera `X-Panel`, una vez por versión, nunca con cambios sin guardar).
 - Formularios (Premium, `forms.js`): solicitudes con preguntas propias (hasta 15, de 5 en 5 por el tope de Discord), que el equipo acepta o rechaza con botones; al aceptar da un rol y avisa por privado. Las respuestas se ven en el panel, en Registros. Sin Premium no entran nuevas, pero las pendientes se pueden contestar.

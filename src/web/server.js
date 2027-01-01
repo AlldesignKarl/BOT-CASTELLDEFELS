@@ -1068,7 +1068,7 @@ function createApp() {
     const canWipe = await wipe.canChannels(discord.getRestClient(), req.guild.id, req.session.user.id, req.guild.ownerId).catch(() => false);
     res.json({ templates: await templates.list(req.guild.id), job: templates.publicJob(await templates.getJob(req.guild.id)), premium: await premiumMod.isPremium(req.guild.id).catch(() => false), can: await canBuild(req), gate: await botOrder.view(discord.getRestClient(), req.guild.id),
       gap: await templates.getJob(req.guild.id).then((j) => (j?.status === 'done' ? templates.missing(discord.getRestClient(), req.guild.id, j.tpl) : null)).catch(() => null),
-      owner: req.guild.ownerId === req.session.user.id, canWipe, asked: canWipe ? false : (await require('../bot/modules/trust').list(req.guild.id)).some((r) => r.id === req.session.user.id), wipe: canWipe ? wipe.publicJob(await wipe.getJob(req.guild.id)) : null,
+      owner: req.guild.ownerId === req.session.user.id, canWipe, asked: canWipe ? false : (await require('../bot/modules/trust').list(req.guild.id)).some((r) => r.id === req.session.user.id), wipe: canWipe ? wipe.publicJob(await wipe.getJob(req.guild.id)) : null, wipeAfter: canWipe ? await wipe.after(discord.getRestClient(), req.guild.id).catch((e) => { console.error('[borrar] cómo ha quedado', e?.message || e); return null; }) : null,
       wipeRoles: req.guild.ownerId === req.session.user.id ? wipe.publicJob(await wipe.getJob(req.guild.id, 'roles')) : null });
   });
   // Si ya está montada, qué le falta

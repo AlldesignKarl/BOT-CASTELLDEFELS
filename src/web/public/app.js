@@ -1364,6 +1364,20 @@
       channels: { emoji: '🗑️', title: 'Eliminar todos los canales', now: 'Eliminando todos los canales', job: () => d.wipe, done: (n) => `Eliminados ${n} canales`, help: 'Para empezar de cero. Antes de borrar se guarda una copia, y los canales se pueden recuperar aquí abajo. Los mensajes no.' },
       roles: { emoji: '🎭', title: 'Eliminar todos los roles', now: 'Eliminando todos los roles', job: () => d.wipeRoles, done: (n) => `Eliminados ${n} roles`, help: 'Antes se guarda una copia y se pueden recuperar aquí abajo. Quién tenía cada rol no se guarda.' },
     };
+    /** Qué sigue en el servidor después de eliminar los canales, y quién los ha vuelto a crear. */
+    const wipeResult = (w) => {
+      const known = w.back.filter((x) => x.name);
+      const lost = w.back.filter((x) => !x.name).reduce((a, x) => a + x.n, 0);
+      const why = new Map();
+      for (const x of w.still) why.set(x.why, [...(why.get(x.why) || []), x.name]);
+      return h('div.wipe-res',
+        h('p', `ASTRIX eliminó ${w.gone} de ${w.total} canales y categorías.`),
+        known.map((x) => h('p', '🔁 ', h('b', { translate: 'no' }, x.name), h('span', ` ha vuelto a crear ${x.n}.`))),
+        lost ? h('p', `🔁 Otro bot ha vuelto a crear ${lost}, pero Discord no dice cuál.`) : null,
+        w.back.length ? h('p.muted', 'Es la protección de ese bot: se cree que es un ataque y los rehace. Quítalo del servidor, o apágale la protección de canales, y vuelve a probar.') : null,
+        [...why].map(([t, l]) => h('div.wipe-still', h('p', h('b', t)), h('p.gate-bots', l.map((n) => h('span.badge', { translate: 'no' }, n))))),
+        why.has('Discord no lo deja borrar mientras el servidor sea de Comunidad') ? h('p.muted', 'Para quitarlos: en Discord, Ajustes del servidor → Comunidad → Desactivar, y vuelve a probar.') : null);
+    };
     const wipeAll = async (kind, word) => {
       const K = WIPE[kind];
       let stopped = false;
@@ -1385,12 +1399,14 @@
           for (let s = Math.min(job.wait, 600); s > 0 && !stopped; s--) await new Promise((r) => { setTimeout(r, 1000); });
         } while (!job.done && !stopped && here());
         if (stopped && !job.done) await api('DELETE', `/guilds/${gid}/wipe?what=${kind}`);
+        if (job.done && kind === 'channels' && here()) { what.textContent = 'Mirando si otro bot los vuelve a crear…'; halt.remove(); await new Promise((r) => { setTimeout(r, 6000); }); }
         await reloadGuild();
-        toast(job.done ? K.done(job.gone) : `Parado: quedan ${job.left} sin tocar`);
+        toast(!job.done ? `Parado: quedan ${job.left} sin tocar` : job.gone ? K.done(job.gone) : 'No se ha podido eliminar ninguno', job.done && !job.gone ? 'error' : undefined);
         await refresh();
         if (here()) {
           box.querySelector('.tpl-danger')?.scrollIntoView({ block: 'start' });
-          if (job.failed.length) {
+          if (kind === 'channels' && d.wipeAfter) modal('Cómo ha quedado', wipeResult(d.wipeAfter), { okText: 'Entendido', info: true });
+          else if (job.failed.length) {
             modal('Algunos no se han podido eliminar', h('div', h('ul', job.failed.map((x) => h('li', h('b', { translate: 'no' }, x.name), ': ', h('span', x.why)))),
               job.failed.some((x) => /Comunidad/.test(x.why)) ? h('p', 'Para quitarlos: en Discord, Ajustes del servidor → Comunidad → Desactivar, y vuelve a probar.') : null,
               job.failed.some((x) => /por encima/.test(x.why)) ? h('p', 'Para quitarlos: en Discord, Ajustes del servidor → Roles, sube el rol de ASTRIX arriba del todo y vuelve a probar.') : null), { okText: 'Entendido' });
@@ -1432,7 +1448,9 @@
         h('div.mw-row', h('code.mw-url', u.id), h('button.btn.small', { type: 'button', onclick: () => { navigator.clipboard?.writeText(u.id); toast('ID copiado', 'ok'); } }, '📋 Copiar')),
         h('button.btn.small', { type: 'button', onclick: (e) => busy(e.currentTarget, async () => { try { await refresh(); toast(d.canWipe ? 'Ya puedes eliminar los canales' : 'Todavía no: el dueño no te ha aceptado', d.canWipe ? 'ok' : 'error'); } catch (x) { toast(x.message, 'error'); } }) }, '🔄 Comprobar otra vez')));
     };
-    const dangerBox = () => h('section.tpl-danger', dangerRow('channels'), dangerRow('roles'),
+    const dangerBox = () => h('section.tpl-danger', dangerRow('channels'),
+      d.wipeAfter && !d.wipe ? h('div.callout.warn', h('div.callout-icon', '🔎'), h('div.grow', h('b', 'Cómo quedó el último borrado'), wipeResult(d.wipeAfter))) : null,
+       dangerRow('roles'),
       d.owner ? null : h('p.help.muted', d.canWipe ? 'Eliminar todos los roles: solo el dueño del servidor.' : 'Canales: el dueño, las personas de confianza y los roles que el dueño elija en Seguridad → «Borrar canales». Roles: solo el dueño.'),
       d.canWipe ? null : wipeWhy(),
       d.owner || (d.canWipe && G.viewer?.canEditSecurity) ? backupBox(gid) : d.canWipe ? h('p.help.muted', 'Recuperar una copia: el dueño o una persona de confianza.') : null);
