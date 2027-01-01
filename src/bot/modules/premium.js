@@ -46,11 +46,9 @@ async function ownerIds(client) {
   if (env.length) return env;
   if (ownerMemo.ids.length && Date.now() - ownerMemo.at < 30 * 60_000) return ownerMemo.ids;
   const app = await client.rest.get(Routes.currentApplication()).catch(() => null);
-  const ids = [];
-  if (app?.team) {
-    if (app.team.owner_user_id) ids.push(String(app.team.owner_user_id));
-    for (const m of app.team.members || []) if (m.role === 'admin' && m.user?.id) ids.push(String(m.user.id));
-  } else if (app?.owner?.id) ids.push(String(app.owner.id));
+  // Si la aplicación está en un equipo, solo cuenta su dueño: los demás miembros no entran en la zona de creador
+  const main = app?.team ? app.team.owner_user_id : app?.owner?.id;
+  const ids = main ? [String(main)] : [];
   if (ids.length) ownerMemo = { at: Date.now(), ids: [...new Set(ids)] };
   return ids;
 }
