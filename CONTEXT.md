@@ -4,7 +4,7 @@ Referencia principal del proyecto. Se actualiza al terminar cada trabajo y tras 
 Repo público: aquí no van datos privados.
 
 ## CURRENT_STATE
-**Fecha:** 2027-01-01 · **Último cambio de código publicado:** la portada y el Resumen se adaptan a equipos flojos (el commit que trae esta línea) · **Sin subir:** nada
+**Fecha:** 2027-01-01 · **Último cambio de código publicado:** las ventanas del panel (`.modal`) bajan por dentro con los botones siempre a la vista, y la lista de bots de «Eliminar todos» sale resumida si todo va bien (el commit que trae esta línea) · **Sin subir:** nada
 
 **Funciona y está publicado:** todo lo de «Funcionalidades». Las pruebas son contra un Discord simulado; en Discord real lo confirma el usuario.
 

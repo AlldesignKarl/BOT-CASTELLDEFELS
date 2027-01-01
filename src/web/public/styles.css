@@ -344,6 +344,9 @@ tbody tr:hover td { background: rgba(255, 255, 255, .02); }
 .modal-bg { position: fixed; inset: 0; background: rgba(0, 0, 0, .7); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); display: grid; place-items: center; z-index: 60; padding: 20px; animation: fade .15s; }
 @keyframes fade { from { opacity: 0; } }
 .modal { background: #111114; border: 1px solid var(--line-2); border-radius: 20px; padding: 24px; width: min(480px, 100%); box-shadow: var(--shadow); animation: pop .2s var(--ease); }
+/* Nunca más alta que la pantalla: baja por dentro y los botones se quedan siempre a la vista */
+.modal { max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); overflow-y: auto; overscroll-behavior: contain; }
+.modal > .btns { position: sticky; bottom: -24px; z-index: 2; margin: 20px -24px -24px !important; padding: 14px 24px 24px; background: linear-gradient(transparent, #0f0f11 14px); }
 .modal h3 { margin: 0 0 16px; font-size: 18px; }
 .modal .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .modal label.row { gap: 10px; cursor: pointer; }
@@ -1041,6 +1044,7 @@ html.i18n-wait #app { visibility: hidden; }
 .modal:has(.lv-warn) .lv-bots { max-height: none; }
 .lv-warn { margin: 14px 0; padding: 13px 15px; border-radius: 14px; background: rgba(168,85,247,.09); border: 1px solid rgba(168,85,247,.4); }
 .lv-warn b { display: block; margin-bottom: 6px; }
+.gate-more { cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; } .gate-more:hover { color: #fff; border-color: rgba(255, 255, 255, .4); }
 .lv-bots { display: grid; gap: 7px; max-height: 230px; overflow: auto; }
 .lv-bot { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; background: var(--card-3); cursor: pointer; }
 .lv-bot input { width: 18px; height: 18px; flex: none; }

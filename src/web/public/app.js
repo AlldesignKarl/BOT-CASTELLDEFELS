@@ -1124,9 +1124,15 @@
         toast(holder.gate.ok ? 'Todo listo: ya puedes seguir' : 'Todavía no se puede', holder.gate.ok ? 'ok' : 'error');
         setTimeout(draw);
       }) }, '🔄 Comprobar otra vez');
-      const names = (l) => h('p.gate-bots', { translate: 'no' }, l.map((n) => h('span.badge', `🤖 ${n}`)));
+      const names = (l, max = Infinity) => { // `max`: los demás, al pulsar
+        const tags = l.map((n) => h('span.badge', { translate: 'no' }, `🤖 ${n}`));
+        const cut = tags.length > max + 1 ? max : tags.length;
+        const p = h('p.gate-bots', tags.slice(0, cut));
+        if (cut < tags.length) p.append(h('button.badge.gate-more', { type: 'button', onclick: () => p.replaceChildren(...tags) }, `y ${tags.length - cut} más`));
+        return p;
+      };
       el.replaceChildren(...(g.ok
-        ? g.below.length ? [h('div.callout.ok', h('div.callout-icon', '✅'), h('div.grow', h('b', 'ASTRIX está por encima de los demás bots'), h('p', 'Aquí no pueden banearlo. Si alguno tiene lista negra global, quítalo antes: podría banearlo en otros servidores.'), names(g.below)))] : []
+        ? g.below.length ? [h('div.callout.ok', h('div.callout-icon', '✅'), h('div.grow', h('b', 'ASTRIX está por encima de los demás bots'), h('p', 'Aquí no pueden banearlo. Si alguno tiene lista negra global, quítalo antes: podría banearlo en otros servidores.'), names(g.below, 6)))] : []
         : [h('div.callout.danger', h('div.callout-icon', '🛑'), h('div.grow',
           h('b', 'ASTRIX no hará nada todavía'),
           g.error ? h('p', 'No he podido comprobar qué bots hay en el servidor.') : null,
